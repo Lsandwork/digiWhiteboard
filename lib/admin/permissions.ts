@@ -1741,6 +1741,10 @@ export function canAccessAdminTab(
 ): boolean {
   if (tab === "demo_push") return options?.isDemo === true && board === "staff";
 
+  // Brecken is an authenticated staff product, deliberately independent of management-only permissions.
+  // Public lobby and CAST-TV/marketing surfaces must never expose canine assessments.
+  if (tab === "brecken") return board === "staff" && Boolean(legacyRole || access?.userId || access?.email);
+
   // Leadership → Manage Team Engagement; all other staff → participation workspace (not demo).
   if (tab === "team_engagement") {
     if (board !== "staff" || options?.isDemo) return false;

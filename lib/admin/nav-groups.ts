@@ -200,6 +200,7 @@ const TAB_LABELS: Record<AdminTab, string> = {
   integrations: "Integrations",
   help: "Help Center",
   staff_training: "Staff Training",
+  brecken: "Brecken AI",
   hr_hub: "HR Records",
   hr_consult: "HR Consult",
   bulk_photo_upload: "Bulk Photo Upload",
@@ -234,6 +235,7 @@ const TAB_LABELS: Record<AdminTab, string> = {
 };
 
 const TAB_DESCRIPTIONS: Partial<Record<AdminTab, string>> = {
+  brecken: "Canine Care Intelligence — observational guidance with human review.",
   checklist: "Personal handler checklist for daily shift tasks.",
   overview: "Live snapshot of alerts, HR, PIP, tasks, staffing, and board health.",
   my_shift: "Role-aware homepage with needs-attention, tasks, dogs, and alerts.",
@@ -852,7 +854,7 @@ export function buildStaffPanelNav(
 ): NavEntry[] {
   // Cleaned hub IA for staff roles (≤10 tabs). Lobby/marketing boards keep board-specific nav.
   if (board === "staff" && isHubNavRole(role)) {
-    return buildRoleHubStaffNav(visibleTabs, role);
+    return insertBreckenBeforeSupport(buildRoleHubStaffNav(visibleTabs, role), visibleTabs, board);
   }
 
   if (board === "marketing") {
@@ -864,14 +866,22 @@ export function buildStaffPanelNav(
   else if (role === "team_leader") entries = buildTeamLeadNav(visibleTabs);
   else if (role === "groomer") entries = buildGroomerNav(visibleTabs);
   else entries = buildAdminNav(visibleTabs, board);
-  return appendAuthenticatedGlobalRoutes(entries, {
+  return insertBreckenBeforeSupport(appendAuthenticatedGlobalRoutes(entries, {
     includeRuffly: roleCanSeeRufflyNav(role),
     includeRouteGenerator: visibleTabs.includes("route_generator"),
     includeLiveFleet: visibleTabs.includes("live_fleet"),
     includeSystemHealth: visibleTabs.includes("ops_system_health"),
     includeBlog: roleCanSeeBlogNav(role, identity?.email, identity?.name),
     includeCardStudio: roleCanSeeCardStudioNav(role)
-  });
+  }), visibleTabs, board);
+}
+
+/** Brecken is a staff-only product entry for every authenticated role, never public display boards. */
+function insertBreckenBeforeSupport(entries: NavEntry[], visibleTabs: AdminTab[], board: AdminBoardType): NavEntry[] {
+  if (board !== "staff" || !visibleTabs.includes("brecken") || isTabInNav(entries, "brecken")) return entries;
+  const supportIndex = entries.findIndex((entry) => entry.type === "section" && entry.id === "help");
+  const entry = leaf("brecken", "Brecken AI");
+  return supportIndex < 0 ? [...entries, entry] : [...entries.slice(0, supportIndex), entry, ...entries.slice(supportIndex)];
 }
 
 export function getTabLabel(tab: AdminTab) {
