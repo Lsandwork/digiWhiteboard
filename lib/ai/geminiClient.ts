@@ -79,6 +79,41 @@ export async function generateFitdogText(params: {
   throw lastError;
 }
 
+/** Sends the actual image bytes to Gemini. Callers must validate the file before invoking this. */
+export async function analyzeFitdogImage(params: {
+  buffer: Buffer;
+  mimeType: string;
+  systemInstruction: string;
+  userPrompt: string;
+  modelOverride?: string | null;
+}): Promise<{ text: string; model: string }> {
+  const apiKey = getApiKey();
+  const models = geminiModelRetryChain(resolveGeminiModel(params.modelOverride));
+  let lastError: unknown;
+  for (let index = 0; index < models.length; index += 1) {
+    const modelName = models[index]!;
+    try {
+      const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
+        model: modelName,
+        systemInstruction: params.systemInstruction,
+        generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 1200 }
+      });
+      const result = await model.generateContent([
+        { inlineData: { data: params.buffer.toString("base64"), mimeType: params.mimeType } },
+        { text: params.userPrompt }
+      ]);
+      const text = result.response.text()?.trim();
+      if (!text) throw new Error("Gemini returned an empty image analysis.");
+      return { text, model: modelName };
+    } catch (error) {
+      lastError = error;
+      if (index < models.length - 1 && (isGeminiModelNotFoundError(error) || isGeminiRetryableError(error))) continue;
+      break;
+    }
+  }
+  throw lastError;
+}
+
 async function waitForFileActive(fileManager: GoogleAIFileManager, fileName: string, timeoutMs = 120_000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
