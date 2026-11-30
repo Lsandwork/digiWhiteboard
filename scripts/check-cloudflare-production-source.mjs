@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 
-if (git("branch", "--show-current") !== "main" || git("status", "--porcelain")) {
+const branch = git("branch", "--show-current");
+if ((branch && branch !== "main") || git("status", "--porcelain")) {
   throw new Error("Prepare production releases from a clean checkout of main.");
 }
 

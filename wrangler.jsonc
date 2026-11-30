@@ -4,6 +4,9 @@
   "main": "custom-worker.ts",
   "compatibility_date": "2026-11-28",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "build": {
+    "command": "npm run cloudflare:prepare:production"
+  },
   "workers_dev": true,
   "vars": {
     "FITDOG_BROWSER_ENABLED": "true",
