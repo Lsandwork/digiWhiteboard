@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CAST_TV_THUMB_MAX_EDGE, isLocalCastTvAsset, transcodeCastTvDisplayImage } from "@/lib/cast-tv/display-image";
+import { CAST_TV_THUMB_MAX_EDGE, isLocalCastTvAsset, sniffCastTvImageKind, transcodeCastTvDisplayImage } from "@/lib/cast-tv/display-image";
 import { isTransientCastTvStorageError } from "@/lib/cast-tv/errors";
 import { loadCastTvLibrary } from "@/lib/cast-tv/library-store";
 import { logCastTvQuery } from "@/lib/cast-tv/query-log";
@@ -66,10 +66,13 @@ export async function GET(request: Request) {
     }
 
     const downloaded = await downloadCastTvStorageFile(supabase, record.storage_path, record.bucket);
-    const transcoded = await transcodeCastTvDisplayImage(downloaded.bytes, {
-      maxEdge: kind === "thumb" ? CAST_TV_THUMB_MAX_EDGE : undefined,
-      includeHashes: kind !== "thumb"
-    });
+    // Uploaded display JPEGs are already normalized. Workers cannot load native Sharp.
+    const jpeg = kind === "display" && sniffCastTvImageKind(downloaded.bytes) === "jpeg"
+      ? downloaded.bytes
+      : (await transcodeCastTvDisplayImage(downloaded.bytes, {
+          maxEdge: kind === "thumb" ? CAST_TV_THUMB_MAX_EDGE : undefined,
+          includeHashes: false
+        })).buffer;
     logCastTvQuery({
       name: `api.cast-tv.media.file.${kind}`,
       rows: 1,
@@ -77,7 +80,7 @@ export async function GET(request: Request) {
       cache: "miss",
       trigger: "thumbnail"
     });
-    return new NextResponse(new Uint8Array(transcoded.buffer), {
+    return new NextResponse(new Uint8Array(jpeg), {
       status: 200,
       headers: {
         "Content-Type": "image/jpeg",
