@@ -3,6 +3,9 @@ import {
   transcodeCastTvDisplayImage,
   type TranscodedCastTvJpeg
 } from "@/lib/cast-tv/display-image";
+import { isCastTvSharpLoadError } from "@/lib/cast-tv/errors";
+import { validateCastTvPhoto } from "@/lib/cast-tv/photo-bytes";
+import { CAST_TV_IMAGE_MIME } from "@/lib/cast-tv/mime";
 import { isLocalCastTvAsset } from "@/lib/cast-tv/display-image";
 import {
   CAST_TV_LEGACY_MEDIA_BUCKET,
@@ -230,10 +233,22 @@ export async function normalizeStoredCastTvImage(
   }
 
   const downloaded = await downloadCastTvStorageFile(supabase, input.storagePath, input.bucket);
+  if (CAST_TV_IMAGE_MIME.has(input.mimeType)) {
+    return {
+      ...validateCastTvPhoto(downloaded.bytes, input.mimeType),
+      fileName: input.fileName,
+      storagePath: input.storagePath,
+      fileSize: downloaded.bytes.length,
+      bucket: downloaded.bucket
+    };
+  }
   let transcoded: TranscodedCastTvJpeg;
   try {
     transcoded = await transcodeCastTvDisplayImage(downloaded.bytes);
-  } catch {
+  } catch (error) {
+    if (isCastTvSharpLoadError(error)) {
+      throw new Error("Export this HEIC photo as JPG or PNG and retry.");
+    }
     throw new Error("This upload is not a displayable photo. Upload a JPG, PNG, WEBP, or HEIC image.");
   }
 

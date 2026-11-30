@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { CAST_TV_THUMB_MAX_EDGE, isLocalCastTvAsset, sniffCastTvImageKind, transcodeCastTvDisplayImage } from "@/lib/cast-tv/display-image";
 import { isTransientCastTvStorageError } from "@/lib/cast-tv/errors";
 import { loadCastTvLibrary } from "@/lib/cast-tv/library-store";
+import { inspectCastTvPhoto } from "@/lib/cast-tv/photo-bytes";
 import { logCastTvQuery } from "@/lib/cast-tv/query-log";
 import {
   downloadCastTvStorageFile,
@@ -66,8 +67,10 @@ export async function GET(request: Request) {
     }
 
     const downloaded = await downloadCastTvStorageFile(supabase, record.storage_path, record.bucket);
-    // Uploaded display JPEGs are already normalized. Workers cannot load native Sharp.
-    const jpeg = kind === "display" && sniffCastTvImageKind(downloaded.bytes) === "jpeg"
+    const originalMime = sniffCastTvImageKind(downloaded.bytes) === "jpeg"
+      ? "image/jpeg"
+      : inspectCastTvPhoto(downloaded.bytes);
+    const image = originalMime
       ? downloaded.bytes
       : (await transcodeCastTvDisplayImage(downloaded.bytes, {
           maxEdge: kind === "thumb" ? CAST_TV_THUMB_MAX_EDGE : undefined,
@@ -80,10 +83,10 @@ export async function GET(request: Request) {
       cache: "miss",
       trigger: "thumbnail"
     });
-    return new NextResponse(new Uint8Array(jpeg), {
+    return new NextResponse(new Uint8Array(image), {
       status: 200,
       headers: {
-        "Content-Type": "image/jpeg",
+        "Content-Type": originalMime ?? "image/jpeg",
         "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
         "X-Content-Type-Options": "nosniff"
       }
