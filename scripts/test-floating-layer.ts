@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { calculateFloatingPosition } from "../lib/ui/floating-position";
+
+const root = process.cwd();
 
 const desktop = calculateFloatingPosition({
   anchor: { top: 96, right: 1380, bottom: 140, left: 1336 },
@@ -30,5 +34,10 @@ const narrow = calculateFloatingPosition({
 });
 assert.equal(narrow.width, 366, "narrow viewports retain twelve-pixel side margins");
 assert.equal(narrow.left, 12);
+
+const rowActions = readFileSync(join(root, "components/admin/ui/OpsRowActions.tsx"), "utf8");
+assert.match(rowActions, /AdminOverlayPortal/);
+assert.match(rowActions, /useFloatingLayer/);
+assert.match(rowActions, /event\.key !== "Escape"/);
 
 console.log("Floating overlay geometry passed.");

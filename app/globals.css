@@ -7986,11 +7986,10 @@ html[data-theme="clear"] .admin-detail-drawer__notes-body {
 }
 
 .crossover-more-menu__panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 0.35rem);
-  z-index: 40;
+  position: fixed;
+  z-index: var(--ruffops-layer-dropdown);
   min-width: 11rem;
+  overflow: auto;
   border: 1px solid rgba(255, 166, 0, 0.22);
   border-radius: 0.85rem;
   background: #1a110c;
