@@ -8,6 +8,7 @@ import { ADMIN_TABS, type AdminTab } from "@/lib/admin/types";
 import { playStaffPushNoticeAlarm, unlockStaffPushNoticeAudio } from "@/lib/staff/push-notice-alarm";
 import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
 import { useToast } from "@/components/admin/ui/ToastProvider";
+import { AdminOverlayPortal, useFloatingLayer } from "@/components/admin/ui/FloatingLayer";
 
 type BellWalkAlert = {
   id: string;
@@ -59,12 +60,30 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
   const { showToast } = useToast();
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<BellPayload | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
   const lastWalkSignatureRef = useRef<string>("");
   const audioUnlockedRef = useRef(false);
+  const { style: panelStyle } = useFloatingLayer({
+    open,
+    anchorRef: triggerRef,
+    panelRef,
+    preferredWidth: 384,
+    preferredHeight: 544,
+    minimumHeight: 220
+  });
+
+  const closePanel = useCallback((restoreFocus = false) => {
+    setOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -102,19 +121,45 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
 
   useEffect(() => {
     if (!open) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusTimer = window.setTimeout(() => closeButtonRef.current?.focus(), 0);
+
     function onPointerDown(event: MouseEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !panelRef.current?.contains(target)) closePanel();
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closePanel(true);
+        return;
+      }
+      if (event.key !== "Tab" || !panelRef.current) return;
+      const focusable = getFocusableElements(panelRef.current);
+      if (!focusable.length) {
+        event.preventDefault();
+        panelRef.current.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
     window.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      window.clearTimeout(focusTimer);
       window.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
+      if (document.activeElement === document.body) previouslyFocused?.focus();
     };
-  }, [open]);
+  }, [closePanel, open]);
 
   async function unlockAudioOnce() {
     if (audioUnlockedRef.current) return;
@@ -171,6 +216,7 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
   return (
     <div className="admin-notification-bell" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         className={`admin-notification-bell__button ${hasUrgent ? "admin-notification-bell__button--urgent" : ""} ${
           badgeCount > 0 ? "admin-notification-bell__button--active" : ""
@@ -182,6 +228,7 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
         }
         aria-expanded={open}
         aria-controls={panelId}
+        aria-haspopup="dialog"
         title={hasUrgent ? "Walk check alarm needs attention" : "Notifications"}
         onClick={() => {
           void unlockAudioOnce();
@@ -199,24 +246,34 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
       </button>
 
       {open ? (
-        <>
+        <AdminOverlayPortal className="admin-theme">
           <button
             type="button"
             className="admin-notification-bell__backdrop"
             aria-label="Close notifications"
-            onClick={() => setOpen(false)}
+            onClick={() => closePanel()}
           />
-          <div id={panelId} className="admin-notification-bell__panel" role="dialog" aria-modal="true" aria-label="Notifications">
+          <div
+            ref={panelRef}
+            id={panelId}
+            className="admin-notification-bell__panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Notifications"
+            style={panelStyle}
+            tabIndex={-1}
+          >
             <div className="admin-notification-bell__panel-head">
               <div>
                 <p className="admin-notification-bell__kicker">Alerts</p>
                 <h2 className="admin-notification-bell__title">Notifications</h2>
               </div>
               <button
+                ref={closeButtonRef}
                 type="button"
                 className="admin-notification-bell__close"
                 aria-label="Close notifications"
-                onClick={() => setOpen(false)}
+                onClick={() => closePanel(true)}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -263,7 +320,7 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
                   type="button"
                   className="admin-notification-bell__link"
                   onClick={() => {
-                    setOpen(false);
+                    closePanel();
                     onOpenTab("walks_board");
                   }}
                 >
@@ -304,7 +361,7 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
                           type="button"
                           className={`admin-notification-bell__item ${item.isWalkAlert ? "is-walk" : ""}`}
                           onClick={() => {
-                            setOpen(false);
+                            closePanel();
                             onOpenTab(destination);
                           }}
                         >
@@ -323,7 +380,7 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
                 type="button"
                 className="admin-notification-bell__link"
                 onClick={() => {
-                  setOpen(false);
+                  closePanel();
                   onOpenTab("notifications");
                 }}
               >
@@ -331,8 +388,16 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
               </button>
             </section>
           </div>
-        </>
+        </AdminOverlayPortal>
       ) : null}
     </div>
   );
+}
+
+function getFocusableElements(container: HTMLElement) {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((element) => !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true");
 }

@@ -2,6 +2,28 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Shared overlay hierarchy. Portalled floating controls never inherit page-card
+ * stacking contexts or overflow clipping. Dialogs deliberately outrank dropdowns. */
+:root {
+  --ruffops-layer-content: 0;
+  --ruffops-layer-sticky: 10;
+  --ruffops-layer-dropdown: 100;
+  --ruffops-layer-dialog-backdrop: 200;
+  --ruffops-layer-dialog: 210;
+  --ruffops-layer-critical: 300;
+}
+
+.admin-overlay-portal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ruffops-layer-dropdown);
+  pointer-events: none;
+}
+
+.admin-overlay-portal > * {
+  pointer-events: auto;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -5079,7 +5101,7 @@ html.lobby-tv-display .lobby-idle-state .social-video-shell {
   .notif-response-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 80;
+  z-index: var(--ruffops-layer-dialog);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -6090,7 +6112,7 @@ html[data-theme="light"] .admin-toast--error {
 .admin-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: var(--ruffops-layer-dialog-backdrop);
   background: var(--overlay, rgba(0, 0, 0, 0.65));
   backdrop-filter: blur(2px);
 }
@@ -6099,7 +6121,7 @@ html[data-theme="light"] .admin-toast--error {
   position: fixed;
   left: 50%;
   top: 50%;
-  z-index: 71;
+  z-index: var(--ruffops-layer-dialog);
   display: flex;
   max-height: min(90vh, 900px);
   width: min(92vw, 560px);
@@ -7964,11 +7986,10 @@ html[data-theme="clear"] .admin-detail-drawer__notes-body {
 }
 
 .crossover-more-menu__panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 0.35rem);
-  z-index: 40;
+  position: fixed;
+  z-index: var(--ruffops-layer-dropdown);
   min-width: 11rem;
+  overflow: auto;
   border: 1px solid rgba(255, 166, 0, 0.22);
   border-radius: 0.85rem;
   background: #1a110c;
@@ -12782,7 +12803,6 @@ html.fitdog-cast-mode .staff-push-notice__flash-layer {
 
 .admin-notification-bell {
   position: relative;
-  z-index: 40;
 }
 
 .admin-notification-bell__button {
@@ -12857,17 +12877,17 @@ html.fitdog-cast-mode .staff-push-notice__flash-layer {
 }
 
 .admin-notification-bell__backdrop {
-  display: none;
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  border: 0;
+  background: rgba(8, 10, 14, 0.12);
 }
 
 .admin-notification-bell__panel {
-  position: absolute;
-  top: calc(100% + 0.55rem);
-  right: 0;
-  z-index: 50;
-  width: min(24rem, calc(100vw - 1.5rem));
-  max-width: min(24rem, calc(100vw - 1.5rem));
-  max-height: min(70vh, 34rem);
+  position: fixed;
+  z-index: 1;
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid rgba(148, 163, 184, 0.22);
@@ -12877,26 +12897,13 @@ html.fitdog-cast-mode .staff-push-notice__flash-layer {
   padding: 0.85rem;
 }
 
-/* Phones: full-width fixed sheet so the panel never clips off-screen */
 @media (max-width: 767px) {
   .admin-notification-bell__backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 70;
-    background: rgba(8, 10, 14, 0.55);
+    background: rgba(8, 10, 14, 0.45);
   }
 
   .admin-notification-bell__panel {
-    position: fixed;
-    top: max(0.75rem, env(safe-area-inset-top, 0px));
-    left: 0.75rem;
-    right: 0.75rem;
-    bottom: auto;
-    width: auto;
-    max-width: none;
-    max-height: min(85dvh, calc(100dvh - 1.5rem - env(safe-area-inset-bottom, 0px)));
-    z-index: 80;
+    border-radius: 1rem;
   }
 }
 
