@@ -5,7 +5,7 @@ import { parseGeminiJson } from "@/lib/ai/fitdogAiGuards";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { emergencyUrgency, normalizeBreckenResult, safeFallback } from "@/lib/brecken/safety";
 import { removePrivateBreckenMedia, signedBreckenMediaUrl, uploadPrivateBreckenMedia, validateBreckenMedia } from "@/lib/brecken/storage";
-import type { BreckenAnalysisMode, BreckenAssessmentSummary, BreckenResult } from "@/lib/brecken/types";
+import type { BreckenAnalysisMode, BreckenAssessmentSummary, BreckenConversationMessage, BreckenResult } from "@/lib/brecken/types";
 
 const PROMPT_VERSION = "brecken-v2";
 const SYSTEM = `You are Brecken, a careful canine-care observational assistant. Return JSON only: summary, observations, limitations, actions, urgency (emergency|urgent|needs_attention|monitor|unable_to_assess), followUp. You are not a veterinarian. State only observations grounded in supplied media; distinguish reported context from visible observations. Never diagnose, prescribe medication, fabricate measurements, anatomical overlays, timestamps, certainty percentages, or say that absence of visible signs proves health. Recommend urgent veterinary assessment when appropriate.`;
@@ -34,16 +34,30 @@ async function ownedAssessment(db: Db, id: string, userId: string) {
   return data as Record<string, unknown> | null;
 }
 
-function mapAssessment(row: Record<string, unknown>, media: Array<Record<string, unknown>>, urls: Array<string | null>): BreckenAssessmentSummary {
+function mapAssessment(
+  row: Record<string, unknown>,
+  media: Array<Record<string, unknown>>,
+  urls: Array<string | null>,
+  findings: Array<Record<string, unknown>> = [],
+  messages: Array<Record<string, unknown>> = []
+): BreckenAssessmentSummary {
   const result: BreckenResult = {
-    summary: String(row.summary ?? "").trim(), observations: [], limitations: stringList(row.limitations), actions: stringList(row.actions),
+    summary: String(row.summary ?? "").trim(),
+    observations: findings.filter((item) => item.kind === "observation").map((item) => String(item.content ?? "").trim()).filter(Boolean),
+    limitations: stringList(row.limitations), actions: stringList(row.actions),
     urgency: String(row.urgency_level ?? "unable_to_assess") as BreckenResult["urgency"], followUp: "Continue the conversation with any additional context."
   };
   return {
     ...result, id: String(row.id), concern: String(row.concern ?? ""), dogExternalId: row.dog_external_id ? String(row.dog_external_id) : null,
     dogName: row.dog_name_snapshot ? String(row.dog_name_snapshot) : null, analysisMode: String(row.analysis_mode) as BreckenAnalysisMode,
     status: String(row.status) as BreckenAssessmentSummary["status"], createdAt: String(row.created_at),
-    media: media.map((item, index) => ({ id: String(item.id), mimeType: String(item.mime_type), originalFilename: item.original_filename ? String(item.original_filename) : null, signedUrl: urls[index] ?? null }))
+    media: media.map((item, index) => ({ id: String(item.id), mimeType: String(item.mime_type), originalFilename: item.original_filename ? String(item.original_filename) : null, signedUrl: urls[index] ?? null })),
+    messages: messages.map((item): BreckenConversationMessage => ({
+      id: String(item.id),
+      authorType: String(item.author_type) as BreckenConversationMessage["authorType"],
+      content: String(item.content ?? ""),
+      createdAt: String(item.created_at)
+    }))
   };
 }
 
@@ -112,27 +126,81 @@ export async function createBreckenAssessment(input: { session: AdminSession; co
 export async function getBreckenAssessment(id: string, session: AdminSession) {
   const db = getServiceSupabase(); const row = await ownedAssessment(db, id, actorId(session));
   if (!row) return null;
-  const { data, error } = await db.from("brecken_assessment_media").select("*").eq("assessment_id", id).order("created_at"); dbError(error, "Unable to load assessment media.");
-  const media = (data ?? []) as Record<string, unknown>[]; const urls = await Promise.all(media.map((item) => signedBreckenMediaUrl(String(item.storage_path))));
-  return mapAssessment(row, media, urls);
+  const [mediaResult, findingsResult, messagesResult] = await Promise.all([
+    db.from("brecken_assessment_media").select("*").eq("assessment_id", id).order("created_at"),
+    db.from("brecken_assessment_findings").select("kind, content").eq("assessment_id", id).order("created_at"),
+    db.from("brecken_conversation_messages").select("id, author_type, content, created_at").eq("assessment_id", id).order("created_at")
+  ]);
+  dbError(mediaResult.error, "Unable to load assessment media.");
+  dbError(findingsResult.error, "Unable to load assessment findings.");
+  dbError(messagesResult.error, "Unable to load assessment conversation.");
+  const media = (mediaResult.data ?? []) as Record<string, unknown>[];
+  const urls = await Promise.all(media.map((item) => signedBreckenMediaUrl(String(item.storage_path))));
+  return mapAssessment(
+    row,
+    media,
+    urls,
+    (findingsResult.data ?? []) as Record<string, unknown>[],
+    (messagesResult.data ?? []) as Record<string, unknown>[]
+  );
 }
 
 export async function listBreckenAssessments(session: AdminSession) {
   const db = getServiceSupabase(); const userId = actorId(session);
   const { data, error } = await db.from("brecken_assessments").select("*").eq("created_by_user_id", userId).order("created_at", { ascending: false }).limit(50); dbError(error, "Unable to load assessment history.");
-  return Promise.all(((data ?? []) as Record<string, unknown>[]).map(async (row) => {
-    const { data: media } = await db.from("brecken_assessment_media").select("*").eq("assessment_id", row.id).limit(1);
-    const rows = (media ?? []) as Record<string, unknown>[]; return mapAssessment(row, rows, await Promise.all(rows.map((item) => signedBreckenMediaUrl(String(item.storage_path)))));
+  const assessments = (data ?? []) as Record<string, unknown>[];
+  if (!assessments.length) return [];
+  const ids = assessments.map((row) => String(row.id));
+  const [mediaResult, findingsResult] = await Promise.all([
+    db.from("brecken_assessment_media").select("*").in("assessment_id", ids).order("created_at"),
+    db.from("brecken_assessment_findings").select("assessment_id, kind, content").in("assessment_id", ids).order("created_at")
+  ]);
+  dbError(mediaResult.error, "Unable to load assessment media.");
+  dbError(findingsResult.error, "Unable to load assessment findings.");
+  const mediaByAssessment = groupRowsBy((mediaResult.data ?? []) as Record<string, unknown>[], "assessment_id");
+  const findingsByAssessment = groupRowsBy((findingsResult.data ?? []) as Record<string, unknown>[], "assessment_id");
+  return Promise.all(assessments.map(async (row) => {
+    const id = String(row.id);
+    const media = (mediaByAssessment.get(id) ?? []).slice(0, 1);
+    return mapAssessment(row, media, await Promise.all(media.map((item) => signedBreckenMediaUrl(String(item.storage_path)))), findingsByAssessment.get(id) ?? []);
   }));
+}
+
+function groupRowsBy(rows: Array<Record<string, unknown>>, column: string) {
+  const grouped = new Map<string, Array<Record<string, unknown>>>();
+  for (const row of rows) {
+    const key = String(row[column] ?? "");
+    if (!key) continue;
+    const group = grouped.get(key) ?? [];
+    group.push(row);
+    grouped.set(key, group);
+  }
+  return grouped;
 }
 
 export async function addBreckenMessage(id: string, content: string, session: AdminSession) {
   const userId = actorId(session); const message = content.trim().slice(0, 2000); if (!message) throw new Error("Enter a follow-up message.");
   const db = getServiceSupabase(); if (!(await ownedAssessment(db, id, userId))) return null;
+  const previousMessages = await db
+    .from("brecken_conversation_messages")
+    .select("author_type, content")
+    .eq("assessment_id", id)
+    .order("created_at", { ascending: false })
+    .limit(10);
+  dbError(previousMessages.error, "Unable to load the existing conversation.");
   dbError((await db.from("brecken_conversation_messages").insert({ assessment_id: id, author_type: "staff", author_user_id: userId, content: message })).error, "Unable to save your message.");
   const fallback = safeFallback(); let reply = fallback.summary;
   if (isGeminiConfigured()) {
-    const generated = await generateFitdogText({ systemInstruction: SYSTEM, userMessage: `Follow-up question: ${message}`, jsonMode: true, fastChat: true });
+    const context = ((previousMessages.data ?? []) as Array<{ author_type?: unknown; content?: unknown }>)
+      .reverse()
+      .map((item) => `${String(item.author_type ?? "staff")}: ${String(item.content ?? "").slice(0, 800)}`)
+      .join("\n");
+    const generated = await generateFitdogText({
+      systemInstruction: SYSTEM,
+      userMessage: `Existing assessment conversation (may be incomplete):\n${context || "No earlier messages."}\n\nFollow-up question: ${message}`,
+      jsonMode: true,
+      fastChat: true
+    });
     reply = normalizeBreckenResult(parseGeminiJson<Record<string, unknown>>(generated.text, fallback), fallback).summary;
   }
   dbError((await db.from("brecken_conversation_messages").insert({ assessment_id: id, author_type: "brecken", content: reply })).error, "Unable to save Brecken’s reply.");

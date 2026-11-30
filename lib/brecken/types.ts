@@ -10,6 +10,13 @@ export type BreckenResult = {
   followUp: string;
 };
 
+export type BreckenConversationMessage = {
+  id: string;
+  authorType: "staff" | "brecken" | "reviewer";
+  content: string;
+  createdAt: string;
+};
+
 export type BreckenAssessmentSummary = BreckenResult & {
   id: string;
   concern: string;
@@ -19,4 +26,5 @@ export type BreckenAssessmentSummary = BreckenResult & {
   status: "draft" | "analyzed" | "reviewed" | "archived";
   createdAt: string;
   media: Array<{ id: string; mimeType: string; originalFilename: string | null; signedUrl: string | null }>;
+  messages: BreckenConversationMessage[];
 };
