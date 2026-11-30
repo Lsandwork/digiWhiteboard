@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Clock3, History, ImagePlus, MessageCircle, Plus, Sparkles, Upload, Video } from "lucide-react";
 import { buildBreckenComparisonGroups } from "@/lib/brecken/history";
-import type { BreckenConversationMessage } from "@/lib/brecken/types";
+import type { BreckenAssessmentSummary, BreckenConversationMessage } from "@/lib/brecken/types";
 import "./brecken.css";
 import "./brecken-history.css";
 
 type Result = { id?: string; summary: string; observations: string[]; limitations: string[]; actions: string[]; urgency: "emergency" | "urgent" | "needs_attention" | "monitor" | "unable_to_assess"; followUp: string; dogExternalId?: string | null; dogName?: string | null; createdAt?: string; media?: Array<{ signedUrl: string | null; mimeType: string; originalFilename: string | null }>; messages?: BreckenConversationMessage[] };
-type Assessment = Result & { id: string; concern: string; dogName: string | null; dogExternalId: string | null; createdAt: string; media: Array<{ signedUrl: string | null; mimeType: string; originalFilename: string | null }>; messages: BreckenConversationMessage[] };
+// The history endpoint returns the complete server-side assessment summary. Keep
+// this tied to its shared contract: comparison needs its persisted status and
+// analysis mode as well as the user-visible result fields.
+type Assessment = BreckenAssessmentSummary;
 
 export function BreckenWorkspace() {
   const input = useRef<HTMLInputElement>(null);
