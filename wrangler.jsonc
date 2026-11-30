@@ -8,6 +8,9 @@
     "command": "npm run cloudflare:build"
   },
   "workers_dev": true,
+  // Dashboard-managed runtime variables are not part of source control. Keep
+  // them intact when Wrangler deploys this Worker alongside these safe flags.
+  "keep_vars": true,
   "vars": {
     "FITDOG_BROWSER_ENABLED": "true",
     "FITDOG_BROWSER_MAX_DAILY_LAUNCHES": "8",

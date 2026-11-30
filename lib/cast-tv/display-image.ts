@@ -56,6 +56,22 @@ export function isLocalCastTvAsset(record: Pick<CastTvMediaRecord, "public_url" 
   return !record.bucket && String(record.storage_path || "").startsWith("builtin/");
 }
 
+/**
+ * Public JPEG/PNG/WebP/GIF uploads are already browser-ready. Serving those
+ * bytes through the Worker only to run Sharp again makes TV playback depend on
+ * a native image runtime that is not available in every deployment target.
+ */
+export function canDirectlyDisplayCastTvImage(
+  record: Pick<CastTvMediaRecord, "media_type" | "mime_type" | "file_name" | "storage_path">
+) {
+  if (record.media_type !== "image") return false;
+  if (/^image\/(jpeg|png|webp|gif)$/i.test(String(record.mime_type || ""))) return true;
+  return (
+    /\.(jpe?g|png|webp|gif)$/i.test(record.file_name || "") ||
+    /\.(jpe?g|png|webp|gif)$/i.test(record.storage_path || "")
+  );
+}
+
 export function isBuiltinMarketingCastTvItem(
   item: Pick<CastTvMediaRecord, "id" | "storage_path" | "public_url" | "bucket">
 ) {
