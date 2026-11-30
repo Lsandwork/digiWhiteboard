@@ -1,4 +1,8 @@
 import { withSentryConfig } from "@sentry/nextjs";
+import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
+
+const isCloudflareBuild = process.env.CLOUDFLARE_BUILD === "1";
+if (isCloudflareBuild) initOpenNextCloudflareForDev();
 
 const sharpNativeFiles = [
   "./node_modules/sharp/**/*",
@@ -16,9 +20,7 @@ const nextConfig = {
   reactStrictMode: true,
   // Keep Chromium/Playwright/sharp out of the bundler so Vercel can resolve native binaries.
   serverExternalPackages: [
-    "playwright-core",
-    "@sparticuz/chromium",
-    "playwright",
+    ...(isCloudflareBuild ? [] : ["playwright-core", "@sparticuz/chromium", "playwright"]),
     "pg",
     "sharp",
     "@img/sharp-wasm32",
@@ -32,15 +34,29 @@ const nextConfig = {
     "/api/cast-tv/media/upload": sharpNativeFiles,
     "/api/cast-tv/media/file": sharpNativeFiles,
     "/api/cast-tv/media/upload-complete": sharpNativeFiles,
-    "/api/admin/fitdog-alerts": [
-      "./node_modules/@sparticuz/chromium/**/*",
-      "./node_modules/playwright-core/**/*"
-    ],
-    "/api/cron/fitdog-sync": [
-      "./node_modules/@sparticuz/chromium/**/*",
-      "./node_modules/playwright-core/**/*"
-    ]
+    ...(!isCloudflareBuild
+      ? {
+          "/api/admin/fitdog-alerts": [
+            "./node_modules/@sparticuz/chromium/**/*",
+            "./node_modules/playwright-core/**/*"
+          ],
+          "/api/cron/fitdog-sync": [
+            "./node_modules/@sparticuz/chromium/**/*",
+            "./node_modules/playwright-core/**/*"
+          ]
+        }
+      : {})
   },
+  ...(isCloudflareBuild
+    ? {
+        turbopack: {
+          resolveAlias: {
+            "@/lib/fitdog-ops/providers/browser": "./lib/fitdog-ops/providers/browser-cloudflare.ts",
+            "@/lib/sentry-runtime": "./lib/sentry-runtime-cloudflare.ts"
+          }
+        }
+      }
+    : {}),
   images: {
     remotePatterns: [
       {
@@ -56,6 +72,7 @@ const nextConfig = {
     minimumCacheTTL: 14400
   },
   env: {
+    ...(isCloudflareBuild ? { CLOUDFLARE_BUILD: "1" } : {}),
     NEXT_PUBLIC_BUILD_ID:
       process.env.VERCEL_GIT_COMMIT_SHA ||
       process.env.VERCEL_DEPLOYMENT_ID ||
@@ -117,7 +134,7 @@ const nextConfig = {
   }
 };
 
-export default withSentryConfig(nextConfig, {
+const sentryBuildOptions = {
   // Prefer env so org/project stay configurable per environment
   org: process.env.SENTRY_ORG,
   project: process.env.SENTRY_PROJECT,
@@ -134,4 +151,8 @@ export default withSentryConfig(nextConfig, {
 
   // Suppress non-CI build noise
   silent: !process.env.CI
-});
+};
+
+export default isCloudflareBuild
+  ? nextConfig
+  : withSentryConfig(nextConfig, sentryBuildOptions);

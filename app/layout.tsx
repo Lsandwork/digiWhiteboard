@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { ChunkLoadRecovery } from "@/components/ChunkLoadRecovery";
 import { RuffOpsConsoleSignature } from "@/components/branding/RuffOpsConsoleSignature";
@@ -19,12 +18,6 @@ import "../lib/staff/whiteboard-theme.css";
 import "../lib/theme/professional.css";
 import "../lib/theme/ruffops-shell.css";
 import "../lib/theme/my-shift.css";
-
-const inter = Inter({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--ruffops-font"
-});
 
 export const metadata: Metadata = {
   title: "Fitdog Health & Social Club",
@@ -46,7 +39,14 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" data-platform="ruffops" className={inter.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      data-platform="ruffops"
+      style={{
+        "--ruffops-font": "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+      } as React.CSSProperties}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: TV_HARD_REFRESH_BOOT_SCRIPT }} />
