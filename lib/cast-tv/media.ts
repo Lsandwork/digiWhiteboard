@@ -245,6 +245,7 @@ export async function createCastTvMediaRecord(
     storagePath: string;
     bucket?: string | null;
     displayName?: string | null;
+    isEnabled?: boolean;
     uploadedBy?: string | null;
     uploadedByName?: string | null;
     imageDisplaySeconds?: CastTvImageDuration;
@@ -291,7 +292,7 @@ export async function createCastTvMediaRecord(
       duration_seconds: null,
       image_display_seconds: input.imageDisplaySeconds ?? library.settings.default_image_seconds,
       display_order: library.media.reduce((max, item) => Math.max(max, item.display_order), 0) + 1,
-      is_enabled: true,
+      is_enabled: input.isEnabled ?? true,
       uploaded_by: normalizeAdminUserId(input.uploadedBy),
       uploaded_by_name: input.uploadedByName ?? null,
       created_at: now,

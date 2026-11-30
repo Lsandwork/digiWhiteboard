@@ -717,6 +717,11 @@ export async function deleteRemovedCastTvStorage(
   );
 }
 
+export async function readStoredCastTvLibrary(supabase: SupabaseClient) {
+  const stored = await downloadJsonObject(supabase, CAST_TV_LIBRARY_OBJECT_PATH);
+  return stored === null ? null : parseCastTvLibrary(stored);
+}
+
 export async function saveCastTvLibrary(supabase: SupabaseClient, state: CastTvLibraryState) {
   invalidateTtlCache(CAST_TV_LIBRARY_FAST_CACHE_KEY);
   await uploadJsonObject(supabase, CAST_TV_LIBRARY_OBJECT_PATH, {

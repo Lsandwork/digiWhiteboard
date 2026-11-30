@@ -1,0 +1,9 @@
+# CAST-TV production release
+
+The canonical release source is `origin/main`. Use a clean local `main` checked out at the same commit. The manual production command verifies the commit. The Wrangler build hook runs the CAST-TV upload and delivery regressions before building the OpenNext artifact.
+
+In Cloudflare Workers Builds, set the production branch to `main`. Leave Build command empty so Wrangler's build hook runs once. Set the Production Deploy command to `CLOUDFLARE_BUILD=1 npx wrangler versions upload --minify --keep-vars`. Set the Previews Base command to `npx wrangler preview`. The `previews` configuration defines the isolated branch environment with scheduled jobs and browser automation disabled. A successful production build stages a version for review. Production traffic moves only when an operator explicitly deploys a validated version.
+
+Run `npm run cloudflare:deploy:production` with the existing production build environment. Wrangler uploads an inactive minified version of `digiwhiteboard` and preserves dashboard variables. Source-map upload is disabled because the generated maps exceed the Workers upload limit. Record the Git commit, the previous active Worker version, and the new Worker version.
+
+Compare runtime variable and secret binding names, service bindings, and the Worker configuration with the active version before moving traffic. Use `wrangler versions deploy --env='' <active>@100% <candidate>@0%` to test the exact candidate at zero normal traffic. For targeted requests, send `Cloudflare-Workers-Version-Overrides: digiwhiteboard="<candidate>"` and verify the response came from the candidate. Check CAST-TV, Staff, Lobby, and the Marketing Dashboard access gate before promoting through `wrangler versions deploy --env='' <candidate>@100%`. Repeat the authenticated production smoke checks after promotion. Restore the previous Worker version at 100% if a production regression requires rollback.

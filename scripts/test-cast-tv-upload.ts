@@ -538,9 +538,8 @@ assert.match(readFileSync(join(root, "instrumentation.ts"), "utf8"), /ensureShar
 const tvPlayer = readFileSync(join(root, "components/cast-tv/useCastTvPlaylist.ts"), "utf8");
 assert.doesNotMatch(tvPlayer, /postgres_changes/);
 assert.match(tvPlayer, /currentIdRef\.current/);
-assert.match(tvPlayer, /visitPageAsNewNavigation/);
-assert.match(tvPlayer, /TV_HARD_REFRESH_ENDPOINT/);
-assert.match(tvPlayer, /castHardReloadNonce/);
+assert.doesNotMatch(tvPlayer, /TV_HARD_REFRESH_ENDPOINT/);
+assert.match(readFileSync(join(root, "lib/tv-hard-refresh-boot-script.ts"), "utf8"), /castTv\?nonce>seen/);
 assert.match(tvPlayer, /\/api\/cast-tv\/media\?playlist=1/);
 assert.match(tvPlayer, /document\.hidden/);
 assert.match(tvPlayer, /AbortController/);
@@ -549,7 +548,7 @@ const imageSlide = readFileSync(join(root, "components/cast-tv/CastTvImageSlide.
 assert.doesNotMatch(imageSlide, /from "next\/image"/);
 assert.match(imageSlide, /<img/);
 const player = readFileSync(join(root, "components/cast-tv/CastTvPlayer.tsx"), "utf8");
-assert.match(player, /visibleItems/);
+assert.match(player, /\[outgoing, displayed, candidate, preload\]/);
 assert.doesNotMatch(player, /playlist\.map/);
 assert.match(player, /cast-tv-broadcast-brand/);
 assert.match(player, /\/branding\/fitdog-stream\.png/);

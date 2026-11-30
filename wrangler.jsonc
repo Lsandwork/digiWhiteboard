@@ -5,12 +5,22 @@
   "compatibility_date": "2026-11-28",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "build": {
-    "command": "npm run cloudflare:build"
+    "command": "npm run cloudflare:build:checked"
   },
-  "workers_dev": true,
-  // Dashboard-managed runtime variables are not part of source control. Keep
-  // them intact when Wrangler deploys this Worker alongside these safe flags.
+  "minify": true,
+  // The OpenNext maps exceed the Workers version upload limit.
+  "upload_source_maps": false,
+  // Retain dashboard-managed runtime variables when staging a new version.
   "keep_vars": true,
+  "workers_dev": true,
+  "previews": {
+    "vars": {
+      "FITDOG_BROWSER_ENABLED": "false",
+      "CLOUDFLARE_BUILD": "1",
+      "CLOUDFLARE_CRONS_ENABLED": "false",
+      "ENVIRONMENT": "preview"
+    }
+  },
   "vars": {
     "FITDOG_BROWSER_ENABLED": "true",
     "FITDOG_BROWSER_MAX_DAILY_LAUNCHES": "8",

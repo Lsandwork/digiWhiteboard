@@ -49,15 +49,62 @@ function canFallbackToCastTvServerUpload(file: File) {
   }
 }
 
-async function uploadViaServer(file: File, displayName?: string, replaceId?: string) {
+async function preparePhoto(file: File) {
+  const heic = isHeicCastTvUpload(file.name, file.type);
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    try {
+      await image.decode();
+    } catch {
+      throw new Error(heic
+        ? "This browser cannot open HEIC photos. Export the photo as JPG or PNG and retry."
+        : "This photo could not be opened. Re-export it as JPG, PNG, or WebP and retry.");
+    }
+    if (!heic) return file;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Export this HEIC photo as JPG or PNG and retry.");
+    context.drawImage(image, 0, 0);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("Export this HEIC photo as JPG or PNG and retry.");
+    const converted = new File([blob], file.name.replace(/\.[^.]+$/, "") + ".png", { type: "image/png" });
+    validateCastTvUpload(converted);
+    return converted;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function uploadViaServer(
+  file: File,
+  displayName?: string,
+  replaceId?: string,
+  onProgress?: (pct: number) => void,
+  publish = true
+) {
   const form = new FormData();
   form.append("file", file);
   if (displayName) form.append("displayName", displayName);
   if (replaceId) form.append("replaceId", replaceId);
-  const response = await fetch("/api/cast-tv/media/upload", {
-    ...FETCH_INIT,
-    method: "POST",
-    body: form
+  if (!publish) form.append("publish", "false");
+  const response = await new Promise<Response>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/cast-tv/media/upload");
+    request.withCredentials = true;
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(10 + Math.round(74 * event.loaded / event.total));
+    };
+    request.upload.onload = () => onProgress?.(85);
+    request.onload = () => resolve(new Response(request.status === 204 ? null : request.responseText, {
+      status: request.status, headers: { "content-type": request.getResponseHeader("content-type") ?? "" }
+    }));
+    request.onerror = request.onabort = () => reject(new Error("The upload connection was interrupted. Check the media library, then retry if the photo is missing."));
+    request.send(form);
   });
   const body = await readApiJson<UploadCompleteResponse>(response);
   if (!response.ok || !body.media) {
@@ -131,8 +178,18 @@ async function finalizeUpload(input: {
   return body.media;
 }
 
-export async function uploadCastTvMedia(file: File, displayName?: string, onProgress?: (pct: number) => void) {
+export async function uploadCastTvMedia(
+  file: File, displayName?: string, onProgress?: (pct: number) => void, publish = true
+) {
   onProgress?.(5);
+  const { mediaType } = validateCastTvUpload(file);
+  if (mediaType === "image") {
+    const photo = await preparePhoto(file);
+    onProgress?.(10);
+    const media = await uploadViaServer(photo, displayName, undefined, onProgress, publish);
+    onProgress?.(100);
+    return media;
+  }
   const mimeType = fileMime(file);
 
   try {
@@ -168,6 +225,14 @@ export async function replaceCastTvMedia(
   onProgress?: (pct: number) => void
 ) {
   onProgress?.(5);
+  const { mediaType } = validateCastTvUpload(file);
+  if (mediaType === "image") {
+    const photo = await preparePhoto(file);
+    onProgress?.(10);
+    const media = await uploadViaServer(photo, undefined, mediaId, onProgress);
+    onProgress?.(100);
+    return media;
+  }
   const mimeType = fileMime(file);
 
   try {

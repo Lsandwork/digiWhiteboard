@@ -145,7 +145,9 @@
     "test:staff-directory": "tsx scripts/test-staff-directory-reconciliation.ts && tsx scripts/test-staff-ops-concurrency.ts && tsx scripts/test-directory-login.ts",
     "cloudflare:build": "CLOUDFLARE_BUILD=1 opennextjs-cloudflare build",
     "cloudflare:preview": "npm run cloudflare:build && CLOUDFLARE_BUILD=1 opennextjs-cloudflare preview",
-    "cloudflare:deploy:production": "CLOUDFLARE_BUILD=1 wrangler deploy",
+    "cloudflare:build:checked": "npm run test:cast-tv-access && npm run test:cast-tv-production && npm run cloudflare:build",
+    "cloudflare:deploy:production": "node scripts/check-cloudflare-production-source.mjs && CLOUDFLARE_BUILD=1 wrangler versions upload --env='' --minify --keep-vars",
+    "test:cast-tv-production": "tsx scripts/test-cast-tv-photo-upload.ts && tsx scripts/test-cast-tv-media-file.ts",
     "cloudflare:types": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "typecheck:cloudflare": "tsc --noEmit -p tsconfig.cloudflare.json"
   },

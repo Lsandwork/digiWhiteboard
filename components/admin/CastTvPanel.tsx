@@ -98,15 +98,14 @@ function isInteractiveCastTvTarget(target: EventTarget | null) {
 }
 
 function AdminThumb({ item }: { item: CastTvAdminListItem }) {
+  const key = JSON.stringify([item.id, item.thumb_url, item.updated_at, item.storage_missing]);
+  return <AdminThumbImage key={key} item={item} />;
+}
+
+function AdminThumbImage({ item }: { item: CastTvAdminListItem }) {
   const [src, setSrc] = useState(item.thumb_url || castTvFileThumbSrc(item));
   const [failed, setFailed] = useState(item.storage_missing === true);
   const fallbackUsed = useRef(false);
-
-  useEffect(() => {
-    setFailed(item.storage_missing === true);
-    fallbackUsed.current = false;
-    setSrc(item.thumb_url || castTvFileThumbSrc(item));
-  }, [item.id, item.thumb_url, item.updated_at, item.storage_missing]);
 
   if (item.media_type === "video") {
     return (
@@ -345,8 +344,10 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const onToastRef = useRef(onToast);
-  const mediaRevisionRef = useRef<string | null>(null);
-  onToastRef.current = onToast;
+  const appliedRevisionRef = useRef<Partial<Record<"active" | "disabled", string>>>({});
+  useEffect(() => {
+    onToastRef.current = onToast;
+  }, [onToast]);
 
   const [activeMedia, setActiveMedia] = useState<CastTvAdminListItem[]>([]);
   const [disabledMedia, setDisabledMedia] = useState<CastTvAdminListItem[]>([]);
@@ -363,6 +364,8 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingDisabled, setLoadingDisabled] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const uploadInProgress = useRef(false);
+  const [publishUploads, setPublishUploads] = useState(true);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [dragActive, setDragActive] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -391,12 +394,12 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
     [activeMedia, disabledMedia]
   );
 
-  useEffect(() => {
-    setSelectedIds((current) => {
-      const next = new Set([...current].filter((id) => knownIds.has(id)));
-      return next.size === current.size ? current : next;
-    });
-  }, [knownIds]);
+  const [selectionMediaIds, setSelectionMediaIds] = useState(knownIds);
+  if (selectionMediaIds !== knownIds) {
+    setSelectionMediaIds(knownIds);
+    const retained = new Set([...selectedIds].filter((id) => knownIds.has(id)));
+    if (retained.size !== selectedIds.size) setSelectedIds(retained);
+  }
 
   const applyPage = useCallback(
     (
@@ -418,7 +421,7 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
         setDisabledHasMore(Boolean(body.page?.hasMore));
       }
       if (body.counts) setCounts(body.counts);
-      if (body.mediaRevision) mediaRevisionRef.current = body.mediaRevision;
+      if (body.mediaRevision) appliedRevisionRef.current[status] = body.mediaRevision;
     },
     []
   );
@@ -465,7 +468,6 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
       });
     }
     if (typeof settingsBody.mediaRevision === "string") {
-      mediaRevisionRef.current = settingsBody.mediaRevision;
       return settingsBody.mediaRevision;
     }
     return null;
@@ -482,23 +484,26 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
   );
 
   const disabledOpenRef = useRef(false);
-  disabledOpenRef.current = disabledOpen;
+  useEffect(() => {
+    disabledOpenRef.current = disabledOpen;
+  }, [disabledOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
+    let refreshing = true;
 
     async function initialLoad() {
       try {
-        const revision = await Promise.all([
+        await Promise.all([
           fetchSettings(controller.signal).catch(() => null),
           fetchMediaPage({ status: "active", offset: 0, probe: true, signal: controller.signal })
-        ]).then(([value]) => value);
-        if (revision) mediaRevisionRef.current = revision;
+        ]);
       } catch (error) {
         if (controller.signal.aborted || cancelled) return;
         onToastRef.current(error instanceof Error ? error.message : "Unable to load CAST-TV.", "error");
       } finally {
+        refreshing = false;
         if (!cancelled) setLoading(false);
       }
     }
@@ -506,18 +511,22 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
     void initialLoad();
 
     const timer = window.setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || refreshing) return;
+      refreshing = true;
       void (async () => {
         try {
           const revision = await fetchSettings(controller.signal);
           if (controller.signal.aborted) return;
-          if (revision && mediaRevisionRef.current && revision === mediaRevisionRef.current) return;
-          await fetchMediaPage({ status: "active", offset: 0, signal: controller.signal });
-          if (disabledOpenRef.current) {
+          if (!revision || revision !== appliedRevisionRef.current.active) {
+            await fetchMediaPage({ status: "active", offset: 0, signal: controller.signal });
+          }
+          if (disabledOpenRef.current && (!revision || revision !== appliedRevisionRef.current.disabled)) {
             await fetchMediaPage({ status: "disabled", offset: 0, signal: controller.signal });
           }
         } catch {
           /* silent poll — do not toast timeouts */
+        } finally {
+          refreshing = false;
         }
       })();
     }, 30_000);
@@ -531,8 +540,9 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
 
   async function handleFiles(fileList: FileList | File[] | null) {
     const files = Array.from(fileList ?? []);
-    if (!files.length) return;
+    if (!files.length || uploadInProgress.current) return;
 
+    uploadInProgress.current = true;
     setUploading(true);
     setUploadProgress(0);
     let successCount = 0;
@@ -551,10 +561,10 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
           continue;
         }
         try {
-          const uploaded = await uploadCastTvMedia(file, undefined, (pct) => setUploadProgress(pct));
+          const uploaded = await uploadCastTvMedia(file, undefined, setUploadProgress, publishUploads);
           successCount += 1;
           if (nameKey) seenNames.add(nameKey);
-          if (uploaded?.id) {
+          if (uploaded?.id && (publishUploads || uploaded.media_type === "video")) {
             const now = new Date().toISOString();
             setActiveMedia((current) => {
               const nextItem: CastTvAdminListItem = {
@@ -603,10 +613,15 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
         );
       }
       if (successCount > 0 || skippedCount > 0) await reloadVisible();
+      if (successCount > 0 && !publishUploads && !disabledOpen) {
+        await fetchMediaPage({ status: "disabled", offset: 0, probe: true });
+        setDisabledOpen(true);
+      }
     } catch (error) {
       onToast(error instanceof Error ? error.message : "Upload failed.", "error");
       if (successCount > 0) await reloadVisible();
     } finally {
+      uploadInProgress.current = false;
       setUploading(false);
       setUploadProgress(0);
       if (inputRef.current) inputRef.current.value = "";
@@ -987,6 +1002,11 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
           </div>
         </div>
 
+        <label>
+          <input type="checkbox" checked={publishUploads} disabled={uploading}
+            onChange={(event) => setPublishUploads(event.target.checked)} />
+          {" "}Add photos to the playlist after upload
+        </label>
         <label
           className={`lobby-slideshow-upload-drop ${dragActive ? "is-drag-active" : ""} ${uploading ? "is-busy" : ""}`}
           onDragEnter={(event) => {
@@ -1020,7 +1040,9 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
             {uploading ? <Loader2 className="h-10 w-10 animate-spin" /> : <UploadCloud className="h-10 w-10" />}
           </div>
           <p className="lobby-slideshow-upload-drop__title">
-            {uploading ? `Uploading… ${uploadProgress}%` : "Drag photos or videos here"}
+            {uploading
+              ? uploadProgress <= 5 ? "Checking file…" : uploadProgress >= 85 ? "Saving media…" : `Uploading… ${uploadProgress}%`
+              : "Drag photos or videos here"}
           </p>
           <p className="lobby-slideshow-upload-drop__hint">Single or multiple files supported.</p>
           <button type="button" className="crossover-btn crossover-btn--primary mt-4" disabled={uploading} onClick={() => inputRef.current?.click()}>
