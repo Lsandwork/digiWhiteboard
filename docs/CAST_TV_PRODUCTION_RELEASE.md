@@ -1,6 +1,6 @@
 # CAST-TV production release
 
-The canonical release source is `origin/main`. Use a clean local `main` checked out at the same commit. The production command verifies the commit and runs the CAST-TV upload and delivery regressions before building.
+The canonical release source is `origin/main`. Use a clean local `main` checked out at the same commit. The manual production command verifies the commit. The Wrangler build hook runs the CAST-TV upload and delivery regressions for production and previews before building. Cloudflare Workers Builds should use main as its production branch.
 
 Run `npm run cloudflare:deploy:production` with the existing production build environment. Wrangler uploads an inactive minified version of `digiwhiteboard` and preserves dashboard variables. Record the Git commit, the previous active Worker version, and the new Worker version.
 
