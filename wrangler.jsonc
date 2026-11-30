@@ -8,6 +8,8 @@
     "command": "npm run cloudflare:build:checked"
   },
   "minify": true,
+  // The OpenNext maps exceed the Workers version upload limit.
+  "upload_source_maps": false,
   // Retain dashboard-managed runtime variables when staging a new version.
   "keep_vars": true,
   "workers_dev": true,
