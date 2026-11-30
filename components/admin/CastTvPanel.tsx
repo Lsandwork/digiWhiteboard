@@ -344,7 +344,7 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const onToastRef = useRef(onToast);
-  const mediaRevisionRef = useRef<string | null>(null);
+  const appliedRevisionRef = useRef<Partial<Record<"active" | "disabled", string>>>({});
   useEffect(() => {
     onToastRef.current = onToast;
   }, [onToast]);
@@ -421,7 +421,7 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
         setDisabledHasMore(Boolean(body.page?.hasMore));
       }
       if (body.counts) setCounts(body.counts);
-      if (body.mediaRevision) mediaRevisionRef.current = body.mediaRevision;
+      if (body.mediaRevision) appliedRevisionRef.current[status] = body.mediaRevision;
     },
     []
   );
@@ -517,9 +517,10 @@ export function CastTvPanel({ onToast }: CastTvPanelProps) {
         try {
           const revision = await fetchSettings(controller.signal);
           if (controller.signal.aborted) return;
-          if (revision && mediaRevisionRef.current && revision === mediaRevisionRef.current) return;
-          await fetchMediaPage({ status: "active", offset: 0, signal: controller.signal });
-          if (disabledOpenRef.current) {
+          if (!revision || revision !== appliedRevisionRef.current.active) {
+            await fetchMediaPage({ status: "active", offset: 0, signal: controller.signal });
+          }
+          if (disabledOpenRef.current && (!revision || revision !== appliedRevisionRef.current.disabled)) {
             await fetchMediaPage({ status: "disabled", offset: 0, signal: controller.signal });
           }
         } catch {
