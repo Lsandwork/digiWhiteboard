@@ -8,6 +8,7 @@
     "command": "npm run cloudflare:build:checked"
   },
   "minify": true,
+  // Retain dashboard-managed runtime variables when staging a new version.
   "keep_vars": true,
   "workers_dev": true,
   "previews": {
