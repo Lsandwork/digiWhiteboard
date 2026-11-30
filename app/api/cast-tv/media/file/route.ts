@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
-import { CAST_TV_THUMB_MAX_EDGE, isLocalCastTvAsset, transcodeCastTvDisplayImage } from "@/lib/cast-tv/display-image";
+import {
+  canDirectlyDisplayCastTvImage,
+  CAST_TV_THUMB_MAX_EDGE,
+  isLocalCastTvAsset,
+  transcodeCastTvDisplayImage
+} from "@/lib/cast-tv/display-image";
 import { isTransientCastTvStorageError } from "@/lib/cast-tv/errors";
-import { loadCastTvLibrary } from "@/lib/cast-tv/library-store";
+import { CAST_TV_STORAGE_BUCKET, loadCastTvLibrary, publicUrlForCastTvStorage } from "@/lib/cast-tv/library-store";
 import { logCastTvQuery } from "@/lib/cast-tv/query-log";
 import {
   downloadCastTvStorageFile,
@@ -49,6 +54,27 @@ export async function GET(request: Request) {
 
     if (isLocalCastTvAsset(record) && record.public_url?.startsWith("/assets/")) {
       return NextResponse.redirect(new URL(record.public_url, request.url), 302);
+    }
+
+    // Keep the public display on the already-normalized object whenever the
+    // browser can decode it. This avoids a Worker-side Sharp transcode for the
+    // normal CAST-TV playlist while retaining the proxy fallback for HEIC and
+    // other formats that require conversion.
+    if (kind === "display" && canDirectlyDisplayCastTvImage(record)) {
+      const source = publicUrlForCastTvStorage(
+        supabase,
+        record.storage_path,
+        record.updated_at,
+        record.bucket || CAST_TV_STORAGE_BUCKET
+      );
+      logCastTvQuery({
+        name: "api.cast-tv.media.file.display-redirect",
+        rows: 1,
+        durationMs: Date.now() - started,
+        cache: "bypass",
+        trigger: "playlist"
+      });
+      return NextResponse.redirect(source, 302);
     }
 
     if (kind === "thumb" && !fallback) {
