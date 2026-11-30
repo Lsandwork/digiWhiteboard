@@ -10,6 +10,14 @@
   "minify": true,
   "keep_vars": true,
   "workers_dev": true,
+  "previews": {
+    "vars": {
+      "FITDOG_BROWSER_ENABLED": "false",
+      "CLOUDFLARE_BUILD": "1",
+      "CLOUDFLARE_CRONS_ENABLED": "false",
+      "ENVIRONMENT": "preview"
+    }
+  },
   "vars": {
     "FITDOG_BROWSER_ENABLED": "true",
     "FITDOG_BROWSER_MAX_DAILY_LAUNCHES": "8",

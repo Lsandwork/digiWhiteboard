@@ -2,7 +2,7 @@
 
 The canonical release source is `origin/main`. Use a clean local `main` checked out at the same commit. The manual production command verifies the commit. The Wrangler build hook runs the CAST-TV upload and delivery regressions before building the OpenNext artifact.
 
-In Cloudflare Workers Builds, set the production branch to `main`. Leave Build command empty for Production and Previews Base so Wrangler's build hook runs once. Set both Deploy command and Preview command to `CLOUDFLARE_BUILD=1 npx wrangler versions upload --minify --keep-vars`. A successful managed build stages a version for review. Production traffic moves only when an operator explicitly deploys a validated version.
+In Cloudflare Workers Builds, set the production branch to `main`. Leave Build command empty so Wrangler's build hook runs once. Set the Production Deploy command to `CLOUDFLARE_BUILD=1 npx wrangler versions upload --minify --keep-vars`. Set the Previews Base command to `npx wrangler preview`. The `previews` configuration defines the isolated branch environment with scheduled jobs and browser automation disabled. A successful production build stages a version for review. Production traffic moves only when an operator explicitly deploys a validated version.
 
 Run `npm run cloudflare:deploy:production` with the existing production build environment. Wrangler uploads an inactive minified version of `digiwhiteboard` and preserves dashboard variables. Record the Git commit, the previous active Worker version, and the new Worker version.
 
