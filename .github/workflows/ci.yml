@@ -39,6 +39,12 @@ jobs:
       - name: Team Engagement authorization tests
         run: npm run test:team-engagement
 
+      - name: CAST-TV photo upload and delivery tests
+        run: |
+          npm run test:cast-tv-access
+          npm run test:cast-tv-production
+          npm run typecheck:cloudflare
+
       # The check that actually matters for deploys — this is what failed on Vercel.
       - name: Production build
         run: npm run build

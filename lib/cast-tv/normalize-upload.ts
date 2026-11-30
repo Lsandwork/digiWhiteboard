@@ -1,4 +1,4 @@
-import { jpegFileNameFrom, transcodeCastTvDisplayImage } from "@/lib/cast-tv/display-image";
+import { validateCastTvPhoto } from "@/lib/cast-tv/photo-bytes";
 import { buildCastTvStoragePath } from "@/lib/cast-tv/media";
 import { validateCastTvUpload } from "@/lib/cast-tv/mime";
 
@@ -24,31 +24,16 @@ export async function normalizeCastTvUploadBytes(file: {
   const { mediaType, mimeType } = validateCastTvUpload(file);
   const input = Buffer.from(await file.arrayBuffer());
 
-  if (mediaType === "video") {
-    return {
-      buffer: input,
-      mimeType,
-      fileName: file.name,
-      mediaType,
-      fileSize: input.length,
-      storagePath: buildCastTvStoragePath(file.name),
-      displayReady: true
-    };
-  }
-
-  const transcoded = await transcodeCastTvDisplayImage(input);
-  const fileName = jpegFileNameFrom(file.name);
+  const photo = mediaType === "image" ? validateCastTvPhoto(input, mimeType) : null;
   return {
-    buffer: transcoded.buffer,
-    mimeType: transcoded.mimeType,
-    fileName,
-    mediaType: "image",
-    fileSize: transcoded.buffer.length,
-    storagePath: buildCastTvStoragePath(fileName),
-    contentHash: transcoded.contentHash,
-    pixelHash: transcoded.pixelHash,
-    originalHash: transcoded.originalHash,
+    buffer: input,
+    mimeType: photo?.mimeType ?? mimeType,
+    fileName: file.name,
+    mediaType,
+    fileSize: input.length,
+    storagePath: buildCastTvStoragePath(file.name),
+    contentHash: photo?.contentHash,
+    originalHash: photo?.originalHash,
     displayReady: true
   };
 }
-

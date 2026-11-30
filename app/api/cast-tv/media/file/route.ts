@@ -1,12 +1,8 @@
 import { NextResponse } from "next/server";
-import {
-  canDirectlyDisplayCastTvImage,
-  CAST_TV_THUMB_MAX_EDGE,
-  isLocalCastTvAsset,
-  transcodeCastTvDisplayImage
-} from "@/lib/cast-tv/display-image";
+import { CAST_TV_THUMB_MAX_EDGE, isLocalCastTvAsset, sniffCastTvImageKind, transcodeCastTvDisplayImage } from "@/lib/cast-tv/display-image";
 import { isTransientCastTvStorageError } from "@/lib/cast-tv/errors";
-import { CAST_TV_STORAGE_BUCKET, loadCastTvLibrary, publicUrlForCastTvStorage } from "@/lib/cast-tv/library-store";
+import { loadCastTvLibrary } from "@/lib/cast-tv/library-store";
+import { inspectCastTvPhoto } from "@/lib/cast-tv/photo-bytes";
 import { logCastTvQuery } from "@/lib/cast-tv/query-log";
 import {
   downloadCastTvStorageFile,
@@ -56,27 +52,6 @@ export async function GET(request: Request) {
       return NextResponse.redirect(new URL(record.public_url, request.url), 302);
     }
 
-    // Keep the public display on the already-normalized object whenever the
-    // browser can decode it. This avoids a Worker-side Sharp transcode for the
-    // normal CAST-TV playlist while retaining the proxy fallback for HEIC and
-    // other formats that require conversion.
-    if (kind === "display" && canDirectlyDisplayCastTvImage(record)) {
-      const source = publicUrlForCastTvStorage(
-        supabase,
-        record.storage_path,
-        record.updated_at,
-        record.bucket || CAST_TV_STORAGE_BUCKET
-      );
-      logCastTvQuery({
-        name: "api.cast-tv.media.file.display-redirect",
-        rows: 1,
-        durationMs: Date.now() - started,
-        cache: "bypass",
-        trigger: "playlist"
-      });
-      return NextResponse.redirect(source, 302);
-    }
-
     if (kind === "thumb" && !fallback) {
       const thumbUrl = castTvStorageThumbUrl(record);
       if (thumbUrl && /^https?:\/\//i.test(thumbUrl)) {
@@ -92,10 +67,15 @@ export async function GET(request: Request) {
     }
 
     const downloaded = await downloadCastTvStorageFile(supabase, record.storage_path, record.bucket);
-    const transcoded = await transcodeCastTvDisplayImage(downloaded.bytes, {
-      maxEdge: kind === "thumb" ? CAST_TV_THUMB_MAX_EDGE : undefined,
-      includeHashes: kind !== "thumb"
-    });
+    const originalMime = sniffCastTvImageKind(downloaded.bytes) === "jpeg"
+      ? "image/jpeg"
+      : inspectCastTvPhoto(downloaded.bytes);
+    const image = originalMime
+      ? downloaded.bytes
+      : (await transcodeCastTvDisplayImage(downloaded.bytes, {
+          maxEdge: kind === "thumb" ? CAST_TV_THUMB_MAX_EDGE : undefined,
+          includeHashes: false
+        })).buffer;
     logCastTvQuery({
       name: `api.cast-tv.media.file.${kind}`,
       rows: 1,
@@ -103,10 +83,10 @@ export async function GET(request: Request) {
       cache: "miss",
       trigger: "thumbnail"
     });
-    return new NextResponse(new Uint8Array(transcoded.buffer), {
+    return new NextResponse(new Uint8Array(image), {
       status: 200,
       headers: {
-        "Content-Type": "image/jpeg",
+        "Content-Type": originalMime ?? "image/jpeg",
         "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
         "X-Content-Type-Options": "nosniff"
       }
