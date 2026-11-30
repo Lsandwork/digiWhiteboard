@@ -75,8 +75,8 @@ for (const role of roles) {
   } else {
     assert.equal(
       firstAccessibleAdminTab(access, role, "staff"),
-      "crossover_communication",
-      "marketing staff landing tab remains Team Log"
+      "user_interactions",
+      "marketing staff landing tab follows the staff User Interactions default"
     );
   }
 }
