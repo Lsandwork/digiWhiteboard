@@ -39,6 +39,9 @@
   "exclude": [
     "node_modules",
     "scripts",
-    "tmp"
+    "tmp",
+    "cloudflare-env.d.ts",
+    "browser-budget-do.ts",
+    "custom-worker.ts"
   ]
 }

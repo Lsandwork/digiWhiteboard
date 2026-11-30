@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "digiwhiteboard",
+  "main": "custom-worker.ts",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "build": {
+    "command": "npm run cloudflare:build"
+  },
+  "workers_dev": true,
+  "vars": {
+    "FITDOG_BROWSER_ENABLED": "true",
+    "FITDOG_BROWSER_MAX_DAILY_LAUNCHES": "8",
+    "FITDOG_BROWSER_MAX_CONCURRENT_LAUNCHES": "2",
+    "CLOUDFLARE_BUILD": "1",
+    "CLOUDFLARE_CRONS_ENABLED": "false",
+    "ENVIRONMENT": "production"
+  },
+  "browser": { "binding": "FITDOG_BROWSER" },
+  "durable_objects": {
+    "bindings": [{ "name": "FITDOG_BROWSER_BUDGET", "class_name": "FitdogBrowserBudget" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FitdogBrowserBudget"] }],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "digiwhiteboard" }],
+  "triggers": { "crons": [] },
+  "secrets": { "required": ["CRON_SECRET"] }
+}
