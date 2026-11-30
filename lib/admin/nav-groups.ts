@@ -879,7 +879,11 @@ export function buildStaffPanelNav(
 /** Brecken is a staff-only product entry for every authenticated role, never public display boards. */
 function insertBreckenBeforeSupport(entries: NavEntry[], visibleTabs: AdminTab[], board: AdminBoardType): NavEntry[] {
   if (board !== "staff" || !visibleTabs.includes("brecken") || isTabInNav(entries, "brecken")) return entries;
-  const supportIndex = entries.findIndex((entry) => entry.type === "section" && entry.id === "help");
+  const supportIndex = entries.findIndex(
+    (entry) =>
+      (entry.type === "section" && entry.id === "help") ||
+      (entry.type === "item" && (entry.tab === "help" || entry.tab === "ms_hub" || entry.tab === "management_support"))
+  );
   const entry = leaf("brecken", "Brecken AI");
   return supportIndex < 0 ? [...entries, entry] : [...entries.slice(0, supportIndex), entry, ...entries.slice(supportIndex)];
 }
