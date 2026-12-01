@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchBoardJson } from "@/lib/board-fetch";
-import { getBrowserSupabase } from "@/lib/supabase/browser";
+import { withBrowserSupabase } from "@/lib/supabase/browser";
 import {
   BOARD_OVERLAY_BROADCAST_EVENT,
   getBoardOverlayChannelName
@@ -108,13 +108,10 @@ export function useStaffBoardOverlays(options?: {
   // recovery mechanism. The channel is removed on unmount/remount so
   // subscriptions never accumulate.
   const lastFreshLoadAtRef = useRef(0);
-  useEffect(() => {
-    if (!enabled) return;
-    let channel: ReturnType<NonNullable<ReturnType<typeof getBrowserSupabase>>["channel"]> | null = null;
-    let supabase: ReturnType<typeof getBrowserSupabase> = null;
+  useEffect(() => enabled ? withBrowserSupabase((supabase) => {
+    if (!supabase) return;
+    let channel: ReturnType<typeof supabase.channel>;
     try {
-      supabase = getBrowserSupabase();
-      if (!supabase) return;
       // Broadcast delivery is by exact topic — this name must equal the
       // server's publish topic (see board-overlay-broadcast-shared).
       channel = supabase.channel(getBoardOverlayChannelName());
@@ -134,12 +131,12 @@ export function useStaffBoardOverlays(options?: {
     }
     return () => {
       try {
-        if (supabase && channel) void supabase.removeChannel(channel);
+        void supabase.removeChannel(channel);
       } catch {
         // Cleanup failure must never break the board.
       }
     };
-  }, [department, enabled, load]);
+  }) : undefined, [department, enabled, load]);
 
   return {
     activePushNotice: overlays.activePushNotice,
