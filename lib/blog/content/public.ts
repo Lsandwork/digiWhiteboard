@@ -35,6 +35,19 @@ export function getSeedCategories() {
   }));
 }
 
+export async function getPublicBlogDisclosure() {
+  try {
+    const { data } = await getServiceSupabase()
+      .from("blog_settings")
+      .select("public_ai_disclosure")
+      .eq("id", "default")
+      .maybeSingle();
+    return data?.public_ai_disclosure ? String(data.public_ai_disclosure) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Prefer DB published articles; fall back to editorial seed set so the public blog never looks empty. */
 export async function listPublicArticles(options?: {
   category?: string;

@@ -10,12 +10,12 @@ import { FITDOG_PUBLIC_URLS } from "@/lib/blog/brand";
 import { serializeJsonLd } from "@/lib/json-ld";
 import {
   getPublicArticle,
+  getPublicBlogDisclosure,
   listPublicArticles,
   neighboringArticles,
   relatedArticles
 } from "@/lib/blog/content/public";
 import { isBlogPublicEnabled } from "@/lib/blog/flags";
-import { getBlogSettings } from "@/lib/blog/service";
 import { absoluteBlogUrl } from "@/lib/blog/site-url";
 import { publicBlogHref } from "@/lib/blog/public-path";
 
@@ -96,13 +96,7 @@ export default async function BlogArticlePage({ params }: Props) {
   const canonical = absoluteBlogUrl(publicBlogHref(article.slug));
   const coverAbsolute = absoluteBlogUrl(article.coverImage);
 
-  let disclosure: string | null = null;
-  try {
-    const settings = await getBlogSettings();
-    disclosure = settings.public_ai_disclosure ? String(settings.public_ai_disclosure) : null;
-  } catch {
-    disclosure = null;
-  }
+  const disclosure = await getPublicBlogDisclosure();
 
   const jsonLd = {
     "@context": "https://schema.org",
