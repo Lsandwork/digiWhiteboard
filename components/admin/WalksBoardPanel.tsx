@@ -13,7 +13,7 @@ import {
   Moon
 } from "lucide-react";
 import { useToast } from "@/components/admin/ui/ToastProvider";
-import { getBrowserSupabase } from "@/lib/supabase/browser";
+import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { playStaffPushNoticeAlarm, unlockStaffPushNoticeAudio } from "@/lib/staff/push-notice-alarm";
 import { WALK_BOARD_ALARM_HOURS } from "@/lib/walks-board/constants";
 import {
@@ -134,8 +134,7 @@ export function WalksBoardPanel() {
     if (!isFirst) void playStaffPushNoticeAlarm();
   }, [data?.currentCycle, nowMs]);
 
-  useEffect(() => {
-    const supabase = getBrowserSupabase();
+  useEffect(() => withBrowserSupabase((supabase) => {
     if (!supabase) return;
 
     const channel = supabase
@@ -151,7 +150,7 @@ export function WalksBoardPanel() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [load]);
+  }), [load]);
 
   async function handleComplete(cycle: WalkBoardCycleView) {
     setBusy(true);

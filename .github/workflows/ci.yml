@@ -43,6 +43,7 @@ jobs:
         run: |
           npm run test:cast-tv-access
           npm run test:cast-tv-production
+          node --import tsx scripts/test-board-realtime-config.ts
           npm run typecheck:cloudflare
 
       # The check that actually matters for deploys — this is what failed on Vercel.
