@@ -67,7 +67,7 @@ import {
 } from "@/lib/board-sticky-checkout";
 import { useInFlightPoll } from "@/hooks/useInFlightPoll";
 import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
-import { getBrowserSupabase } from "@/lib/supabase/browser";
+import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { formatBoardDateTime, resolveDogPhotoUrl } from "@/lib/board-utils";
 import { isDailyReminderPushNotice } from "@/lib/staff/push-notices";
 import type { LiveBoardResponse, LiveDog } from "@/lib/types";
@@ -726,8 +726,7 @@ export function BoardClient({
     return () => fullPollTimer();
   }, [castKeeperMode, connection, loadBoard]);
 
-  useEffect(() => {
-    const supabase = getBrowserSupabase();
+  useEffect(() => withBrowserSupabase((supabase) => {
     if (!supabase) {
       const fallbackTimer = window.setTimeout(() => setConnection("polling"), 0);
       return () => window.clearTimeout(fallbackTimer);
@@ -803,7 +802,7 @@ export function BoardClient({
       if (realtimeConfirmTimer) window.clearTimeout(realtimeConfirmTimer);
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [castKeeperMode, castMode]);
+  }), [castKeeperMode, castMode]);
 
   useEffect(() => {
     if (!toast) return;

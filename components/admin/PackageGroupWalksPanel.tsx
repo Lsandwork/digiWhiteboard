@@ -5,7 +5,7 @@ import { readResponseJson } from "@/lib/http/read-response-json";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, Dog, Loader2, PawPrint, Search } from "lucide-react";
 import { useToast } from "@/components/admin/ui/ToastProvider";
-import { getBrowserSupabase } from "@/lib/supabase/browser";
+import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { tlDogPhotoCandidates } from "@/lib/tl-digi-board/animal-photos";
 import { packageGroupWalkOwnershipErrorDetail } from "@/lib/package-group-walks/gingr-packages";
 import type {
@@ -136,8 +136,7 @@ export function PackageGroupWalksPanel() {
   }, [load]);
 
   // Realtime so every open page reacts the moment anyone completes a walk.
-  useEffect(() => {
-    const supabase = getBrowserSupabase();
+  useEffect(() => withBrowserSupabase((supabase) => {
     if (!supabase) return;
     const channel = supabase
       .channel(`package-group-walks-${Date.now()}`)
@@ -148,7 +147,7 @@ export function PackageGroupWalksPanel() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [load]);
+  }), [load]);
 
   // Polling fallback + recovery after sleep/network loss. Skipped while hidden.
   useEffect(() => {

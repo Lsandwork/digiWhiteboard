@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
 let browserSupabase: ReturnType<typeof createClient> | null = null;
+let pendingConfig: Promise<ReturnType<typeof createClient> | null> | null = null;
 
 function isConfiguredUrl(value: string | undefined): value is string {
   const trimmed = value?.trim();
@@ -13,14 +14,10 @@ function isConfiguredAnonKey(value: string | undefined): value is string {
   const trimmed = value?.trim();
   if (!trimmed) return false;
   if (trimmed.includes("PASTE_") || trimmed.includes("YOUR_")) return false;
-  // Real Supabase anon JWTs are three base64url segments.
-  return trimmed.split(".").length === 3 && trimmed.length > 40;
+  return /^sb_publishable_[A-Za-z0-9_-]+$/.test(trimmed) || (trimmed.split(".").length === 3 && trimmed.length > 40);
 }
 
-export function getBrowserSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
+function getBrowserSupabase(url: string | undefined, anonKey: string | undefined) {
   if (!isConfiguredUrl(url) || !isConfiguredAnonKey(anonKey)) {
     return null;
   }
@@ -40,4 +37,34 @@ export function getBrowserSupabase() {
   }
 
   return browserSupabase;
+}
+
+async function fetchBrowserSupabase() {
+  try {
+    const response = await fetch("/api/board/realtime-config", { signal: AbortSignal.timeout(5_000) });
+    if (!response.ok || response.status === 204) return null;
+    const { url, anonKey } = await response.json();
+    return getBrowserSupabase(typeof url === "string" ? url : undefined, typeof anonKey === "string" ? anonKey : undefined);
+  } catch {
+    return null;
+  }
+}
+
+export function withBrowserSupabase(subscribe: (client: typeof browserSupabase) => void | (() => void)) {
+  const client = browserSupabase ?? getBrowserSupabase(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
+  if (client) return subscribe(client);
+
+  pendingConfig ??= fetchBrowserSupabase().finally(() => { pendingConfig = null; });
+  let cancelled = false;
+  let unsubscribe: void | (() => void);
+  void pendingConfig.then((configured) => {
+    if (!cancelled) unsubscribe = subscribe(configured);
+  });
+  return () => {
+    cancelled = true;
+    unsubscribe?.();
+  };
 }

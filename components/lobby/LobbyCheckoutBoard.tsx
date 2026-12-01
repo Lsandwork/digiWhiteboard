@@ -49,7 +49,7 @@ import {
   userFacingCheckoutMessage
 } from "@/lib/lobby/validate";
 import { rememberLobbyBoardHealthyState } from "@/components/lobby/LobbyErrorBoundary";
-import { getBrowserSupabase } from "@/lib/supabase/browser";
+import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { useLobbyCheckoutTimers } from "@/hooks/useLobbyCheckoutTimers";
 import { useCastKeeperContext } from "@/hooks/useCastKeeper";
 import { useDisplaySync } from "@/hooks/useDisplaySync";
@@ -466,8 +466,7 @@ export function LobbyCheckoutBoard({
     return () => metaTimer();
   }, [castKeeperMode, loadLobbyMeta]);
 
-  useEffect(() => {
-    const supabase = getBrowserSupabase();
+  useEffect(() => withBrowserSupabase((supabase) => {
     if (!supabase) return;
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -507,7 +506,7 @@ export function LobbyCheckoutBoard({
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [castKeeperMode, debouncedRefreshCheckouts]);
+  }), [castKeeperMode, debouncedRefreshCheckouts]);
 
   const displayCheckouts = useMemo(() => stabilizeLobbyCheckoutsResponse(checkouts), [checkouts]);
   const { featured, queue, hasCheckout } = useLobbyCheckoutTimers(displayCheckouts, nowMs);

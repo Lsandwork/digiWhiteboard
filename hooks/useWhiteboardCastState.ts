@@ -3,7 +3,7 @@
 import { readResponseJson } from "@/lib/http/read-response-json";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getBrowserSupabase } from "@/lib/supabase/browser";
+import { withBrowserSupabase } from "@/lib/supabase/browser";
 import type { CastBoardType } from "@/lib/whiteboard/cast-options";
 import {
   WHITEBOARD_STATE_POLL_MS,
@@ -223,9 +223,7 @@ export function useWhiteboardCastState({
     return () => window.clearInterval(pollTimer);
   }, [enabled, pollMs, refresh]);
 
-  useEffect(() => {
-    if (!enabled || !realtime) return;
-    const supabase = getBrowserSupabase();
+  useEffect(() => enabled && realtime ? withBrowserSupabase((supabase) => {
     if (!supabase) return;
 
     let cancelled = false;
@@ -241,7 +239,7 @@ export function useWhiteboardCastState({
       cancelled = true;
       void supabase.removeChannel(channel);
     };
-  }, [board, enabled, realtime, refresh]);
+  }) : undefined, [board, enabled, realtime, refresh]);
 
   useEffect(() => {
     const updateReconnecting = () => {
