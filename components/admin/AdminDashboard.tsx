@@ -82,7 +82,7 @@ import {
   type StaffWhiteboardThemeId
 } from "@/lib/staff/whiteboard-themes";
 import { skipDashboardBackgroundHydrate, skipHeavyBoardWidgets, skipSettingsAndAccess } from "@/lib/admin/dashboard-load";
-import { navigateAdminDashboard, useAdminDashboardLocation } from "@/lib/admin/dashboard-nav";
+import { navigateAdminDashboard, parseAdminDashboardSearch, useAdminDashboardLocation } from "@/lib/admin/dashboard-nav";
 import { requestCastHardRefreshAllDisplays } from "@/lib/admin/cast-refresh-client";
 import { broadcastCastHardReload } from "@/lib/lobby/google-cast";
 import {
@@ -233,13 +233,14 @@ export function AdminDashboard() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const current = parseAdminDashboardSearch(window.location.search);
     // Only fill in a missing board. Rewriting an explicit board here fights the
     // role-based board redirects below and ping-pongs the router forever.
-    if (location.rawBoard) return;
-    if (location.tab === "users") return;
+    if (current.rawBoard) return;
+    if (current.tab === "users") return;
     const stored = window.localStorage.getItem("fitdog_admin_board");
     if (stored === "staff" || stored === "lobby" || stored === "marketing") {
-      navigateAdminDashboard(stored, location.tab ?? "my_shift", location.extra);
+      navigateAdminDashboard(stored, current.tab ?? "my_shift", current.extra);
     }
   }, [location.rawBoard, location.tab]);
 
@@ -389,6 +390,11 @@ export function AdminDashboard() {
   const savedLabel = useSavedAgoLabel(lastSavedAt);
 
   useEffect(() => {
+    // The first hydrated render can still have the empty server search snapshot.
+    // Wait for the location store before applying role redirects or tab defaults.
+    const current = parseAdminDashboardSearch(window.location.search);
+    if (current.rawBoard !== location.rawBoard || current.tab !== location.tab) return;
+
     const session = dashboardData?.session as
       | { role?: string; isDemo?: boolean; demoRole?: string; access?: UserAccess | null; adminUserId?: string }
       | undefined;
@@ -477,7 +483,7 @@ export function AdminDashboard() {
     }
     // Do not bounce known tabs to My Shift. A false-negative permission check
     // was sending every role there after a click; forbidden tools fail at the API.
-  }, [board, dashboardData?.session, dashboardData?.username, location.tab, navOverride, sessionBootstrap, tab]);
+  }, [board, dashboardData?.session, dashboardData?.username, location.rawBoard, location.tab, navOverride, sessionBootstrap, tab]);
 
   useEffect(() => {
     if (board === "staff" && tab === "users") {
