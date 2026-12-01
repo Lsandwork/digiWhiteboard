@@ -146,7 +146,7 @@
     "cloudflare:build": "CLOUDFLARE_BUILD=1 opennextjs-cloudflare build",
     "cloudflare:preview": "npm run cloudflare:build && CLOUDFLARE_BUILD=1 opennextjs-cloudflare preview",
     "cloudflare:build:checked": "node --import tsx scripts/test-board-realtime-config.ts && npm run test:cast-tv-access && npm run test:cast-tv-production && npm run cloudflare:build",
-    "cloudflare:deploy:production": "node scripts/check-cloudflare-production-source.mjs && CLOUDFLARE_BUILD=1 wrangler versions upload --env='' --minify --keep-vars",
+    "cloudflare:deploy:production": "node scripts/check-cloudflare-production-source.mjs && CLOUDFLARE_BUILD=1 wrangler versions upload --env='' --minify --keep-vars --tag \"$(git rev-parse HEAD)\"",
     "cloudflare:traffic:production": "node scripts/change-cloudflare-production-traffic.mjs",
     "test:cast-tv-production": "tsx scripts/test-cast-tv-photo-upload.ts && tsx scripts/test-cast-tv-media-file.ts",
     "cloudflare:types": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
