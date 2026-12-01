@@ -27,6 +27,7 @@ const parsed = parseAdminDashboardSearch("?board=staff&tab=sa_floor_hub");
 assert.equal(parsed.board, "staff");
 assert.equal(parsed.rawBoard, "staff");
 assert.equal(parsed.tab, "sa_floor_hub");
+assert.equal(parseAdminDashboardSearch("?board=staff&tab=brecken").tab, "brecken");
 
 assert.equal(
   buildAdminDashboardHref("staff", "bulk_photo_upload"),
@@ -55,6 +56,8 @@ const dashboard = readFileSync(join(root, "components/admin/AdminDashboard.tsx")
 assert.equal(dashboard.includes("useSearchParams"), false, "dashboard must not remount via useSearchParams");
 assert.match(dashboard, /navigateAdminDashboard/);
 assert.match(dashboard, /Do not bounce known tabs to My Shift/);
+assert.match(dashboard, /const current = parseAdminDashboardSearch\(window\.location\.search\);[\s\S]*?if \(current\.rawBoard\) return;/);
+assert.match(dashboard, /if \(current\.rawBoard !== location\.rawBoard \|\| current\.tab !== location\.tab\) return;/);
 
 const hub = readFileSync(join(root, "components/admin/SuperAdminHubPanel.tsx"), "utf8");
 assert.match(hub, /onClick=\{\(\) => onNavigate\(link\.tab\)\}/);
