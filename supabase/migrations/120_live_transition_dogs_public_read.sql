@@ -28,18 +28,27 @@
 -- realtime table at risk. Views cannot be added to a publication, so a
 -- sanitized view would not stop WAL for the base table.
 --
--- Containment: revoke anon and authenticated down to the display columns, and
--- remove the base table from supabase_realtime. Lobby and staff boards already
--- poll. service_role writes are unchanged. Stored raw_payload is not rewritten
--- (that purge is a separate, destructive change). No other table is revoked.
--- Sign-up is not changed.
+-- Containment: revoke anon and authenticated down to the columns the public
+-- lobby card and the staff DogStatusCard actually paint, and remove the base
+-- table from supabase_realtime. Painted: animal_name, photo_url,
+-- reservation_type (lobby breed fallback), status_started_at, display_until,
+-- updated_at. Not painted, so not granted: id, gingr_reservation_id,
+-- gingr_animal_id (the avatar uses it to build a photo URL; the Worker still
+-- has it through service_role), current_status, display_status, completed_at,
+-- hidden, and every confidential column.
+-- The HTTP boards use service_role, so this grant does not change that feed.
+-- service_role writes are unchanged. Stored raw_payload is not rewritten.
+-- No other table is revoked. Sign-up is not changed.
 --
 -- Versions 118 and 119 are left unused here so they stay available for the
--- scheduled-job lock migration and the intelligence migration.
+-- scheduled-job lock migration and the intelligence migration. This file does
+-- not depend on either of them. Hosted schema_migrations has no version 120.
+-- Apply this file by itself. Do not use db push: hosted history is missing
+-- many earlier repo files, so a push would apply more than this migration.
 --
--- Reversible: supabase/rollbacks/120_live_transition_dogs_public_read.down.sql
--- Running the rollback re-opens raw_payload to the anon key. Do that only to
--- recover a board outage caused by this migration.
+-- Secure fallback: supabase/rollbacks/120_live_transition_dogs_public_read.down.sql
+-- That fallback keeps confidential columns revoked and leaves the table out
+-- of the publication. It does not restore anon access to raw_payload.
 
 set lock_timeout = '3s';
 set statement_timeout = '15s';
@@ -98,6 +107,13 @@ revoke all privileges on table public.live_transition_dogs from anon, authentica
 revoke all privileges on table public.live_transition_dogs from public;
 
 revoke select (
+  id,
+  gingr_reservation_id,
+  gingr_animal_id,
+  current_status,
+  display_status,
+  completed_at,
+  hidden,
   owner_name,
   room,
   notes,
@@ -108,18 +124,11 @@ revoke select (
 ) on table public.live_transition_dogs from anon, authenticated, public;
 
 grant select (
-  id,
-  gingr_reservation_id,
-  gingr_animal_id,
   animal_name,
   photo_url,
   reservation_type,
-  current_status,
-  display_status,
   status_started_at,
-  completed_at,
   display_until,
-  hidden,
   updated_at
 ) on table public.live_transition_dogs to anon, authenticated;
 

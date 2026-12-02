@@ -39,7 +39,17 @@ const CONTACT_KEYS = [
   "owner_phone"
 ];
 
-const FORBIDDEN_COLUMNS = ["raw_payload", "owner_name", "notes", "room", "flags", ...CONTACT_KEYS];
+const NOT_RENDERED = [
+  "id",
+  "gingr_reservation_id",
+  "gingr_animal_id",
+  "current_status",
+  "display_status",
+  "completed_at",
+  "hidden"
+];
+
+const FORBIDDEN_COLUMNS = ["raw_payload", "owner_name", "notes", "room", "flags", ...NOT_RENDERED, ...CONTACT_KEYS];
 
 function grantColumns(sql: string) {
   const match = sql.match(/grant select \(\s*([^)]+?)\s*\) on table public\.live_transition_dogs to anon, authenticated/i);
@@ -65,8 +75,11 @@ assert.doesNotMatch(migration, /from service_role/i);
 assert.doesNotMatch(migration, /update public\.live_transition_dogs/i);
 assert.doesNotMatch(migration, /disable signup|disable sign-up|auth\.users/i);
 
-assert.match(rollback, /grant select, insert, update, delete, truncate, references, trigger/i);
-assert.match(rollback, /add table public\.live_transition_dogs/i);
+assert.match(rollback, /revoke all privileges on table public\.live_transition_dogs from anon, authenticated/i);
+assert.match(rollback, /alter publication supabase_realtime drop table public\.live_transition_dogs/i);
+assert.doesNotMatch(rollback, /grant select, insert, update, delete, truncate, references, trigger/i);
+assert.doesNotMatch(rollback, /add table public\.live_transition_dogs/i);
+assert.doesNotMatch(rollback, /to anon, authenticated/i);
 assert.match(rollback, /raw_payload/);
 
 const input = {
