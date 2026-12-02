@@ -7,11 +7,8 @@ import { agentMayUseTool } from "@/lib/intelligence/agents";
 import { isXaiExternalSearchEnabled } from "@/lib/intelligence/config";
 import { castTvMediaCounts } from "@/lib/cast-tv/admin-list";
 import { loadCastTvMedia } from "@/lib/cast-tv/media";
-import { loadBodyCheckRoster } from "@/lib/body-checks/gingr";
-import { countRoster } from "@/lib/body-checks/roster";
 import { reportStats } from "@/lib/body-checks/store";
 import { getLiveFleetSnapshot } from "@/lib/live-fleet/service";
-import { loadOpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot";
 import { loadStaffSupportInbox, type SupportInboxRow } from "@/lib/staff/management-support-admin";
 import { isOpenWorkflowStatus, canonicalSupportStatus } from "@/lib/staff/support-workflow";
 import { STAFF_TRAINING_COURSES } from "@/lib/staff-training/catalog";
@@ -32,6 +29,7 @@ import {
   isAllowedIntelligenceToolName,
   validateToolArgsShape
 } from "@/lib/intelligence/tools/registry";
+import { loadIntelligenceOpsCompact } from "@/lib/intelligence/tools/ops-compact";
 
 export type ExecuteIntelligenceToolInput = {
   agentId: IntelligenceAgentId;
@@ -40,14 +38,6 @@ export type ExecuteIntelligenceToolInput = {
   /** Override allowlist (e.g. DB-approved tools); defaults to agent seed. */
   approvedTools?: IntelligenceToolName[];
 };
-
-const OPS_INTEL_ROLE = {
-  roleKey: "super_admin",
-  roleLabel: "Intelligence",
-  displayName: "Intelligence",
-  email: null,
-  adminUserId: null
-} as const;
 
 function evidence(
   sourceModule: string,
@@ -95,8 +85,9 @@ function invalidTool(tool: string): IntelligenceToolResult {
   });
 }
 
+/** DB/cache-only ops projection — never triggers Gingr HTTP or OCC live-floor loaders. */
 async function loadIntelOpsSnapshot() {
-  return loadOpsCommandCenterSnapshot({ ...OPS_INTEL_ROLE });
+  return loadIntelligenceOpsCompact();
 }
 
 async function loadSupportStats() {
@@ -236,6 +227,7 @@ async function toolGetOperationsSnapshot(): Promise<IntelligenceToolResult> {
   const freshnessAt = snapshot.generatedAt ?? null;
   const data = {
     generatedAt: snapshot.generatedAt,
+    source: snapshot.source,
     stale: Boolean(snapshot.stale),
     pending: Boolean(snapshot.pending),
     gingrHealth: snapshot.gingrHealth,
@@ -243,21 +235,21 @@ async function toolGetOperationsSnapshot(): Promise<IntelligenceToolResult> {
     shiftSummary: snapshot.shiftSummary,
     boardCounts: snapshot.boardCounts,
     facilityPulse: snapshot.facilityPulse,
+    facilityFeedSyncedAt: snapshot.facilityFeedSyncedAt,
     needsAttentionCount: snapshot.needsAttention.length,
-    openWorkCount: snapshot.openWork.length,
-    teamOnShiftCount: snapshot.teamOnShift.length
+    openWorkCount: snapshot.openWork.length
   };
   return baseResult("get_operations_snapshot", {
     ok: true,
     stale: Boolean(snapshot.stale),
     freshnessAt,
-    summary: `Operations snapshot with ${data.needsAttentionCount} needs-attention items; Gingr ${snapshot.gingrHealth.status}.`,
+    summary: `Compact ops snapshot (${snapshot.source}) with ${data.needsAttentionCount} needs-attention items; Gingr ${snapshot.gingrHealth.status}.`,
     data,
     evidence: [
-      evidence("ops_command_center", "Ops command center snapshot", {
+      evidence("intelligence_ops_compact", "DB/cache ops projection (no Gingr HTTP)", {
         freshnessAt,
         observedAt: freshnessAt,
-        detail: snapshot.stale ? "stale_last_good" : "live_or_cached"
+        detail: snapshot.stale ? "stale_or_partial" : "cached_board_and_ops"
       })
     ]
   });
@@ -281,7 +273,7 @@ async function toolGetDogStatusExceptions(): Promise<IntelligenceToolResult> {
     summary: `${attention.length} needs-attention / exception signals from ops snapshot.`,
     data: { count: attention.length, items: attention.slice(0, 40) },
     evidence: [
-      evidence("ops_command_center", "Needs attention feed", {
+      evidence("intelligence_ops_compact", "Needs attention feed", {
         freshnessAt,
         detail: `count=${attention.length}`
       })
@@ -304,38 +296,21 @@ async function toolGetYardCapacity(): Promise<IntelligenceToolResult> {
     freshnessAt,
     summary: `On-floor estimate ${data.boardCounts.onsiteEstimate}; checking in ${data.boardCounts.checkingIn}, out ${data.boardCounts.checkingOut}.`,
     data,
-    evidence: [
-      evidence("ops_command_center", "Yard / board counts", { freshnessAt })
-    ]
+    evidence: [evidence("live_transition_dogs", "Yard / board counts", { freshnessAt })]
   });
 }
 
 async function toolGetRotationStatus(): Promise<IntelligenceToolResult> {
   const snapshot = await loadIntelOpsSnapshot();
   const freshnessAt = snapshot.generatedAt ?? null;
-  const rotationSignals =
-    snapshot.liveCounts && typeof snapshot.liveCounts === "object"
-      ? Object.fromEntries(
-          Object.entries(snapshot.liveCounts).filter(([key]) => /rotation|yard|group/i.test(key))
-        )
-      : {};
-  const hasSignals = Object.keys(rotationSignals).length > 0;
-  if (!hasSignals) {
-    return baseResult("get_rotation_status", {
-      ok: true,
-      unavailable: true,
-      freshnessAt,
-      summary: "Rotation-specific rollups are not exposed separately; use yard capacity or operations snapshot.",
-      data: { facilityPulse: snapshot.facilityPulse },
-      evidence: [evidence("ops_command_center", "No dedicated rotation rollup", { freshnessAt })]
-    });
-  }
   return baseResult("get_rotation_status", {
     ok: true,
+    unavailable: true,
     freshnessAt,
-    summary: "Rotation-related live count signals from ops snapshot.",
-    data: { rotationSignals },
-    evidence: [evidence("ops_command_center", "Live rotation counts", { freshnessAt })]
+    summary:
+      "Rotation-specific rollups are not exposed on the compact DB projection; use yard capacity or operations snapshot board counts.",
+    data: { facilityPulse: snapshot.facilityPulse, boardCounts: snapshot.boardCounts },
+    evidence: [evidence("intelligence_ops_compact", "No dedicated rotation rollup", { freshnessAt })]
   });
 }
 
@@ -348,44 +323,37 @@ async function toolGetEnrichmentStatus(): Promise<IntelligenceToolResult> {
 
 async function toolGetBodyCheckCompletion(): Promise<IntelligenceToolResult> {
   const businessDate = pacificTodayKey();
-  const supabase = getServiceSupabase({ timeoutMs: 12_000 });
-  let rosterResult;
+  const supabase = getServiceSupabase({ timeoutMs: 8_000 });
   try {
-    rosterResult = await loadBodyCheckRoster({ businessDate });
+    const stats = await reportStats(supabase, businessDate);
+    const freshnessAt = nowIso();
+    return baseResult("get_body_check_completion", {
+      ok: true,
+      freshnessAt,
+      summary: `${stats.submittedToday} body checks submitted today; ${stats.unresolvedFollowUps} unresolved follow-ups (DB reports only; Gingr roster not polled).`,
+      data: {
+        businessDate,
+        counts: {
+          submittedToday: stats.submittedToday,
+          unresolvedFollowUps: stats.unresolvedFollowUps,
+          submittedAnimalIdsCount: stats.submittedAnimalIds.length
+        },
+        roster: { unavailable: true, reason: "Gingr roster intentionally skipped to avoid extra polling." }
+      },
+      evidence: [evidence("body_check_reports", "Submitted / follow-up aggregates", { freshnessAt })]
+    });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Body check roster unavailable.";
+    const message = error instanceof Error ? error.message : "Body check reports unavailable.";
     return baseResult("get_body_check_completion", {
       ok: false,
       unavailable: true,
       freshnessAt: null,
       summary: message,
       data: {},
-      evidence: [evidence("body_checks", "Roster load failed", { detail: message })],
+      evidence: [evidence("body_checks", "Report stats failed", { detail: message })],
       error: "source_unavailable"
     });
   }
-  const stats = await reportStats(supabase, businessDate);
-  const counts = countRoster(rosterResult.rows, {
-    submittedToday: stats.submittedToday,
-    unresolvedFollowUps: stats.unresolvedFollowUps
-  });
-  const freshnessAt = rosterResult.syncedAt ?? nowIso();
-  return baseResult("get_body_check_completion", {
-    ok: true,
-    freshnessAt,
-    summary: `${counts.submittedToday} body checks submitted today; ${counts.dogs} dogs on roster; ${counts.unresolvedFollowUps} unresolved follow-ups.`,
-    data: {
-      businessDate,
-      counts: {
-        dogs: counts.dogs,
-        checkedIn: counts.checkedIn,
-        submittedToday: counts.submittedToday,
-        unresolvedFollowUps: counts.unresolvedFollowUps,
-        appointments: counts.appointments
-      }
-    },
-    evidence: [evidence("body_checks", "Body check roster + reports", { freshnessAt })]
-  });
 }
 
 async function toolGetBoardingDepartures(): Promise<IntelligenceToolResult> {
@@ -402,7 +370,7 @@ async function toolGetBoardingDepartures(): Promise<IntelligenceToolResult> {
     freshnessAt,
     summary: `${data.checkingOut} dogs in checkout lane rollup.`,
     data,
-    evidence: [evidence("ops_command_center", "Checkout / departure counts", { freshnessAt })]
+    evidence: [evidence("live_transition_dogs", "Checkout / departure counts", { freshnessAt })]
   });
 }
 
@@ -410,23 +378,39 @@ async function toolGetTrainingSchedule(): Promise<IntelligenceToolResult> {
   const snapshot = await loadIntelOpsSnapshot();
   const freshnessAt = snapshot.generatedAt ?? null;
   const classesToday = snapshot.facilityPulse.classesToday;
+  if (classesToday === 0) {
+    return baseResult("get_training_schedule", {
+      ok: true,
+      unavailable: true,
+      freshnessAt,
+      stale: Boolean(snapshot.stale),
+      summary:
+        "Training class counts are not available on the compact DB projection (live Gingr floor pulse is not polled).",
+      data: {
+        businessDate: snapshot.teamOnShiftBusinessDate ?? pacificTodayKey(),
+        classesToday,
+        facilityPulse: snapshot.facilityPulse
+      },
+      evidence: [evidence("intelligence_ops_compact", "Training class pulse unavailable without Gingr floor", { freshnessAt })]
+    });
+  }
   return baseResult("get_training_schedule", {
     ok: true,
     freshnessAt,
     stale: Boolean(snapshot.stale),
-    summary: `Classes today (Gingr pulse): ${classesToday}.`,
+    summary: `Classes today (facility pulse): ${classesToday}.`,
     data: {
       businessDate: snapshot.teamOnShiftBusinessDate ?? pacificTodayKey(),
       classesToday,
       facilityPulse: snapshot.facilityPulse
     },
-    evidence: [evidence("ops_command_center", "Training class pulse", { freshnessAt })]
+    evidence: [evidence("intelligence_ops_compact", "Training class pulse", { freshnessAt })]
   });
 }
 
 async function toolGetFleetSummary(): Promise<IntelligenceToolResult> {
   try {
-    const snapshot = await getLiveFleetSnapshot();
+    const snapshot = await getLiveFleetSnapshot({ skipSync: true });
     const freshnessAt = snapshot.generatedAt;
     const vehicles = snapshot.vehicles.map((v) => ({
       vanKey: v.vanKey,
@@ -442,7 +426,7 @@ async function toolGetFleetSummary(): Promise<IntelligenceToolResult> {
     return baseResult("get_fleet_summary", {
       ok: true,
       freshnessAt,
-      summary: `${vehicles.length} fleet vehicles; ${withAttention} with attention flags; sync ${snapshot.sync.lastSuccessAt ? "recent" : "pending"}.`,
+      summary: `${vehicles.length} fleet vehicles; ${withAttention} with attention flags; sync ${snapshot.sync.lastSuccessAt ? "recent" : "pending"} (read-only, no Samsara poll).`,
       data: {
         operatingDate: snapshot.operatingDate,
         vehicleCount: vehicles.length,
@@ -452,14 +436,15 @@ async function toolGetFleetSummary(): Promise<IntelligenceToolResult> {
         sync: {
           configured: snapshot.sync.configured,
           lastSuccessAt: snapshot.sync.lastSuccessAt,
-          lastError: snapshot.sync.lastError
+          lastError: snapshot.sync.lastError,
+          skipSync: true
         },
         vehicles
       },
       evidence: [
-        evidence("live_fleet", "Live fleet snapshot", {
+        evidence("live_fleet", "Live fleet snapshot (skipSync)", {
           freshnessAt,
-          detail: snapshot.sync.lastError ? "sync_error_present" : "sync_ok"
+          detail: snapshot.sync.lastError ? "sync_error_present" : "cached_telemetry_only"
         })
       ]
     });
@@ -479,7 +464,7 @@ async function toolGetFleetSummary(): Promise<IntelligenceToolResult> {
 
 async function toolGetTransportationExceptions(): Promise<IntelligenceToolResult> {
   try {
-    const snapshot = await getLiveFleetSnapshot();
+    const snapshot = await getLiveFleetSnapshot({ skipSync: true });
     const exceptions = snapshot.vehicles
       .filter((v) => v.attention || v.freshness === "stale" || v.freshness === "unavailable")
       .map((v) => ({
@@ -654,22 +639,19 @@ async function toolGetUnresolvedRequests(): Promise<IntelligenceToolResult> {
 }
 
 async function toolGetStaffCoverage(): Promise<IntelligenceToolResult> {
-  const snapshot = await loadIntelOpsSnapshot();
-  const businessDate = snapshot.teamOnShiftBusinessDate ?? pacificTodayKey();
+  const businessDate = pacificTodayKey();
   const supabase = getServiceSupabase({ timeoutMs: 4_000 });
   const rows = await listTeamOnShiftForBusinessDate(supabase, businessDate);
-  const freshnessAt = snapshot.generatedAt ?? nowIso();
+  const freshnessAt = nowIso();
   return baseResult("get_staff_coverage", {
     ok: true,
     freshnessAt,
-    summary: `${rows.length} staff logins recorded today; ${snapshot.teamOnShift.length} on-shift cards in ops snapshot.`,
+    summary: `${rows.length} staff logins recorded for ${businessDate} (attendance rows only; no Gingr).`,
     data: {
       businessDate,
-      loginCount: rows.length,
-      teamOnShiftCount: snapshot.teamOnShift.length,
-      rolesRepresented: [...new Set(snapshot.teamOnShift.map((m) => m.role).filter(Boolean))]
+      loginCount: rows.length
     },
-    evidence: [evidence("ops_team_on_shift", "Pacific business date attendance", { freshnessAt })]
+    evidence: [evidence("ops_team_on_shift_daily", "Pacific business date attendance", { freshnessAt })]
   });
 }
 

@@ -78,6 +78,20 @@ assert.match(gateway, /agentMayUseTool/);
 assert.match(gateway, /get_operations_snapshot/);
 assert.match(gateway, /unauthorized_tool|not authorized/);
 assert.match(gateway, /groomer|misclass|report_type/);
+assert.match(gateway, /loadIntelligenceOpsCompact/);
+assert.match(gateway, /skipSync:\s*true/);
+assert.doesNotMatch(gateway, /loadOpsCommandCenterSnapshot/);
+assert.doesNotMatch(gateway, /loadBodyCheckRoster/);
+assert.doesNotMatch(gateway, /from ["']@\/lib\/ops-command-center\/live-floor["']/);
+assert.doesNotMatch(gateway, /from ["']@\/lib\/ops-command-center\/snapshot["']/);
+
+const opsCompact = read("lib/intelligence/tools/ops-compact.ts");
+assert.match(opsCompact, /loadAdminBoardLanes/);
+assert.match(opsCompact, /loadCachedMyShiftFacilityFeed/);
+assert.doesNotMatch(opsCompact, /from ["']@\/lib\/ops-command-center\/live-floor["']/);
+assert.doesNotMatch(opsCompact, /from ["']@\/lib\/ops-command-center\/snapshot["']/);
+assert.doesNotMatch(opsCompact, /loadOpsCommandCenterSnapshot/);
+
 const registry = read("lib/intelligence/tools/registry.ts");
 assert.match(registry, /INTELLIGENCE_TOOL_ALLOWLIST/);
 
