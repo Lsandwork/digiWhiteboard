@@ -31,6 +31,7 @@
     "test:session-edge-node-parity": "tsx scripts/test-session-edge-node-parity.ts",
     "test:security-auth-gates": "tsx scripts/test-security-auth-gates.ts",
     "test:public-board-feed": "tsx scripts/test-public-board-feed.ts",
+    "test:staff-live-board-allowlist": "tsx scripts/test-staff-live-board-allowlist.ts",
     "test:security-migrations": "tsx scripts/test-security-migrations.ts",
     "test:login-throttle": "tsx scripts/test-login-throttle.ts",
     "test:photo-proxy-security": "tsx scripts/test-photo-proxy-security.ts",
