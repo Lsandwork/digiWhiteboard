@@ -33,6 +33,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Live transition public-column privacy
+        run: npm run test:live-transition-privacy
+
       - name: Route Generator and SMS guard tests
         run: npm run test:route-generator-all
 
