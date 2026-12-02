@@ -312,3 +312,7 @@
 .bk-sidebar-fitdog { color: #fff; text-align: center; font-size: 12px; }
 .bk-sidebar-fitdog img { margin: 0 auto 4px; }
 .admin-sidebar--collapsed :is(.bk-sidebar-location,.bk-sidebar-fitdog) { display: none; }
+@media (min-width: 1320px) {
+  .bk-hero { background-size: cover, 102% auto; background-position: center, right top; }
+  .bk-upload-art { height: 165px; margin-inline: 3px 1px; }
+}

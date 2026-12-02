@@ -18,6 +18,13 @@ const TABS = [
   ["scan", "New Assessment", PawPrint], ["history", "Assessment History", Clock3],
   ["compare", "Compare", Columns2], ["analytics", "Analytics", ChartNoAxesColumnIncreasing],
 ] as const;
+const CAPABILITIES = [
+  ["photo", "Photo Analysis", "Assess condition, posture, and more", Camera, "green"],
+  ["video", "Video Analysis", "Observe movement, gait, and behavior", Video, "sky"],
+  ["history", "Assessment History", "View past assessments and trends", ClipboardList, "violet"],
+  ["compare", "Compare Assessments", "Review recorded changes over time", Columns2, "rose"],
+  ["insights", "Insights & Recommendations", "Observational guidance with human review", PawPrint, "amber"],
+] as const;
 const TYPE_LABELS: Record<BreckenAssessmentType, string> = {
   observational: "Observational Assessment", behavior: "Behavior Check",
   mobility: "Mobility Review", condition: "Condition Review",
@@ -30,10 +37,14 @@ function errorMessage(cause: unknown, fallback: string) {
   return cause instanceof Error ? cause.message : fallback;
 }
 
+class BreckenHttpError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 async function getData<T>(url: string, options?: RequestInit) {
   const response = await fetch(url, { cache: "no-store", ...options });
   const body = await response.json().catch(() => ({})) as T & { error?: string };
-  if (!response.ok) throw new Error(body.error || "Brecken could not reach the assessment service. Try again.");
+  if (!response.ok) throw new BreckenHttpError(body.error || "Brecken could not reach the assessment service. Try again.", response.status);
   return body;
 }
 
@@ -50,6 +61,7 @@ export function BreckenWorkspace() {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [dog, setDog] = useState<Dog | null>(null);
+  const [unassigned, setUnassigned] = useState(false);
   const [concern, setConcern] = useState("");
   const [assessmentType, setAssessmentType] = useState<BreckenAssessmentType>("observational");
   const [focusAreas, setFocusAreas] = useState<BreckenFocusArea[]>([]);
@@ -171,15 +183,15 @@ export function BreckenWorkspace() {
   }
 
   function analyze() {
-    if (upload.current || followUpRequest.current || opening || !dog || (!file && !concern.trim())) return;
-    const details = JSON.stringify([dog.id, concern.trim(), assessmentType, focusAreas]);
+    if (upload.current || followUpRequest.current || opening || (!dog && !unassigned) || (!file && !concern.trim())) return;
+    const details = JSON.stringify([dog?.id ?? null, concern.trim(), assessmentType, focusAreas]);
     if (submission.current?.file !== file || submission.current.details !== details) {
       submission.current = { id: crypto.randomUUID(), file, details };
     }
     const body = new FormData();
     body.set("submissionId", submission.current.id);
     body.set("concern", concern.trim());
-    body.set("dogExternalId", dog.id);
+    if (dog) body.set("dogExternalId", dog.id);
     body.set("assessmentType", assessmentType);
     body.set("focusAreas", JSON.stringify(focusAreas));
     if (file) body.set("media", file);
@@ -357,7 +369,7 @@ export function BreckenWorkspace() {
                   </div>
                 </div>
                 <div className="bk-form-row">
-                  <DogPicker selected={dog} onSelect={setDog} />
+                  <DogPicker selected={dog} onSelect={setDog} unassigned={unassigned} onUnassigned={setUnassigned} />
                   <label className="bk-field">Assessment Type<select value={assessmentType} onChange={(event) => setAssessmentType(event.target.value as BreckenAssessmentType)}>
                     {BRECKEN_ASSESSMENT_TYPES.map((type) => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
                   </select></label>
@@ -378,7 +390,7 @@ export function BreckenWorkspace() {
                   <span><textarea ref={observations} maxLength={2000} value={concern} aria-describedby="bk-observation-count" placeholder="e.g., Less active after play today, or showing a new behavior…" onChange={(event) => setConcern(event.target.value)} />
                     <small id="bk-observation-count">{concern.length.toLocaleString()} / 2,000</small></span>
                 </label>
-                <button className="bk-primary" type="submit" disabled={!dog || (!file && !concern.trim())}><Sparkles />Analyze with Brecken</button>
+                <button className="bk-primary" type="submit" disabled={(!dog && !unassigned) || (!file && !concern.trim())}><Sparkles />Analyze with Brecken</button>
               </fieldset>
               {mobileEntry && <div className="bk-notice" id="bk-mobile-upload">
                 <p>Sign in to Brecken AI on your phone to capture or choose media. This link opens the mobile workspace. The draft on this device stays here.</p>
@@ -416,14 +428,12 @@ export function BreckenWorkspace() {
         <aside className="bk-rail" aria-label="Brecken shortcuts">
           <section className="bk-card bk-capabilities">
             <h3><Sparkles />Brecken’s Capabilities</h3>
-            {([
-              ["Photo Analysis", "Assess condition, posture, and more", Camera, "green", () => { openTab("scan", true); if (!locked) setCapture("photo"); }],
-              ["Video Analysis", "Observe movement, gait, and behavior", Video, "sky", () => { openTab("scan", true); if (!locked) setCapture("video"); }],
-              ["Assessment History", "View past assessments and trends", ClipboardList, "violet", () => openTab("history", true)],
-              ["Compare Assessments", "Review recorded changes over time", Columns2, "rose", () => openTab("compare", true)],
-              ["Insights & Recommendations", "Observational guidance with human review", PawPrint, "amber", showInsights],
-            ] as const).map(([title, description, Icon, color, action]) =>
-              <button type="button" key={title} onClick={action}><span className="bk-cap-icon" data-tone={color}><Icon /></span><span><strong>{title}</strong><small>{description}</small></span><ChevronRight /></button>
+            {CAPABILITIES.map(([action, title, description, Icon, color]) =>
+              <button type="button" key={action} disabled={(action === "photo" || action === "video") && locked} onClick={() => {
+                if (action === "insights") showInsights();
+                else if (action === "photo" || action === "video") { openTab("scan"); setCapture(action); }
+                else openTab(action, true);
+              }}><span className="bk-cap-icon" data-tone={color}><Icon /></span><span><strong>{title}</strong><small>{description}</small></span><ChevronRight /></button>
             )}
           </section>
           <section className="bk-card bk-quick">
@@ -453,14 +463,17 @@ export function BreckenWorkspace() {
   </main>;
 }
 
-function DogPicker({ selected, onSelect }: { selected: Dog | null; onSelect: (dog: Dog | null) => void }) {
+function DogPicker({ selected, onSelect, unassigned, onUnassigned }: {
+  selected: Dog | null; onSelect: (dog: Dog | null) => void;
+  unassigned: boolean; onUnassigned: (value: boolean) => void;
+}) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Dog[]>([]);
-  const [lookup, setLookup] = useState<"idle" | "loading" | "ready" | "failed">("idle");
+  const [lookup, setLookup] = useState<"idle" | "loading" | "ready" | "failed" | "forbidden">("idle");
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    if (selected || query.trim().length < 2) return;
+    if (selected || unassigned || query.trim().length < 2) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLookup("loading");
@@ -469,16 +482,16 @@ function DogPicker({ selected, onSelect }: { selected: Dog | null; onSelect: (do
         if (controller.signal.aborted) return;
         setResults(data.dogs);
         setLookup("ready");
-      } catch {
-        if (!controller.signal.aborted) setLookup("failed");
+      } catch (cause) {
+        if (!controller.signal.aborted) setLookup(cause instanceof BreckenHttpError && cause.status === 403 ? "forbidden" : "failed");
       }
     }, 220);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [query, retry, selected]);
+  }, [query, retry, selected, unassigned]);
 
   return <div className="bk-field bk-dog">
-    <label htmlFor="bk-dog-name">Dog Name <span className="bk-required" aria-hidden>*</span></label>
-    {selected ? <div className="bk-selected-dog"><PawPrint /><strong>{selected.name}</strong><button type="button" onClick={() => { setQuery(""); setResults([]); setLookup("idle"); onSelect(null); }} aria-label="Change selected dog"><X /></button></div>
+    {selected || unassigned ? <span>Dog Name</span> : <label htmlFor="bk-dog-name">Dog Name <span className="bk-required" aria-hidden>*</span></label>}
+    {unassigned ? <div className="bk-selected-dog"><PawPrint /><strong>Unassigned</strong><button type="button" aria-label="Search for a dog again" onClick={() => { onUnassigned(false); setLookup("idle"); setQuery(""); }}><X /></button></div> : selected ? <div className="bk-selected-dog"><PawPrint /><strong>{selected.name}</strong><button type="button" onClick={() => { setQuery(""); setResults([]); setLookup("idle"); onSelect(null); }} aria-label="Change selected dog"><X /></button></div>
       : <><input id="bk-dog-name" type="search" autoComplete="off" maxLength={80} value={query} aria-required="true" placeholder="Search for a dog…" onChange={(event) => {
         setQuery(event.target.value);
         setResults([]);
@@ -487,6 +500,7 @@ function DogPicker({ selected, onSelect }: { selected: Dog | null; onSelect: (do
       {lookup !== "idle" && <div className="bk-dog-results">
         {lookup === "loading" && <p role="status">Searching dogs…</p>}
         {lookup === "failed" && <p role="alert">Unable to search dogs. <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></p>}
+        {lookup === "forbidden" && <p role="status">Your role cannot look up dog records. <button className="bk-link" type="button" onClick={() => onUnassigned(true)}>Continue unassigned</button></p>}
         {lookup === "ready" && (results.length ? <ul aria-label="Authorized dog results">{results.map((item) => <li key={item.id}><button type="button" onClick={() => onSelect(item)}>{item.name}{item.breed ? <small>{item.breed}</small> : null}</button></li>)}</ul> : <p role="status">No accessible dogs match this name.</p>)}
       </div>}</>}
   </div>;

@@ -483,11 +483,14 @@ export function Sidebar({
   const [needHelpConfirmOpen, setNeedHelpConfirmOpen] = useState(false);
 
   useEffect(() => {
-    try {
-      setNeedHelpVisible(window.localStorage.getItem(SIDEBAR_NEED_HELP_DISMISS_KEY) !== "1");
-    } catch {
-      setNeedHelpVisible(true);
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        setNeedHelpVisible(window.localStorage.getItem(SIDEBAR_NEED_HELP_DISMISS_KEY) !== "1");
+      } catch {
+        setNeedHelpVisible(true);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
 

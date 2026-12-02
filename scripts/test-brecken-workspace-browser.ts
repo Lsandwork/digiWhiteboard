@@ -61,11 +61,19 @@ async function unusedPort() {
   return address.port;
 }
 
-async function compareDesktop(outputDir: string, kit: string, geometry: Record<string, number[] | null>) {
-  const reference = await readFile(join(kit, "references/approved-dashboard.png"));
-  const actual = await readFile(join(outputDir, "1586x992.png"));
-  const { width, height } = await sharp(reference).metadata();
-  assert(width && height, "Approved desktop reference is missing dimensions.");
+async function compareDesktop(outputDir: string, kit: string, geometry: Record<string, number[] | null>, mainOnly = false) {
+  let reference = await readFile(join(kit, "references/approved-dashboard.png"));
+  let actual = await readFile(join(outputDir, "1586x992.png"));
+  const { width: nativeWidth, height } = await sharp(reference).metadata();
+  assert(nativeWidth && height, "Approved desktop reference is missing dimensions.");
+  const origin = mainOnly ? 228 : 0;
+  const width = nativeWidth - origin;
+  if (origin) {
+    const region = { left: origin, top: 0, width, height };
+    [reference, actual] = await Promise.all([
+      sharp(reference).extract(region).png().toBuffer(), sharp(actual).extract(region).png().toBuffer()
+    ]);
+  }
   const sideBySide = await sharp({ create: { width: width * 2, height, channels: 3, background: "white" } })
     .composite([{ input: reference, top: 0, left: 0 }, { input: actual, top: 0, left: width }])
     .png().toFile(join(outputDir, "desktop-reference-left-implementation-right.png"));
@@ -87,14 +95,16 @@ async function compareDesktop(outputDir: string, kit: string, geometry: Record<s
     reference_size: [number, number]; regions: Record<string, number[]>;
   };
   const [refWidth, refHeight] = layout.reference_size;
-  return Object.fromEntries(Object.entries(layout.regions).map(([label, region]) => {
-    const target = region.map((axis, i) => Math.round(axis * (i % 2 ? height / refHeight : width / refWidth)));
+  return Object.fromEntries(Object.entries(layout.regions).filter(([label]) => !mainOnly || label !== "sidebar-reference").map(([label, region]) => {
+    const target = region.map((axis, i) => i % 2 ? Math.round(axis * height / refHeight) :
+      Math.max(origin, Math.round(axis * nativeWidth / refWidth)));
+
     const actualEdges = geometry[label];
     const [left, top, right, bottom] = target;
     let difference = 0;
     for (let y = top; y < bottom; y++) {
       for (let x = left; x < right; x++) {
-        const offset = (y * width + x) * 3;
+        const offset = (y * width + x - origin) * 3;
         for (let channel = 0; channel < 3; channel++) difference += Math.abs(ref[offset + channel] - rendered[offset + channel]);
       }
     }
@@ -133,7 +143,7 @@ async function startComponentFixture(port: number) {
       <meta name="viewport" content="width=device-width,initial-scale=1">
       <title>Brecken component fixture — synthetic data</title>
       <link rel="stylesheet" href="/fixture.css">
-      <style>* {box-sizing:border-box} body {margin:0;font-family:Arial,sans-serif} :where(button,fieldset,legend) {margin:0;border:0;background:transparent} .sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}</style>
+      <style>* {box-sizing:border-box} body {margin:0;font-family:Arial,sans-serif} :where(button,fieldset,legend) {margin:0;border:0;background:transparent} .sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)} @media(min-width:1280px){#fixture {margin-left:228px}}</style>
       <div id="fixture"></div><script src="/fixture.js"></script></html>`);
   });
   server.listen(port, "127.0.0.1");
@@ -158,7 +168,7 @@ async function main() {
   const { ADMIN_SESSION_COOKIE, createAdminSessionToken } = await import("../lib/admin/session");
   const value = createAdminSessionToken({ email: session.username, role: session.role });
   const componentOnly = process.env.BRECKEN_COMPONENT_ONLY === "1";
-  const mode = componentOnly ? "Standalone component fixture; shell absent" : "Full local admin shell fixture";
+  const mode = componentOnly ? "Standalone component fixture; desktop main region at x=228; shell absent" : "Full local admin shell fixture";
   const stop = componentOnly ? await startComponentFixture(port) : (() => {
     const server = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)], {
       env: { PATH: process.env.PATH, HOME: process.env.HOME, ADMIN_SESSION_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1" },
@@ -227,11 +237,14 @@ async function main() {
           assert(media && typeof media !== "string");
           const bytes = Buffer.from(await media.arrayBuffer());
           const isVideo = media.type.startsWith("video/");
-          if (isVideo) assert(bytes.length > 100, "Recorded video data is empty.");
-          else assert.deepEqual(bytes, validPng);
+          if (isVideo) {
+            assert(bytes.length > 100, "Recorded video data is empty.");
+            assert(media.type === "video/mp4" ? bytes.subarray(4, 8).toString() === "ftyp" : bytes.readUInt32BE(0) === 0x1a45dfa3);
+          } else assert.deepEqual(bytes, validPng);
           attemptIds.push(String(data.get("submissionId")));
           if (submissions === 1) return route.abort("connectionreset");
           const item = { ...fixtureAssessment, analysisMode: "mixed" as const, focusAreas: ["behavior" as const] };
+          if (isVideo) return await route.fulfill({ json: { ...item, id: "fixture-video", summary: "Synthetic video assessment response." } });
           assessments = [item, {
             ...fixtureAssessment, id: "fixture-assessment-002", summary: "Earlier synthetic assessment response.",
             createdAt: new Date(Date.now() - 86_400_000).toISOString(), focusAreas: ["mobility"]
@@ -297,7 +310,7 @@ async function main() {
         await page.screenshot({ path: join(outputDir, `${width}x${height}.png`), animations: "disabled", timeout: 90_000 });
       }
     }
-    const visual = componentOnly || process.env.BRECKEN_SKIP_CAPTURES === "1" ? null : await compareDesktop(outputDir, kit, desktop);
+    const visual = process.env.BRECKEN_SKIP_CAPTURES === "1" ? null : await compareDesktop(outputDir, kit, desktop, componentOnly);
     await writeFile(join(outputDir, "visual-measurements.json"), JSON.stringify({ mode, data: "Synthetic only", measurements, visual }, null, 2));
     if (process.env.BRECKEN_SKIP_CAPTURES !== "1") console.log(`Four viewport captures written to ${outputDir}.`);
     checks.push(`${mode} rendered without horizontal overflow at four viewports.`);
@@ -379,6 +392,11 @@ async function main() {
     await recorder.getByRole("button", { name: "Stop recording" }).click();
     await recorder.waitFor({ state: "hidden" });
     await removeMedia.waitFor();
+    const capturedVideo = await workspace.getByLabel("Selected video preview").evaluate(async (element) => {
+      const response = await fetch((element as HTMLVideoElement).src);
+      const blob = await response.blob();
+      return { type: blob.type, bytes: Array.from(new Uint8Array(await blob.arrayBuffer())) };
+    });
     await removeMedia.click();
     checks.push("Simulated permission denial, camera capture, and video recording passed using a local Chromium test device.");
     const transferred = await page.evaluateHandle((bytes) => {
@@ -429,6 +447,22 @@ async function main() {
     await workcard.getByText("View assessment totals as a table", { exact: true }).click();
     await workcard.getByRole("table").waitFor();
     checks.push("Analytics displayed persisted fixture totals with date filtering, series controls, and an accessible table.");
+    await tabs.getByRole("button", { name: "New Assessment", exact: true }).click();
+    if (await dogSearch.isVisible()) {
+      await dogSearch.fill("Fixture");
+      await workspace.getByRole("button", { name: /fixture dog/i }).first().click();
+    }
+    await media.setInputFiles({
+      name: capturedVideo.type === "video/mp4" ? "captured.mp4" : "captured.webm",
+      mimeType: capturedVideo.type,
+      buffer: Buffer.from(capturedVideo.bytes)
+    });
+    await workspace.getByRole("textbox", { name: /tell brecken/i }).fill("Fixture observation with recorded video.");
+    await analyze.click();
+    await workspace.getByText("Synthetic video assessment response.", { exact: true }).first().waitFor();
+    if (fixtureError) throw fixtureError;
+    assert.equal(submissions, 3);
+    checks.push("Browser-recorded video reached the multipart fixture endpoint with the expected container signature.");
     assert.deepEqual(runtimeErrors, [], "Uncaught browser errors");
   } catch (error) {
     console.error(error);
