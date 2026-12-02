@@ -6,6 +6,12 @@ import { invalidateBoardTransitionCaches } from "@/lib/board-settings-cache";
 import { invalidateLatestGingrWebhookCache } from "@/lib/gingr-webhook-latest";
 import { getGingrWebhookSignatureKey } from "@/lib/env";
 import { normalizeDog, resolveActiveBoardWebhookType, verifyGingrSignature, type GingrWebhookPayload } from "@/lib/gingr";
+import {
+  chooseReusableTransitionDog,
+  isUniqueViolation,
+  isUnsignedNoiseWebhook,
+  webhookErrorMessage
+} from "@/lib/gingr-webhook-recovery";
 import { shellyCheckinAlertKey, shellyCheckoutAlertKey, triggerShellyAlert } from "@/lib/shelly-alert";
 import { upsertIncidentFromGingrWebhook } from "@/lib/staff/track-incidents";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -159,6 +165,13 @@ export async function POST(request: Request) {
   const boardWebhookType = resolveActiveBoardWebhookType(webhookType);
   const verified = verifyGingrSignature(payload, getGingrWebhookSignatureKey());
 
+  // Unsigned reservation and notification noise must not 403. A 403 leaves the
+  // audit row unprocessed and makes Gingr retry. These types never change the board.
+  if (!verified && isUnsignedNoiseWebhook(webhookType)) {
+    await recordWebhookEvent(supabase, payload, webhookType, false, { processed: true }).catch(() => null);
+    return NextResponse.json({ ok: true, webhook_type: webhookType, ignored: true });
+  }
+
   // A dog appearing on the whiteboard is the only latency-critical outcome here.
   // Write the transition first and defer the audit row, dedupe, and alerts to
   // after() — that is one Supabase round trip instead of four before the board
@@ -172,15 +185,7 @@ export async function POST(request: Request) {
       const nowDate = new Date();
       const now = nowDate.toISOString();
       // Never revive a manually hidden / swept row via animal-id fallback — insert a fresh transition instead.
-      const reusableExisting =
-        existing &&
-        !existing.hidden &&
-        existing.display_status !== "removed" &&
-        (existing.gingr_reservation_id == null ||
-          !dog.gingr_reservation_id ||
-          existing.gingr_reservation_id === dog.gingr_reservation_id)
-          ? existing
-          : null;
+      const reusableExisting = chooseReusableTransitionDog(existing, dog.gingr_reservation_id);
       const windowExpired =
         reusableExisting &&
         (boardWebhookType === "checking_out"
@@ -209,8 +214,19 @@ export async function POST(request: Request) {
       const mutation = reusableExisting
         ? supabase.from("live_transition_dogs").update(row).eq("id", reusableExisting.id).select("*").single()
         : supabase.from("live_transition_dogs").insert(row).select("*").single();
-      const { data: savedDog, error } = await mutation;
+      let { data: savedDog, error } = await mutation;
+      if (error && isUniqueViolation(error) && dog.gingr_reservation_id) {
+        const retry = await supabase
+          .from("live_transition_dogs")
+          .update(row)
+          .eq("gingr_reservation_id", dog.gingr_reservation_id)
+          .select("*")
+          .single();
+        savedDog = retry.data;
+        error = retry.error;
+      }
       if (error) throw error;
+      if (!savedDog) throw new Error("Webhook write returned no dog.");
 
       invalidateBoardTransitionCaches();
 
@@ -271,7 +287,7 @@ export async function POST(request: Request) {
 
       return NextResponse.json({ ok: true, webhook_type: webhookType });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Webhook processing failed.";
+      const message = webhookErrorMessage(error);
       // Record failures synchronously so Ops health can surface a real disconnect.
       await recordWebhookEvent(supabase, payload, webhookType, verified, {
         processed: false,
@@ -459,7 +475,7 @@ export async function POST(request: Request) {
     await supabase.from("gingr_webhook_events").update({ processed: true }).eq("id", event.id);
     return NextResponse.json({ ok: true, webhook_type: webhookType });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Webhook processing failed.";
+    const message = webhookErrorMessage(error);
     await supabase
       .from("gingr_webhook_events")
       .update({ processed: false, processing_error: message })

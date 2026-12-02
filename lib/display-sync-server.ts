@@ -1,5 +1,6 @@
 import { getPublicBuildId } from "@/lib/build-id";
 import { DEFAULT_ADMIN_SETTINGS } from "@/lib/admin/settings";
+import { loadAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
 import {
   cachedLoadSettingsBundle,
   cachedUpdateAdminSettings,
@@ -65,15 +66,34 @@ export async function loadCastHardReloadNonce(supabase: SupabaseClient): Promise
   return fromDb;
 }
 
+async function loadPublishedVersion(supabase: SupabaseClient, table: "lobby_settings" | "staff_board_settings") {
+  const { data, error } = await supabase.from(table).select("published_version").eq("id", "default").maybeSingle();
+  if (error || !data) return "v1.0.0";
+  const version = (data as { published_version?: string | null }).published_version;
+  return version?.trim() || "v1.0.0";
+}
+
+function parseRevision(value: unknown) {
+  const revision = Number(value);
+  if (!Number.isFinite(revision)) return 0;
+  return Math.max(0, Math.trunc(revision));
+}
+
 export async function loadDisplaySyncState(supabase: SupabaseClient): Promise<DisplaySyncState> {
   const cached = await getOrLoadTtlCache("display-sync", DISPLAY_SYNC_CACHE_TTL_MS, async () => {
-    const { admin, lobby, staff } = await cachedLoadSettingsBundle(supabase);
+    // Do not read the full admin_settings document here. That JSON is several
+    // megabytes, and the whiteboard poll was waiting on it (and cancelling it).
+    const [lobbyVersion, staffVersion, revision] = await Promise.all([
+      loadPublishedVersion(supabase, "lobby_settings"),
+      loadPublishedVersion(supabase, "staff_board_settings"),
+      loadAdminSettingsJsonKey(supabase, "display_content_revision", parseRevision, 0)
+    ]);
     return {
-      display_content_revision: admin.display_content_revision ?? 0,
-      cast_hard_reload_nonce: admin.cast_hard_reload_nonce ?? 0,
+      display_content_revision: revision ?? 0,
+      cast_hard_reload_nonce: 0,
       build_id: getPublicBuildId(),
-      lobby_published_version: lobby.published_version ?? "v1.0.0",
-      staff_published_version: staff.published_version ?? "v1.0.0"
+      lobby_published_version: lobbyVersion,
+      staff_published_version: staffVersion
     };
   });
 

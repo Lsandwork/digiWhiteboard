@@ -12,6 +12,7 @@ import {
   fitdogReconciliationDays,
   fitdogSyncEnabled
 } from "@/lib/fitdog-ops/config";
+import { FITDOG_STALE_RUNNING_MS } from "@/lib/fitdog-ops/sync-guard";
 
 type Db = SupabaseClient;
 
@@ -164,6 +165,27 @@ export async function finishSyncRun(
     .single();
   if (error) throw error;
   return data as FitdogSyncRun;
+}
+
+/** Close runs whose worker died. Does not call Fitdog or notify anyone. */
+export async function reapStaleFitdogSyncRuns(supabase: Db, now = new Date()) {
+  const cutoff = new Date(now.getTime() - FITDOG_STALE_RUNNING_MS).toISOString();
+  const { data, error } = await supabase
+    .from("fitdog_sync_runs")
+    .update({
+      status: "interrupted",
+      finished_at: now.toISOString(),
+      message: "Interrupted: execution exceeded the 15 minute lock window.",
+      error_details: "Stale running execution reaped without retrying Fitdog or notifying anyone."
+    })
+    .eq("status", "running")
+    .lt("started_at", cutoff)
+    .select("id");
+  if (error) {
+    if (isMissingRelation(error)) return { reaped: 0 };
+    throw error;
+  }
+  return { reaped: data?.length ?? 0 };
 }
 
 export async function listSyncRuns(supabase: Db, limit = 25) {
