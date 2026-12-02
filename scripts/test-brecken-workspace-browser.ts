@@ -1,0 +1,450 @@
+/**
+ * Local browser acceptance against the real admin shell and workspace.
+ * Assessment, dog directory, and account responses are synthetic fixtures.
+ * Usage: BRECKEN_KIT=/path/to/brecken-kit node --import tsx scripts/test-brecken-workspace-browser.ts
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createConnection, createServer } from "node:net";
+import { randomBytes } from "node:crypto";
+import { createServer as serveHttp } from "node:http";
+import { once } from "node:events";
+import { build } from "esbuild";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright";
+import sharp from "sharp";
+import { DEFAULT_ADMIN_SETTINGS } from "../lib/admin/settings";
+import { defaultLobbySettings } from "../lib/lobby/settings";
+import { defaultStaffSettings } from "../lib/staff/settings";
+import type { BreckenAssessmentSummary } from "../lib/brecken/types";
+
+const sizes = [[1586, 992], [1440, 900], [1024, 768], [390, 844]];
+const regionSelectors: Record<string, string> = {
+  "sidebar-reference": ".admin-sidebar",
+  "hero-reference": ".bk-hero",
+  "upload-art-reference": ".bk-upload-art",
+  "workspace-reference": ".bk-workcard",
+  "capabilities-reference": ".bk-capabilities",
+  "quick-actions-reference": ".bk-quick",
+  "recent-reference": ".bk-recent",
+  "trends-reference": ".bk-trends",
+  "insights-reference": ".bk-insights"
+};
+const dog = { id: "3f52769a-5422-45f5-a3ee-927b3e413551", name: "Fixture Dog", breed: "Mixed breed" };
+const session = { authenticated: true, username: "workspace-fixture@example.invalid", role: "super_admin" };
+const fixtureDashboard = {
+  board: "staff", username: session.username, fullName: "Fixture Operator",
+  session: { email: session.username, role: session.role },
+  admin_settings: DEFAULT_ADMIN_SETTINGS, lobby_settings: defaultLobbySettings, staff_settings: defaultStaffSettings,
+  promotions: [], active_checkouts: 0, lobby_checkouts_count: 0, sync_status: "ready", last_synced_at: null,
+  data_source: "Local fixture", webhook_url: "", events: [], failed_events: [], staff_dogs: []
+};
+const timestamp = new Date().toISOString();
+const fixtureAssessment: BreckenAssessmentSummary = {
+  id: "fixture-assessment-001", concern: "Fixture input for browser testing.", dogExternalId: dog.id,
+  dogName: dog.name, analysisMode: "text", status: "analyzed", createdAt: timestamp,
+  summary: "Synthetic assessment response.", observations: ["Synthetic observation."],
+  limitations: ["Fixture data."], actions: ["Continue recording observations."],
+  urgency: "monitor", followUp: "What else did you observe?", media: [], messages: []
+};
+
+async function unusedPort() {
+  const socket = createServer();
+  await new Promise<void>((ok, fail) => {
+    socket.once("error", fail);
+    socket.listen(0, "127.0.0.1", ok);
+  });
+  const address = socket.address();
+  assert(address && typeof address === "object");
+  await new Promise<void>((ok, fail) => socket.close((error) => error ? fail(error) : ok()));
+  return address.port;
+}
+
+async function compareDesktop(outputDir: string, kit: string, geometry: Record<string, number[] | null>) {
+  const reference = await readFile(join(kit, "references/approved-dashboard.png"));
+  const actual = await readFile(join(outputDir, "1586x992.png"));
+  const { width, height } = await sharp(reference).metadata();
+  assert(width && height, "Approved desktop reference is missing dimensions.");
+  const sideBySide = await sharp({ create: { width: width * 2, height, channels: 3, background: "white" } })
+    .composite([{ input: reference, top: 0, left: 0 }, { input: actual, top: 0, left: width }])
+    .png().toFile(join(outputDir, "desktop-reference-left-implementation-right.png"));
+  assert.equal(sideBySide.width, width * 2);
+  const ref = await sharp(reference).removeAlpha().raw().toBuffer();
+  const rendered = await sharp(actual).removeAlpha().raw().toBuffer();
+  assert.equal(ref.length, rendered.length);
+  const overlay = Buffer.alloc(ref.length);
+  const delta = Buffer.alloc(ref.length);
+  for (let i = 0; i < ref.length; i++) {
+    overlay[i] = Math.round((ref[i] + rendered[i]) / 2);
+    delta[i] = Math.min(255, Math.abs(ref[i] - rendered[i]) * 3);
+  }
+  await Promise.all([
+    sharp(overlay, { raw: { width, height, channels: 3 } }).png().toFile(join(outputDir, "desktop-overlay.png")),
+    sharp(delta, { raw: { width, height, channels: 3 } }).png().toFile(join(outputDir, "desktop-amplified-difference.png"))
+  ]);
+  const layout = JSON.parse(await readFile(join(kit, "spec/layout.json"), "utf8")) as {
+    reference_size: [number, number]; regions: Record<string, number[]>;
+  };
+  const [refWidth, refHeight] = layout.reference_size;
+  return Object.fromEntries(Object.entries(layout.regions).map(([label, region]) => {
+    const target = region.map((axis, i) => Math.round(axis * (i % 2 ? height / refHeight : width / refWidth)));
+    const actualEdges = geometry[label];
+    const [left, top, right, bottom] = target;
+    let difference = 0;
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        const offset = (y * width + x) * 3;
+        for (let channel = 0; channel < 3; channel++) difference += Math.abs(ref[offset + channel] - rendered[offset + channel]);
+      }
+    }
+    return [label, { target, actual: actualEdges, edgeDelta: actualEdges?.map((edge, i) => edge - target[i]) ?? null,
+      meanAbsolutePixelDifference: Math.round(difference * 10 / (3 * (right - left) * (bottom - top))) / 10 }];
+  }));
+}
+
+async function startComponentFixture(port: number) {
+  const bundle = await build({
+    stdin: {
+      resolveDir: process.cwd(), loader: "tsx",
+      contents: `import { createRoot } from "react-dom/client";
+        import { BreckenWorkspace } from "./components/brecken/BreckenWorkspace";
+        createRoot(document.getElementById("fixture")).render(<BreckenWorkspace />);`
+    },
+    outdir: "/unused", external: ["/assets/*"], bundle: true, write: false, platform: "browser", jsx: "automatic",
+    define: { "process.env.NODE_ENV": '"production"' }
+  });
+  const script = bundle.outputFiles.find((file) => file.path.endsWith(".js"));
+  const style = bundle.outputFiles.find((file) => file.path.endsWith(".css"));
+  assert(script && style);
+  const publicDir = resolve("public");
+  const server = serveHttp(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname === "/fixture.js") return response.writeHead(200, { "Content-Type": "text/javascript" }).end(script.contents);
+    if (url.pathname === "/fixture.css") return response.writeHead(200, { "Content-Type": "text/css" }).end(style.contents);
+    if (url.pathname.startsWith("/assets/brecken/")) {
+      const asset = resolve(publicDir, "." + url.pathname);
+      if (!asset.startsWith(join(publicDir, "assets/brecken") + "/")) return response.writeHead(404).end();
+      try { return response.writeHead(200, { "Content-Type": asset.endsWith(".webp") ? "image/webp" : "image/jpeg" }).end(await readFile(asset)); }
+      catch { return response.writeHead(404).end(); }
+    }
+    return response.writeHead(200, { "Content-Type": "text/html" }).end(`<!doctype html>
+      <html lang="en" data-theme="light"><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>Brecken component fixture — synthetic data</title>
+      <link rel="stylesheet" href="/fixture.css">
+      <style>* {box-sizing:border-box} body {margin:0;font-family:Arial,sans-serif} :where(button,fieldset,legend) {margin:0;border:0;background:transparent} .sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}</style>
+      <div id="fixture"></div><script src="/fixture.js"></script></html>`);
+  });
+  server.listen(port, "127.0.0.1");
+  await once(server, "listening");
+  return () => new Promise<void>((done) => {
+    server.close(() => done());
+    server.closeAllConnections();
+  });
+}
+
+async function main() {
+  const kit = process.env.BRECKEN_KIT;
+  assert(kit, "Set BRECKEN_KIT to the extracted brecken-kit directory.");
+  const outputDir = resolve(process.env.BRECKEN_EVIDENCE_DIR ?? "/tmp/brecken-visual-evidence");
+  await mkdir(outputDir, { recursive: true });
+  const nextEnvFile = resolve("next-env.d.ts");
+  const originalNextEnv = await readFile(nextEnvFile, "utf8");
+  const port = await unusedPort();
+  const base = `http://127.0.0.1:${port}`;
+  const secret = randomBytes(32).toString("hex");
+  process.env.ADMIN_SESSION_SECRET = secret;
+  const { ADMIN_SESSION_COOKIE, createAdminSessionToken } = await import("../lib/admin/session");
+  const value = createAdminSessionToken({ email: session.username, role: session.role });
+  const componentOnly = process.env.BRECKEN_COMPONENT_ONLY === "1";
+  const mode = componentOnly ? "Standalone component fixture; shell absent" : "Full local admin shell fixture";
+  const stop = componentOnly ? await startComponentFixture(port) : (() => {
+    const server = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)], {
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, ADMIN_SESSION_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1" },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    server.stdout.pipe(process.stdout);
+    server.stderr.pipe(process.stderr);
+    return async () => {
+      if (server.exitCode === null && server.signalCode === null) {
+        server.kill();
+        await Promise.race([once(server, "exit"), new Promise((done) => setTimeout(done, 3000))]);
+      }
+      const generatedNextEnv = await readFile(nextEnvFile, "utf8");
+      if (generatedNextEnv === originalNextEnv.replaceAll("./.next/types/", "./.next/dev/types/")) {
+        await writeFile(nextEnvFile, originalNextEnv);
+      }
+    };
+  })();
+  console.log(`Starting ${mode} at ${base}.`);
+  const channel = process.env.BRECKEN_CHROME_CHANNEL;
+  const browser = await chromium.launch({
+    ...(channel ? { channel } : {}),
+    args: ["--disable-gpu", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
+  }).catch(async (error) => {
+    await stop();
+    throw error;
+  });
+  let assessments: BreckenAssessmentSummary[] = [];
+  const validPng = await sharp({ create: { width: 24, height: 24, channels: 4, background: "#9354fa" } }).png().toBuffer();
+  let submissions = 0;
+  const attemptIds: string[] = [];
+  let fixtureError: unknown;
+  const checks: string[] = [];
+  try {
+    const context = await browser.newContext({ deviceScaleFactor: 1, colorScheme: "light", reducedMotion: "reduce" });
+    await context.addInitScript((origin) => {
+      if (window.location.origin === origin && !localStorage.getItem("fitdog_theme_preference")) {
+        localStorage.setItem("fitdog_theme_preference", "light");
+      }
+    }, base);
+    await context.addCookies([{ name: ADMIN_SESSION_COOKIE, value, url: base, httpOnly: true }]);
+    await context.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== base) return route.abort();
+      const imageSource = url.searchParams.get("url");
+      if (url.pathname === "/_next/image" && imageSource && !imageSource.startsWith("/")) return route.abort();
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      try {
+        if (url.pathname === "/api/admin/session") return await route.fulfill({ json: session });
+        if (url.pathname === "/api/admin/dashboard") return await route.fulfill({ json: fixtureDashboard });
+        if (url.pathname === "/api/admin/notification-bell") return await route.fulfill({ json: {
+          recent: [], walkAlerts: [], unreadCount: 0, walkAlertCount: 0, walkDueCount: 0,
+          walkOverdueCount: 0, badgeCount: 0, hasUrgent: false
+        } });
+        if (url.pathname === "/api/brecken/dogs") return await route.fulfill({ json: { dogs: [dog] } });
+        if (url.pathname === "/api/brecken/assessments") return await route.fulfill({ json: { assessments, error: null } });
+        if (url.pathname === "/api/brecken/analyze") {
+          submissions++;
+          const body = request.postDataBuffer();
+          assert(body);
+          const data = await new Request(request.url(), { method: request.method(), headers: request.headers(), body: new Uint8Array(body) }).formData();
+          assert.equal(data.get("dogExternalId"), dog.id);
+          assert.match(String(data.get("concern")), /Fixture observation/);
+          const media = data.get("media");
+          assert(media && typeof media !== "string");
+          const bytes = Buffer.from(await media.arrayBuffer());
+          const isVideo = media.type.startsWith("video/");
+          if (isVideo) assert(bytes.length > 100, "Recorded video data is empty.");
+          else assert.deepEqual(bytes, validPng);
+          attemptIds.push(String(data.get("submissionId")));
+          if (submissions === 1) return route.abort("connectionreset");
+          const item = { ...fixtureAssessment, analysisMode: "mixed" as const, focusAreas: ["behavior" as const] };
+          assessments = [item, {
+            ...fixtureAssessment, id: "fixture-assessment-002", summary: "Earlier synthetic assessment response.",
+            createdAt: new Date(Date.now() - 86_400_000).toISOString(), focusAreas: ["mobility"]
+          }];
+          return await route.fulfill({ json: item });
+        }
+        if (url.pathname === `/api/brecken/assessments/${fixtureAssessment.id}/messages`) {
+          assessments[0].messages = [{ id: "fixture-follow-up", authorType: "brecken", content: "Synthetic follow-up response.", createdAt: timestamp }];
+          return await route.fulfill({ json: { reply: "Synthetic follow-up response." } });
+        }
+        if (url.pathname === `/api/brecken/assessments/${fixtureAssessment.id}`) return await route.fulfill({ json: assessments[0] });
+        return await route.fulfill({ json: {} });
+      } catch (error) {
+        fixtureError = error;
+        return route.fulfill({ status: 500, json: { error: "Fixture assertion failed." } });
+      }
+    });
+    const page = await context.newPage();
+    console.log("Browser context ready.");
+    page.setDefaultTimeout(35_000);
+    const runtimeErrors: string[] = [];
+    page.on("pageerror", (error) => runtimeErrors.push(error.message));
+    let desktop: Record<string, number[] | null> = {};
+    const measurements = [];
+    await page.setViewportSize({ width: 1586, height: 992 });
+    for (let attempt = 0; attempt < 80; attempt++) {
+      try {
+        await new Promise<void>((accept, reject) => {
+          const probe = createConnection({ host: "127.0.0.1", port }, () => { probe.end(); accept(); });
+          probe.once("error", reject);
+        });
+        break;
+      } catch (error) {
+        if (attempt === 79) throw error;
+      }
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    const dashboardUrl = `${base}/admin?board=staff&tab=brecken`;
+    if (!componentOnly) {
+      const unauthenticated = await fetch(dashboardUrl, { redirect: "manual", signal: AbortSignal.timeout(240000) });
+      assert.equal(unauthenticated.status, 307);
+      assert.equal(new URL(unauthenticated.headers.get("location") ?? "", base).pathname, "/admin/login");
+      checks.push("Main application middleware redirected an unauthenticated Brecken visit to sign-in.");
+    }
+    console.log("Opening the workspace.");
+    await page.goto(dashboardUrl, { waitUntil: "domcontentloaded", timeout: 240000 });
+    console.log(`Workspace HTML ready at ${new URL(page.url()).pathname}.`);
+    await page.locator(".bk-workcard").waitFor({ timeout: 60000 });
+    await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const geometry = await page.evaluate((selectors) => Object.fromEntries(Object.entries(selectors).map(([key, selector]) => {
+        const rect = document.querySelector(selector)?.getBoundingClientRect();
+        return [key, rect ? [rect.left, rect.top, rect.right, rect.bottom].map(Math.round) : null];
+      })), regionSelectors);
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert(scrollWidth <= width, `Horizontal overflow at ${width} × ${height}: ${scrollWidth}`);
+      measurements.push({ width, height, scrollWidth, geometry });
+      if (width === 1586) desktop = geometry;
+      if (process.env.BRECKEN_SKIP_CAPTURES !== "1") {
+        await page.screenshot({ path: join(outputDir, `${width}x${height}.png`), animations: "disabled", timeout: 90_000 });
+      }
+    }
+    const visual = componentOnly || process.env.BRECKEN_SKIP_CAPTURES === "1" ? null : await compareDesktop(outputDir, kit, desktop);
+    await writeFile(join(outputDir, "visual-measurements.json"), JSON.stringify({ mode, data: "Synthetic only", measurements, visual }, null, 2));
+    if (process.env.BRECKEN_SKIP_CAPTURES !== "1") console.log(`Four viewport captures written to ${outputDir}.`);
+    checks.push(`${mode} rendered without horizontal overflow at four viewports.`);
+    if (process.env.BRECKEN_VISUAL_ONLY === "1") {
+      assert.deepEqual(runtimeErrors, [], "Uncaught browser errors");
+      return;
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const workspace = page.locator(".brecken-workspace");
+    const workcard = workspace.locator(".bk-workcard");
+    const tabs = workcard.getByRole("navigation", { name: "Brecken workspace", exact: true });
+    const theme = page.getByRole("combobox", { name: "Theme", exact: true }).filter({ visible: true });
+    if (await theme.count()) {
+      await theme.selectOption("dark");
+      await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+      await theme.selectOption("light");
+      await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+      checks.push("The existing theme switch updated the workspace between dark and light.");
+    }
+    const globalSearch = page.getByTitle(/Search RuffOps/).filter({ visible: true });
+    if (await globalSearch.count()) {
+      await globalSearch.click();
+      const query = page.getByPlaceholder("Search dogs, owners, or services...");
+      await query.fill("fixture");
+      await page.getByRole("heading", { name: "Search RuffOps" }).waitFor();
+      await page.keyboard.press("Escape");
+      checks.push("Existing global search opened and accepted a query.");
+    }
+    const desktopBell = page.getByRole("button", { name: "Notifications", exact: true }).filter({ visible: true });
+    if (await desktopBell.count()) {
+      await desktopBell.click();
+      const dialog = page.getByRole("dialog", { name: "Notifications", exact: true });
+      await dialog.waitFor();
+      const box = await dialog.boundingBox();
+      assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1441 && box.y + box.height <= 901);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      checks.push("Existing notification overlay fit the desktop viewport and closed with Escape.");
+    }
+    const mobileNav = page.getByRole("button", { name: "Open navigation menu", exact: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (await mobileNav.count()) {
+      await mobileNav.click();
+      const sidebar = page.locator(".admin-sidebar--open");
+      await sidebar.getByRole("button", { name: "Brecken AI", exact: true }).click();
+      await sidebar.waitFor({ state: "hidden" });
+      await workspace.waitFor();
+      checks.push("Mobile admin navigation opened and returned to Brecken.");
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const media = workspace.locator('input[type="file"]').first();
+    await media.setInputFiles({ name: "unsupported.txt", mimeType: "text/plain", buffer: Buffer.from("unsupported") });
+    await workspace.getByRole("alert").waitFor();
+    assert.equal(submissions, 0);
+    const takePhoto = workspace.getByRole("button", { name: "Take Photo", exact: true });
+    const recordVideo = workspace.getByRole("button", { name: "Record Video", exact: true });
+    await page.evaluate(`Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: () => Promise.reject(new DOMException("Fixture permission denial", "NotAllowedError")), configurable: true
+    }); undefined`);
+    await takePhoto.click();
+    const camera = page.getByRole("dialog", { name: "Take Photo", exact: true });
+    await camera.getByText(/access was denied/i).waitFor();
+    await camera.getByRole("button", { name: "Close camera", exact: true }).click();
+    await page.evaluate(() => Reflect.deleteProperty(navigator.mediaDevices, "getUserMedia"));
+    await takePhoto.click();
+    await camera.getByText("Position the dog in the camera frame.").waitFor();
+    await page.waitForFunction(() => (document.querySelector("dialog video") as HTMLVideoElement | null)?.videoWidth);
+    await camera.getByRole("button", { name: "Capture photo" }).click();
+    await camera.waitFor({ state: "hidden" });
+    const removeMedia = workspace.getByRole("button", { name: /remove media/i });
+    await removeMedia.waitFor();
+    await removeMedia.click();
+    await removeMedia.waitFor({ state: "hidden" });
+    await recordVideo.click();
+    const recorder = page.getByRole("dialog", { name: "Record Video", exact: true });
+    await recorder.getByRole("button", { name: "Start recording" }).click();
+    await recorder.getByText(/Recording ·/i).waitFor();
+    await page.waitForFunction(() => (document.querySelector("dialog video") as HTMLVideoElement | null)?.currentTime > 0.4);
+    await recorder.getByRole("button", { name: "Stop recording" }).click();
+    await recorder.waitFor({ state: "hidden" });
+    await removeMedia.waitFor();
+    await removeMedia.click();
+    checks.push("Simulated permission denial, camera capture, and video recording passed using a local Chromium test device.");
+    const transferred = await page.evaluateHandle((bytes) => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(bytes)], "fixture.png", { type: "image/png" }));
+      return data;
+    }, [...validPng]);
+    await workspace.locator(".bk-drop-zone").dispatchEvent("drop", { dataTransfer: transferred });
+    await removeMedia.waitFor();
+    await transferred.dispose();
+    checks.push("Unsupported media rejected, and a dropped PNG was selected and previewed after removing an existing file.");
+    await workspace.getByRole("button", { name: /behavior check/i }).click();
+    const dogSearch = workspace.getByRole("combobox", { name: /dog name/i }).or(workspace.getByRole("textbox", { name: /dog name/i })).or(workspace.getByRole("searchbox", { name: /dog name/i }));
+    await dogSearch.fill("Fixture");
+    await workspace.getByRole("option", { name: /fixture dog/i }).or(workspace.getByRole("button", { name: /fixture dog/i })).first().click();
+    await workspace.getByRole("textbox", { name: /tell brecken/i }).fill("Fixture observation for browser test.");
+    const analyze = workspace.getByRole("button", { name: "Analyze with Brecken" });
+    await analyze.dblclick();
+    await workspace.getByText(/connection interrupted/i).waitFor();
+    assert.equal(submissions, 1);
+    await analyze.click();
+    await workspace.getByText(fixtureAssessment.summary, { exact: true }).first().waitFor();
+    if (fixtureError) throw fixtureError;
+    assert.equal(submissions, 2);
+    assert.match(attemptIds[0], /^[a-f0-9-]{36}$/);
+    assert.equal(attemptIds[0], attemptIds[1]);
+    checks.push("Quick action, dog selection and observation sent validated PNG bytes once on rapid double click; retry reused the same submission ID.");
+    await tabs.getByRole("button", { name: "Assessment History", exact: true }).click();
+    await workcard.getByRole("button", { name: /fixture dog.*synthetic assessment response/i }).first().click();
+    await workspace.getByText(fixtureAssessment.summary, { exact: true }).first().waitFor();
+    checks.push("History reopened a fixture assessment.");
+    const followUp = workspace.getByRole("textbox", { name: /follow-up/i }).or(workspace.getByPlaceholder(/ask a follow-up/i));
+    await followUp.first().fill("What additional information should I record?");
+    await workspace.getByRole("button", { name: /ask brecken/i }).click();
+    await workspace.getByText("Synthetic follow-up response.", { exact: true }).first().waitFor();
+    checks.push("Follow-up round-tripped through the fixture API.");
+    await tabs.getByRole("button", { name: "Compare", exact: true }).click();
+    await workspace.getByText("Earlier synthetic assessment response.", { exact: true }).first().waitFor();
+    await workspace.getByText(fixtureAssessment.summary, { exact: true }).first().waitFor();
+    checks.push("Same-dog comparison displayed the two saved fixture records.");
+    await tabs.getByRole("button", { name: "Analytics", exact: true }).click();
+    const dateRange = workcard.getByRole("combobox", { name: "Trend date range" });
+    await dateRange.selectOption("7");
+    const trendSeries = workcard.getByRole("group", { name: "Trend series" });
+    const behaviorSeries = trendSeries.getByRole("button", { name: "Behavior", exact: true });
+    await behaviorSeries.click();
+    assert.equal(await behaviorSeries.getAttribute("aria-pressed"), "false");
+    await workcard.getByText("View assessment totals as a table", { exact: true }).click();
+    await workcard.getByRole("table").waitFor();
+    checks.push("Analytics displayed persisted fixture totals with date filtering, series controls, and an accessible table.");
+    assert.deepEqual(runtimeErrors, [], "Uncaught browser errors");
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  } finally {
+    try {
+      await writeFile(join(outputDir, "browser-checks.json"), JSON.stringify({ mode, data: "Synthetic only", checks, submissions }, null, 2));
+      console.log(checks.join("\n"));
+    } finally {
+      await Promise.race([browser.close(), new Promise((done) => setTimeout(done, 5000))]);
+      await stop();
+    }
+  }
+}
+
+void main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ChevronsLeft, Moon, Sun } from "lucide-react";
 import type { AdminTab, AdminBoardType } from "@/lib/admin/types";
 import { ADMIN_TABS } from "@/lib/admin/types";
 import {
@@ -17,6 +18,7 @@ import { FitdogAiBubble } from "@/components/ai/FitdogAiBubble";
 import { TextScaleControls } from "@/components/admin/TextScaleControls";
 import { FitdogDashboardIcon } from "@/components/admin/ui/FitdogDashboardIcon";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { useThemeOptional } from "@/components/theme/ThemeProvider";
 import { NotificationBell } from "@/components/admin/NotificationBell";
 import { AdminBoardSubnav } from "@/components/admin/mobile/AdminBoardSubnav";
 import { AdminMobileTabBar } from "@/components/admin/mobile/AdminMobileTabBar";
@@ -90,6 +92,7 @@ export function AdminShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const { locked, lock, unlock } = useRuffOpsLock();
+  const theme = useThemeOptional();
   const title =
     board === "staff"
       ? "RuffOps — Staff operations"
@@ -144,12 +147,13 @@ export function AdminShell({
     setMobileOpen(false);
   }
 
+  const isBrecken = board === "staff" && tab === "brecken";
   const immersive = board === "staff" && (tab === "ops_command_center" || tab === "my_shift");
 
   return (
     <div className="admin-theme admin-theme--app">
       <ImpersonationBanner />
-      <div className={`admin-layout ${sidebarCollapsed ? "admin-layout--collapsed" : ""} ${immersive ? "admin-layout--immersive" : ""} ${board === "staff" && tab === "my_shift" ? "admin-layout--my-shift" : ""}`}>
+      <div className={`admin-layout ${sidebarCollapsed ? "admin-layout--collapsed" : ""} ${immersive ? "admin-layout--immersive" : ""} ${isBrecken ? "admin-layout--brecken" : ""} ${board === "staff" && tab === "my_shift" ? "admin-layout--my-shift" : ""}`}>
         <Sidebar
           activeTab={tab}
           board={board}
@@ -165,6 +169,7 @@ export function AdminShell({
           onOpenHelp={onOpenHelp}
           collapsed={sidebarCollapsed}
           onToggleCollapsed={toggleSidebarCollapsed}
+          breckenBoardSelection={isBrecken ? (canUseBoardSwitcher ? <BoardSwitcher board={board} boards={accessibleBoards} onChange={handleBoardChange} /> : <span>Fitdog Health &amp; Social Club</span>) : null}
         />
 
         <div className="admin-main">
@@ -179,7 +184,7 @@ export function AdminShell({
                 </div>
               </div>
               <div className="admin-appbar__actions">
-                <NotificationBell onOpenTab={handleTabChange} />
+                {!isBrecken && <NotificationBell onOpenTab={handleTabChange} />}
                 <button
                   type="button"
                   className="admin-appbar__board-btn"
@@ -196,7 +201,7 @@ export function AdminShell({
 
             {/* Desktop / tablet header keeps full context */}
             <div className="admin-header__desktop flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-              <div className="min-w-0">
+              <div className="min-w-0 admin-header__context">
                 <div className="mb-3 flex flex-wrap items-center gap-3">
                   <MobileMenuButton onClick={() => setMobileOpen(true)} />
                   {canUseBoardSwitcher ? (
@@ -205,9 +210,9 @@ export function AdminShell({
                   <span className="admin-status-dot" aria-hidden />
                   <span className="text-xs font-semibold text-emerald-400">Online</span>
                 </div>
-                <p className="admin-section-kicker">{sectionLabel ?? title}</p>
-                <h1 className="admin-page-title">{pageLabel}</h1>
-                <p className="admin-page-subtitle mt-1 max-w-2xl">{pageDescription}</p>
+                {isBrecken && visibleTabs.includes("sa_admin_hub") ? <button type="button" className="bk-shell-admin" onClick={() => handleTabChange("sa_admin_hub")}><ChevronsLeft />Super Admin</button> : <p className="admin-section-kicker">{sectionLabel ?? title}</p>}
+                <h1 className="admin-page-title">{isBrecken ? <>Brecken <em>AI</em></> : pageLabel}</h1>
+                <p className="admin-page-subtitle mt-1 max-w-2xl">{isBrecken ? "Canine Care Intelligence — observational guidance with human review." : pageDescription}</p>
               </div>
 
               <div className="admin-header__actions flex w-full flex-col items-start gap-2 lg:w-auto lg:items-end">
@@ -292,14 +297,11 @@ export function AdminShell({
                     ) : null}
                     <LockRuffOpsButton onLock={lock} />
                     <NotificationBell onOpenTab={handleTabChange} />
-                    <button
-                      type="button"
-                      className="admin-icon-btn"
-                      aria-label="Open settings"
-                      onClick={() => handleTabChange("settings")}
-                    >
+                    {isBrecken ? theme && <button type="button" className="admin-icon-btn bk-theme-cycle" aria-label="Cycle theme" disabled={!theme.isHydrated} onClick={theme.toggleTheme}>
+                      {theme.theme === "dark" ? <Moon aria-hidden /> : <Sun aria-hidden />}
+                    </button> : <button type="button" className="admin-icon-btn" aria-label="Open settings" onClick={() => handleTabChange("settings")}>
                       <FitdogDashboardIcon src={FITDOG_UI.settings} size={18} alt="" />
-                    </button>
+                    </button>}
                     <ThemeToggle />
                     <div className="admin-header-brand">
                       <img src="/assets/ruffops/brand/ruffops-mark.svg" alt="RuffOps" width={36} height={36} />
@@ -315,11 +317,11 @@ export function AdminShell({
             </div>
           </header>
 
-          <AdminBoardSubnav activeTab={tab} visibleTabs={visibleTabs} onTabChange={handleTabChange} />
+          {!isBrecken && <AdminBoardSubnav activeTab={tab} visibleTabs={visibleTabs} onTabChange={handleTabChange} />}
 
-          <div className={`admin-content-grid ${showPreview ? "" : "admin-content-grid--single"}`}>
+          <div className={`admin-content-grid ${showPreview && !isBrecken ? "" : "admin-content-grid--single"}`}>
             <div className="admin-content-main crossover-dashboard min-w-0 space-y-5">{children}</div>
-            {showPreview && preview ? <aside className="admin-preview-column">{preview}</aside> : null}
+            {showPreview && !isBrecken && preview ? <aside className="admin-preview-column">{preview}</aside> : null}
           </div>
         </div>
       </div>

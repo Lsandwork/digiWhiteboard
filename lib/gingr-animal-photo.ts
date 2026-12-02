@@ -89,7 +89,7 @@ function readPhotoFromGingrData(data: unknown, animalId?: string) {
   return null;
 }
 
-function readAllPhotosFromGingrData(data: unknown, animalId?: string): string[] {
+function readAllPhotosFromGingrData(data: unknown, animalId?: string, requireMatchingAnimal = false): string[] {
   if (!data) return [];
 
   const targetId = animalId?.trim();
@@ -120,9 +120,8 @@ function readAllPhotosFromGingrData(data: unknown, animalId?: string): string[] 
   const scoped = targetId
     ? candidates.filter((candidate) => candidate.inheritedId === targetId)
     : candidates;
-  // Records without an ID are only trusted as a fallback so another animal's
-  // photo can never leak into this one.
-  const pools = targetId
+  // Legacy display callers may accept unscoped URLs. Private import requires a matching animal.
+  const pools = targetId && !requireMatchingAnimal
     ? [scoped, candidates.filter((candidate) => !candidate.inheritedId)]
     : [scoped];
 
@@ -249,6 +248,7 @@ type GingrAnimalPhotoOptions = {
   bypassFetchGate?: boolean;
   apiKey?: string;
   subdomain?: string;
+  requireMatchingAnimal?: boolean;
 };
 
 async function waitForGingrAnimalPhotoSlot() {
@@ -330,7 +330,7 @@ export async function getGingrAnimalPhotoUrlCandidates(
   try {
     markGingrEndpointCalled("animal_photo");
     const data = await fetchGingrAnimalRecords(trimmedAnimalId, subdomain, apiKey, controller.signal);
-    const urls = readAllPhotosFromGingrData(data, trimmedAnimalId);
+    const urls = readAllPhotosFromGingrData(data, trimmedAnimalId, options?.requireMatchingAnimal);
     const live = urls.filter((url) => !isLegacyGingrPhotoUrl(url));
     const legacy = urls.filter((url) => isLegacyGingrPhotoUrl(url));
     return [...live, ...legacy];

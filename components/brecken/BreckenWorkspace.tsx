@@ -1,118 +1,603 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Clock3, History, ImagePlus, MessageCircle, Plus, Sparkles, Upload, Video } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRight, BriefcaseMedical, CalendarDays, Camera, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardList, Clock3, Columns2, Ellipsis, FolderOpen, ImagePlus, Link2, MessageCircle, PawPrint, Play, Smartphone, Sparkles, UploadCloud, Video, X, Zap } from "lucide-react";
 import { buildBreckenComparisonGroups } from "@/lib/brecken/history";
-import type { BreckenAssessmentSummary, BreckenConversationMessage } from "@/lib/brecken/types";
+import { BRECKEN_ASSESSMENT_TYPES, BRECKEN_FOCUS_AREAS, type BreckenAssessmentType, type BreckenFocusArea } from "@/lib/brecken/assessment-input";
+import { BRECKEN_MEDIA_ACCEPT, BRECKEN_MEDIA_LIMIT_LABEL, breckenMediaError } from "@/lib/brecken/media-policy";
+import type { BreckenAssessmentSummary } from "@/lib/brecken/types";
+import { BreckenCapture } from "./BreckenCapture";
+import { BreckenInsights, BreckenTrends } from "./BreckenTrends";
 import "./brecken.css";
-import "./brecken-history.css";
 
-type Result = { id?: string; summary: string; observations: string[]; limitations: string[]; actions: string[]; urgency: "emergency" | "urgent" | "needs_attention" | "monitor" | "unable_to_assess"; followUp: string; dogExternalId?: string | null; dogName?: string | null; createdAt?: string; media?: Array<{ signedUrl: string | null; mimeType: string; originalFilename: string | null }>; messages?: BreckenConversationMessage[] };
-// The history endpoint returns the complete server-side assessment summary. Keep
-// this tied to its shared contract: comparison needs its persisted status and
-// analysis mode as well as the user-visible result fields.
-type Assessment = BreckenAssessmentSummary;
+type Dog = { id: string; name: string; breed?: string | null };
+type Tab = "scan" | "history" | "compare" | "analytics";
+type HistoryState = "loading" | "ready" | "failed";
+type UploadState = { phase: "upload" | "analysis"; percent: number | null };
+const TABS = [
+  ["scan", "New Assessment", PawPrint], ["history", "Assessment History", Clock3],
+  ["compare", "Compare", Columns2], ["analytics", "Analytics", ChartNoAxesColumnIncreasing],
+] as const;
+const TYPE_LABELS: Record<BreckenAssessmentType, string> = {
+  observational: "Observational Assessment", behavior: "Behavior Check",
+  mobility: "Mobility Review", condition: "Condition Review",
+};
+const FOCUS_LABELS: Record<BreckenFocusArea, string> = { behavior: "Behavior", mobility: "Mobility", condition: "Condition" };
+const PAGE_SIZE = 10;
+const HISTORY_BATCH = 50;
+
+function errorMessage(cause: unknown, fallback: string) {
+  return cause instanceof Error ? cause.message : fallback;
+}
+
+async function getData<T>(url: string, options?: RequestInit) {
+  const response = await fetch(url, { cache: "no-store", ...options });
+  const body = await response.json().catch(() => ({})) as T & { error?: string };
+  if (!response.ok) throw new Error(body.error || "Brecken could not reach the assessment service. Try again.");
+  return body;
+}
 
 export function BreckenWorkspace() {
   const input = useRef<HTMLInputElement>(null);
+  const observations = useRef<HTMLTextAreaElement>(null);
+  const insights = useRef<HTMLDivElement>(null);
+  const work = useRef<HTMLElement>(null);
+  const submission = useRef<{ id: string; file: File | null; details: string } | null>(null);
+  const upload = useRef<XMLHttpRequest | null>(null);
+  const historyRequest = useRef<AbortController | null>(null);
+  const detailRequest = useRef<AbortController | null>(null);
+  const followUpRequest = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [dogName, setDogName] = useState("");
+  const [preview, setPreview] = useState<string | null>(null);
+  const [dog, setDog] = useState<Dog | null>(null);
   const [concern, setConcern] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
-  const [tab, setTab] = useState<"scan" | "history" | "compare">("scan");
-  const [history, setHistory] = useState<Assessment[]>([]);
+  const [assessmentType, setAssessmentType] = useState<BreckenAssessmentType>("observational");
+  const [focusAreas, setFocusAreas] = useState<BreckenFocusArea[]>([]);
+  const [progress, setProgress] = useState<UploadState | null>(null);
+  const [formError, setFormError] = useState("");
+  const [detailError, setDetailError] = useState("");
+  const [statusNotice, setStatusNotice] = useState("");
+  const [result, setResult] = useState<BreckenAssessmentSummary | null>(null);
+  const [tab, setTab] = useState<Tab>("scan");
+  const [history, setHistory] = useState<BreckenAssessmentSummary[]>([]);
+  const [historyState, setHistoryState] = useState<HistoryState>("loading");
+  const [hasOlder, setHasOlder] = useState(false);
+  const [olderError, setOlderError] = useState("");
+  const [importing, setImporting] = useState(false);
+  const photoRequest = useRef<AbortController | null>(null);
+  const [historyFilter, setHistoryFilter] = useState("");
+  const [page, setPage] = useState(0);
+  const [opening, setOpening] = useState<string | null>(null);
   const [followUp, setFollowUp] = useState("");
-  const [followUpReply, setFollowUpReply] = useState("");
+  const [sending, setSending] = useState(false);
   const [comparisonKey, setComparisonKey] = useState("");
-  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
-  const comparisonGroups = useMemo(() => buildBreckenComparisonGroups(history), [history]);
-  const comparison = comparisonGroups.find((group) => group.key === comparisonKey) ?? comparisonGroups[0] ?? null;
+  const [capture, setCapture] = useState<"photo" | "video" | null>(null);
+  const [mobileEntry, setMobileEntry] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const groups = buildBreckenComparisonGroups(history);
+  const filtered = history.filter((item) => [item.dogName, item.concern, item.summary].some((value) =>
+    value?.toLocaleLowerCase().includes(historyFilter.trim().toLocaleLowerCase())
+  ));
+  const lastPage = Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1);
+  const pageNumber = Math.min(page, lastPage);
 
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const loadHistory = useCallback(async (offset = 0) => {
+    historyRequest.current?.abort();
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    setHistoryState("loading");
+    setOlderError("");
+    try {
+      const url = offset ? `/api/brecken/assessments?offset=${offset}&limit=${HISTORY_BATCH}` : "/api/brecken/assessments";
+      const data = await getData<{ assessments: BreckenAssessmentSummary[]; hasMore?: boolean }>(url, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setHistory((current) => offset ? [...new Map([...current, ...data.assessments].map((item) => [item.id, item])).values()] : data.assessments);
+        setHasOlder(data.hasMore === true);
+        setHistoryState("ready");
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setHistoryState(offset ? "ready" : "failed");
+        if (offset) setOlderError("Unable to load older assessments. Try again.");
+      }
+    }
+  }, []);
 
-  async function analyze() {
-    if (busy || (!file && !concern.trim())) return;
-    setBusy(true); setError(""); setResult(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadHistory(); }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      historyRequest.current?.abort();
+      detailRequest.current?.abort();
+      photoRequest.current?.abort();
+      followUpRequest.current?.abort();
+      const request = upload.current;
+      upload.current = null;
+      request?.abort();
+    };
+  }, [loadHistory]);
+
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const timer = window.setTimeout(() => setPreview(url), 0);
+    return () => {
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+
+  function selectFile(next: File) {
+    setStatusNotice("");
+    const error = breckenMediaError(next);
+    setFormError(error ?? "");
+    if (!error) {
+      setPreview(null);
+      setFile(next);
+    }
+  }
+
+  async function importGingrPhoto() {
+    if (!dog || importing || upload.current) return;
+    const controller = new AbortController();
+    photoRequest.current = controller;
+    setImporting(true);
+    setStatusNotice("");
+    setFormError("");
     try {
-      const body = new FormData(); body.set("concern", concern); body.set("dogName", dogName); if (file) body.set("media", file);
-      const response = await fetch("/api/brecken/analyze", { method: "POST", body });
-      const data = await response.json() as Result & { error?: string };
-      if (!response.ok) throw new Error(data.error || "Brecken could not complete the assessment.");
-      setResult(data);
-      if (data.id) void loadHistory();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Brecken could not complete the assessment."); }
-    finally { setBusy(false); }
+      const response = await fetch(`/api/brecken/dogs/${encodeURIComponent(dog.id)}/photo`, { signal: controller.signal, cache: "no-store" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error || "Gingr could not provide a profile photo for this dog.");
+      }
+      const photo = await response.blob();
+      if (controller.signal.aborted) return;
+      const extension = photo.type === "image/jpeg" ? "jpg" : photo.type.split("/")[1];
+      const imported = new File([photo], `gingr-profile-photo.${extension}`, { type: photo.type });
+      selectFile(imported);
+      setStatusNotice("Gingr profile photo attached. Review it before submitting. This photo may predate today’s observation.");
+    } catch (cause) {
+      if (!controller.signal.aborted) setFormError(errorMessage(cause, "Gingr could not provide a profile photo."));
+    } finally {
+      if (!controller.signal.aborted) setImporting(false);
+      photoRequest.current = null;
+    }
   }
-  async function loadHistory() {
-    const response = await fetch("/api/brecken/assessments", { cache: "no-store" });
-    const data = await response.json() as { assessments?: Assessment[] };
-    if (response.ok) setHistory(data.assessments ?? []);
+
+  function openTab(next: Tab, focus = false) {
+    setTab(next);
+    if (focus) window.requestAnimationFrame(() => work.current?.focus({ preventScroll: false }));
   }
-  useEffect(() => { if (tab === "history" || tab === "compare") void loadHistory(); }, [tab]);
-  async function openAssessment(id: string) {
-    const response = await fetch(`/api/brecken/assessments/${id}`, { cache: "no-store" });
-    const data = await response.json() as Assessment & { error?: string };
-    if (!response.ok) { setError(data.error || "Unable to reopen assessment."); return; }
-    setResult(data); setConcern(data.concern); setDogName(data.dogName ?? ""); setFile(null); setFollowUpReply(""); setTab("scan");
-  }
-  async function sendFollowUp() {
-    if (!result?.id || !followUp.trim() || busy) return;
-    setBusy(true); setError("");
-    try {
-      const response = await fetch(`/api/brecken/assessments/${result.id}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: followUp }) });
-      const data = await response.json() as { reply?: string; error?: string };
-      if (!response.ok) throw new Error(data.error || "Unable to save follow-up.");
+
+  function analyze() {
+    if (upload.current || followUpRequest.current || opening || !dog || (!file && !concern.trim())) return;
+    const details = JSON.stringify([dog.id, concern.trim(), assessmentType, focusAreas]);
+    if (submission.current?.file !== file || submission.current.details !== details) {
+      submission.current = { id: crypto.randomUUID(), file, details };
+    }
+    const body = new FormData();
+    body.set("submissionId", submission.current.id);
+    body.set("concern", concern.trim());
+    body.set("dogExternalId", dog.id);
+    body.set("assessmentType", assessmentType);
+    body.set("focusAreas", JSON.stringify(focusAreas));
+    if (file) body.set("media", file);
+    const request = new XMLHttpRequest();
+    upload.current = request;
+    setFormError("");
+    setStatusNotice("");
+    setProgress({ phase: file ? "upload" : "analysis", percent: null });
+    request.open("POST", "/api/brecken/analyze");
+    request.timeout = 120_000;
+    request.responseType = "json";
+    request.upload.onprogress = (event) => {
+      if (upload.current === request && event.lengthComputable) {
+        setProgress({ phase: "upload", percent: Math.min(100, Math.round(event.loaded / event.total * 100)) });
+      }
+    };
+    request.upload.onload = () => {
+      if (upload.current === request) setProgress({ phase: "analysis", percent: null });
+    };
+    function finish(message?: string) {
+      if (upload.current !== request) return false;
+      upload.current = null;
+      setProgress(null);
+      if (message) setFormError(message);
+      return true;
+    }
+    request.onerror = () => finish("Connection interrupted. Retry the same assessment to check its status.");
+    request.ontimeout = () => finish("The request timed out. Retry the same assessment to check its status.");
+    request.onabort = () => finish("Request canceled. If the server already received it, retrying the same assessment will check its status.");
+    request.onload = () => {
+      if (request.status < 200 || request.status >= 300 || !request.response?.id) {
+        finish(request.response?.error || "Brecken could not complete the assessment. Try again.");
+        return;
+      }
+      if (!finish()) return;
+      setResult(request.response as BreckenAssessmentSummary);
+      setStatusNotice("Assessment saved.");
       setFollowUp("");
-      if (result.id) await openAssessment(result.id);
-      setFollowUpReply(data.reply ?? "");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to save follow-up."); }
-    finally { setBusy(false); }
+      setDetailError("");
+      setPreview(null);
+      setFile(null);
+      setConcern("");
+      submission.current = null;
+      void loadHistory();
+    };
+    request.send(body);
   }
+
+  async function openAssessment(id: string) {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    setOpening(id);
+    setDetailError("");
+    try {
+      const data = await getData<BreckenAssessmentSummary>(`/api/brecken/assessments/${encodeURIComponent(id)}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setResult(data);
+      setFollowUp("");
+      setTab("scan");
+      window.requestAnimationFrame(() => document.getElementById("bk-result")?.focus());
+    } catch (cause) {
+      if (!controller.signal.aborted) setDetailError(errorMessage(cause, "Unable to reopen assessment."));
+    } finally {
+      if (!controller.signal.aborted) setOpening(null);
+    }
+  }
+
+  async function sendFollowUp() {
+    if (!result || !followUp.trim() || followUpRequest.current || opening) return;
+    const controller = new AbortController();
+    followUpRequest.current = controller;
+    const id = result.id;
+    setSending(true);
+    setDetailError("");
+    try {
+      await getData(`/api/brecken/assessments/${encodeURIComponent(id)}/messages`, {
+        method: "POST", headers: { "content-type": "application/json" }, signal: controller.signal,
+        body: JSON.stringify({ content: followUp.trim() }),
+      });
+      if (controller.signal.aborted) return;
+      setFollowUp("");
+      await openAssessment(id);
+    } catch (cause) {
+      if (!controller.signal.aborted) setDetailError(errorMessage(cause, "Unable to send the follow-up."));
+    } finally {
+      followUpRequest.current = null;
+      if (!controller.signal.aborted) setSending(false);
+    }
+  }
+
+  function quickAction(type: BreckenFocusArea) {
+    setAssessmentType(type);
+    setFocusAreas((current) => current.includes(type) ? current : [...current, type]);
+    setTab("scan");
+    window.requestAnimationFrame(() => observations.current?.focus());
+  }
+
+  function showInsights() {
+    insights.current?.querySelector<HTMLElement>("#brecken-insights")?.focus();
+  }
+
+  const locked = Boolean(progress) || importing || sending;
+
+  useEffect(() => {
+    if (!file && !concern.trim()) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [concern, file]);
+  const historyMessage = <HistoryMessage state={historyState} onRetry={() => void loadHistory()} />;
 
   return <main className="brecken-workspace">
-    <header className="brecken-hero">
-      <img src="/assets/brecken/brecken-portrait.png" alt="Brecken, RuffOps' canine care intelligence guide" />
-      <div><p className="brecken-eyebrow">Powered by RuffOps</p><h2>Brecken</h2><p className="brecken-subtitle">Canine Care Intelligence</p></div>
-      <div className="brecken-welcome"><Sparkles aria-hidden /><div><strong>Hey there! I’m Brecken.</strong><p>Share what you’re noticing. I’ll separate observations, uncertainty, and sensible next steps.</p></div></div>
+    <header className="bk-hero">
+      <div className="bk-hero-inner">
+        <h2>Meet <em>Brecken</em></h2>
+        <p>Your AI companion for smarter, more informed canine care. Analyze photos and videos, track assessments, and uncover insights over time.</p>
+        <nav aria-label="Brecken capabilities" className="bk-hero-nav">
+          <button type="button" onClick={() => openTab("scan", true)}><Sparkles /><span>Analyze<small>Photo &amp; Video</small></span></button>
+          <button type="button" onClick={() => openTab("scan", true)}><ClipboardList />Assess</button>
+          <button type="button" onClick={() => openTab("compare", true)}><Columns2 />Compare</button>
+          <button type="button" onClick={() => openTab("analytics", true)}><ChartNoAxesColumnIncreasing />Track</button>
+          <button type="button" onClick={showInsights}><PawPrint />Guide</button>
+        </nav>
+      </div>
     </header>
-    <nav className="brecken-tabs" aria-label="Brecken workspace">
-      <button className={tab === "scan" ? "is-active" : ""} onClick={() => setTab("scan")}><Camera aria-hidden /> Scan &amp; Analyze</button><button onClick={() => { setFile(null); setConcern(""); setDogName(""); setResult(null); setFollowUpReply(""); setTab("scan"); }}><Plus aria-hidden /> New Assessment</button><button className={tab === "history" ? "is-active" : ""} onClick={() => setTab("history")}><History aria-hidden /> Assessment History</button><button className={tab === "compare" ? "is-active" : ""} onClick={() => setTab("compare")}><Clock3 aria-hidden /> Compare Progress</button>
-    </nav>
-    {tab === "history" ? <section className="brecken-card brecken-history"><h3>Assessment History</h3>{history.length ? <ul>{history.map((item) => <li key={item.id}><button onClick={() => void openAssessment(item.id)}><strong>{item.dogName || "Unassigned dog"}</strong><span>{new Date(item.createdAt).toLocaleString()} · {item.urgency.replaceAll("_", " ")}</span><p>{item.summary || item.concern || "Media-only assessment"}</p></button></li>)}</ul> : <p className="brecken-empty-copy">No saved assessments yet. Your assessments are visible only to your authenticated RuffOps account.</p>}</section> : null}
-    {tab === "compare" ? <ComparisonPanel comparison={comparison} groups={comparisonGroups} selectedKey={comparisonKey} onSelect={setComparisonKey} /> : null}
-    {tab === "scan" ? <>
-    <div className="brecken-grid">
-      <section className="brecken-card brecken-input"><h3>Start a Brecken Scan</h3><button className="brecken-drop" onClick={() => input.current?.click()}><Upload aria-hidden /><strong>{file ? file.name : "Drop a photo or video here"}</strong><span>or choose an option below</span></button>
-        <input ref={input} className="sr-only" type="file" accept="image/*,video/*" capture="environment" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setResult(null); }} />
-        <div className="brecken-media-actions"><button onClick={() => input.current?.click()}><Camera aria-hidden /> Take Photo</button><button onClick={() => input.current?.click()}><Video aria-hidden /> Record Video</button><button onClick={() => input.current?.click()}><ImagePlus aria-hidden /> Upload Media</button></div>
-        <label>Dog name <input value={dogName} maxLength={160} onChange={(event) => setDogName(event.target.value)} placeholder="Optional — associates this assessment with its history" /></label>
-        <label>Tell Brecken what’s going on<textarea value={concern} maxLength={2000} onChange={(event) => setConcern(event.target.value)} placeholder="Describe what you observed, when it began, and anything that changed." /></label>
-        <button className="brecken-primary" disabled={busy || (!file && !concern.trim())} onClick={() => void analyze()}>{busy ? "Analyzing…" : "Analyze with Brecken"}</button>
-        <p className="brecken-note">Observational guidance only — not a veterinary diagnosis. Do not delay emergency veterinary care to upload media.</p>{error ? <p role="alert" className="brecken-error">{error}</p> : null}
-      </section>
-      <section className="brecken-card brecken-viewer"><div className="brecken-viewer-title"><img src="/assets/brecken/brecken-avatar.png" alt="" /><div><strong>Assessment media</strong><span>Evidence is shown only when submitted.</span></div></div>{preview ? file?.type.startsWith("video/") ? <video src={preview} controls playsInline /> : <img src={preview} alt="Submitted assessment media" /> : result?.media?.[0]?.signedUrl ? result.media[0].mimeType.startsWith("video/") ? <video src={result.media[0].signedUrl} controls playsInline /> : <img src={result.media[0].signedUrl} alt="Submitted assessment media" /> : <div className="brecken-empty"><ImagePlus aria-hidden /><p>No media selected</p><span>A text-only concern is welcome.</span></div>}<div className="brecken-urgency" data-level={result?.urgency ?? "unable_to_assess"}>Urgency: {(result?.urgency ?? "unable_to_assess").replaceAll("_", " ")}</div></section>
-      <section className="brecken-card brecken-results" aria-live="polite"><div className="brecken-results-title"><MessageCircle aria-hidden /><h3>Brecken’s Assessment</h3></div>{result ? <><p className="brecken-summary">{result.summary}</p><ResultSection title="What I’m seeing" items={result.observations} /><ResultSection title="What I can’t determine" items={result.limitations} /><ResultSection title="Recommended next steps" items={result.actions} emphasis /><Conversation messages={result.messages ?? []} /><div className="brecken-follow"><strong>Follow-up question</strong><p>{result.followUp}</p>{result.id ? <><textarea value={followUp} maxLength={2000} onChange={(event) => setFollowUp(event.target.value)} placeholder="Ask a follow-up question or add context." /><button onClick={() => void sendFollowUp()} disabled={busy || !followUp.trim()}>Ask Brecken</button>{followUpReply ? <p>{followUpReply}</p> : null}</> : null}</div></> : <p className="brecken-empty-copy">Findings will appear after Brecken completes a validated assessment.</p>}</section>
+    <div className="bk-content">
+      <div className="bk-primary-grid">
+        <section className="bk-card bk-workcard" ref={work} tabIndex={-1} aria-label="Brecken assessment workspace">
+          <nav className="bk-tabs" aria-label="Brecken workspace">
+            {TABS.map(([key, title, Icon]) => <button key={key} type="button" aria-current={tab === key ? "page" : undefined} onClick={() => openTab(key)}><Icon />{title}</button>)}
+          </nav>
+          {tab === "scan" && <>
+            <form className="bk-form" onSubmit={(event) => { event.preventDefault(); analyze(); }}>
+              <fieldset disabled={locked} className="bk-fields">
+                <legend className="sr-only">New assessment details</legend>
+                <div className="bk-entry">
+                  <div className={`bk-drop-zone ${dragging ? "is-dragging" : ""}`}
+                    onDragEnter={(event) => { event.preventDefault(); if (event.dataTransfer.types.includes("Files")) { dragDepth.current += 1; setDragging(true); } }}
+                    onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = locked ? "none" : "copy"; }}
+                    onDragLeave={(event) => { event.preventDefault(); dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      dragDepth.current = 0;
+                      setDragging(false);
+                      if (locked) return;
+                      if (event.dataTransfer.files.length !== 1) setFormError("Choose one photo or video per assessment.");
+                      else selectFile(event.dataTransfer.files[0]);
+                    }}>
+                    {file ? <>
+                      <div className="bk-local-preview">
+                        {preview && (file.type.startsWith("video/") ? <video src={preview} controls playsInline aria-label="Selected video preview" /> : <img src={preview} alt="Selected photo preview" />)}
+                        <p>{file.name}</p>
+                      </div>
+                      <button type="button" className="bk-remove" aria-label="Remove media" onClick={() => { setFile(null); setPreview(null); setFormError(""); }}><X /></button>
+                    </> : <button type="button" className="bk-drop" onClick={() => input.current?.click()}>
+                      <div className="bk-upload-art" aria-hidden><img src="/assets/brecken/upload-brecken.webp" alt="" /><span><img src="/assets/brecken/brecken-original.jpg" alt="" /><Play /></span></div>
+                      <span className="bk-drop-text"><UploadCloud /><strong>Drop a photo or video here<br />or click to upload</strong><small>{BRECKEN_MEDIA_LIMIT_LABEL}</small></span>
+                    </button>}
+                    <input ref={input} hidden type="file" accept={BRECKEN_MEDIA_ACCEPT} aria-label="Assessment media file" onChange={(event) => {
+                      const next = event.target.files?.[0];
+                      if (next) selectFile(next);
+                      event.target.value = "";
+                    }} />
+                  </div>
+                  <div className="bk-media-actions">
+                    <button type="button" onClick={() => setCapture("photo")}><Camera />Take Photo</button>
+                    <button type="button" onClick={() => setCapture("video")}><Video />Record Video</button>
+                    <button type="button" onClick={() => input.current?.click()}><FolderOpen />Choose File</button>
+                    <button type="button" aria-expanded={mobileEntry} aria-controls="bk-mobile-upload" onClick={() => setMobileEntry((shown) => !shown)}><Smartphone />Upload from Mobile</button>
+                    <button type="button" onClick={() => dog ? void importGingrPhoto() : setStatusNotice("Choose a dog to attach its Gingr profile photo.")}><Link2 />From Gingr</button>
+                  </div>
+                </div>
+                <div className="bk-form-row">
+                  <DogPicker selected={dog} onSelect={setDog} />
+                  <label className="bk-field">Assessment Type<select value={assessmentType} onChange={(event) => setAssessmentType(event.target.value as BreckenAssessmentType)}>
+                    {BRECKEN_ASSESSMENT_TYPES.map((type) => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
+                  </select></label>
+                  <div className="bk-field"><span>Focus Areas <small>(optional)</small></span>
+                    <div className="bk-focus">
+                      {focusAreas.map((area) => <button key={area} type="button" aria-label={`Remove ${FOCUS_LABELS[area]} focus`} onClick={() => setFocusAreas((current) => current.filter((value) => value !== area))}>{FOCUS_LABELS[area]} <X /></button>)}
+                      <select aria-label="Add focus area" value="" onChange={(event) => {
+                        const area = BRECKEN_FOCUS_AREAS.find((value) => value === event.target.value);
+                        if (area) setFocusAreas((current) => [...current, area]);
+                      }}>
+                        <option value="">{focusAreas.length ? "Add" : "Select focus areas…"}</option>
+                        {BRECKEN_FOCUS_AREAS.filter((area) => !focusAreas.includes(area)).map((area) => <option key={area} value={area}>{FOCUS_LABELS[area]}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <label className="bk-observation bk-field">Tell Brecken what’s going on, what you’ve observed, or what you’d like to understand…
+                  <span><textarea ref={observations} maxLength={2000} value={concern} aria-describedby="bk-observation-count" placeholder="e.g., Less active after play today, or showing a new behavior…" onChange={(event) => setConcern(event.target.value)} />
+                    <small id="bk-observation-count">{concern.length.toLocaleString()} / 2,000</small></span>
+                </label>
+                <button className="bk-primary" type="submit" disabled={!dog || (!file && !concern.trim())}><Sparkles />Analyze with Brecken</button>
+              </fieldset>
+              {mobileEntry && <div className="bk-notice" id="bk-mobile-upload">
+                <p>Sign in to Brecken AI on your phone to capture or choose media. This link opens the mobile workspace. The draft on this device stays here.</p>
+                <a className="bk-link" href="/admin?board=staff&amp;tab=brecken">Open Brecken AI on this device</a>
+              </div>}
+              {importing && <p className="bk-notice" role="status">Retrieving the selected dog’s profile photo from Gingr…</p>}
+              {progress && <div className="bk-progress"><div role="status">
+                {progress.phase === "upload" ? <><span>Uploading media{progress.percent !== null ? ` · ${progress.percent}%` : "…"}</span>
+                  <progress max={100} value={progress.percent ?? undefined} aria-label="Media upload progress" /></> : <span>Brecken is analyzing the assessment…</span>}
+              </div><button type="button" onClick={() => upload.current?.abort()}>Cancel request</button></div>}
+              {formError && <p role="alert" className="bk-error">{formError}</p>}
+              {statusNotice && <p role="status" className="bk-notice">{statusNotice}</p>}
+            </form>
+            {capture && <BreckenCapture mode={capture} onClose={() => setCapture(null)} onFile={(captured) => { selectFile(captured); setCapture(null); }} />}
+            {result && <AssessmentResult result={result} followUp={followUp} setFollowUp={setFollowUp} sending={sending || Boolean(opening)} onSend={() => void sendFollowUp()} onReviewed={(saved) => { setResult((current) => current?.id === saved.id ? saved : current); void loadHistory(); }} />}
+          </>}
+          {tab === "history" && <section className="bk-view">
+            <h3>Assessment History</h3>{historyMessage}
+            <label className="bk-field">Filter saved assessments<input value={historyFilter} onChange={(event) => { setHistoryFilter(event.target.value); setPage(0); }} placeholder="Search by dog or observation" /></label>
+            {historyState === "ready" && !filtered.length && <p className="bk-empty">{historyFilter ? "No saved assessments match this search." : "No saved assessments yet."}</p>}
+            <AssessmentList items={filtered.slice(pageNumber * PAGE_SIZE, (pageNumber + 1) * PAGE_SIZE)} opening={opening ?? (sending ? "pending" : null)} onOpen={(id) => void openAssessment(id)} />
+            {hasOlder && <button type="button" disabled={historyState === "loading"} className="bk-link" onClick={() => void loadHistory(history.length)}>Load older assessments</button>}
+            {olderError && <p role="alert" className="bk-error">{olderError}</p>}
+            {lastPage > 0 && <nav className="bk-pagination" aria-label="Assessment history pages">
+              <button type="button" disabled={pageNumber === 0} onClick={() => setPage(pageNumber - 1)}>Previous</button>
+              <span>Page {pageNumber + 1} of {lastPage + 1}</span>
+              <button type="button" disabled={pageNumber === lastPage} onClick={() => setPage(pageNumber + 1)}>Next</button>
+            </nav>}
+          </section>}
+          {tab === "compare" && <section className="bk-view">{historyMessage}{historyState === "ready" && <ComparisonPanel groups={groups} selectedKey={comparisonKey} onSelect={setComparisonKey} />}{hasOlder && <button type="button" disabled={historyState === "loading"} className="bk-link" onClick={() => void loadHistory(history.length)}>Load older assessments</button>}{olderError && <p role="alert" className="bk-error">{olderError}</p>}</section>}
+          {tab === "analytics" && <div className="bk-view">{historyMessage}<BreckenTrends assessments={history} pending={historyState === "loading"} unavailable={historyState === "failed"} partial={hasOlder} />{hasOlder && <button type="button" disabled={historyState === "loading"} className="bk-link" onClick={() => void loadHistory(history.length)}>Load older assessments</button>}{olderError && <p role="alert" className="bk-error">{olderError}</p>}</div>}
+          {detailError && <p className="bk-error" role="alert">{detailError}</p>}
+        </section>
+
+        <aside className="bk-rail" aria-label="Brecken shortcuts">
+          <section className="bk-card bk-capabilities">
+            <h3><Sparkles />Brecken’s Capabilities</h3>
+            {([
+              ["Photo Analysis", "Assess condition, posture, and more", Camera, "green", () => { openTab("scan", true); if (!locked) setCapture("photo"); }],
+              ["Video Analysis", "Observe movement, gait, and behavior", Video, "sky", () => { openTab("scan", true); if (!locked) setCapture("video"); }],
+              ["Assessment History", "View past assessments and trends", ClipboardList, "violet", () => openTab("history", true)],
+              ["Compare Assessments", "Review recorded changes over time", Columns2, "rose", () => openTab("compare", true)],
+              ["Insights & Recommendations", "Observational guidance with human review", PawPrint, "amber", showInsights],
+            ] as const).map(([title, description, Icon, color, action]) =>
+              <button type="button" key={title} onClick={action}><span className="bk-cap-icon" data-tone={color}><Icon /></span><span><strong>{title}</strong><small>{description}</small></span><ChevronRight /></button>
+            )}
+          </section>
+          <section className="bk-card bk-quick">
+            <h3><Zap />AI Quick Actions</h3>
+            <div>
+              <button type="button" disabled={locked} onClick={() => quickAction("behavior")}><PawPrint />Behavior Check</button>
+              <button type="button" disabled={locked} onClick={() => quickAction("mobility")}><ChartNoAxesColumnIncreasing />Mobility Review</button>
+              <button type="button" disabled={locked} onClick={() => quickAction("condition")}><BriefcaseMedical />Condition Review</button>
+              <button type="button" onClick={() => openTab("history", true)}><CalendarDays />Follow-up</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <div className="bk-bottom" ref={insights}>
+        <section className="bk-card bk-recent">
+          <div className="bk-card-heading"><h3><Clock3 />Recent Assessments</h3><button className="bk-link" type="button" onClick={() => openTab("history", true)}>View All <ArrowRight /></button></div>
+          {historyMessage}
+          {historyState === "ready" && !history.length && <p className="bk-empty">Saved assessments will appear here.</p>}
+          <AssessmentList items={history.slice(0, 3)} opening={opening ?? (sending ? "pending" : null)} onOpen={(id) => void openAssessment(id)} />
+        </section>
+        <BreckenTrends assessments={history} pending={historyState === "loading"} unavailable={historyState === "failed"} partial={hasOlder} />
+        <BreckenInsights assessments={history} state={historyState} openAssessment={(id) => void openAssessment(id)} />
+      </div>
+      <p className="bk-safety">Brecken provides observational guidance with human review. If a dog may need emergency care, contact a veterinarian promptly.</p>
     </div>
-    </> : null}
   </main>;
 }
 
-function ResultSection({ title, items, emphasis = false }: { title: string; items: string[]; emphasis?: boolean }) { return <section className={emphasis ? "brecken-result-section emphasis" : "brecken-result-section"}><h4>{title}</h4><ul>{items.map((item) => <li key={item}>{item}</li>)}</ul></section>; }
+function DogPicker({ selected, onSelect }: { selected: Dog | null; onSelect: (dog: Dog | null) => void }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Dog[]>([]);
+  const [lookup, setLookup] = useState<"idle" | "loading" | "ready" | "failed">("idle");
+  const [retry, setRetry] = useState(0);
 
-function Conversation({ messages }: { messages: BreckenConversationMessage[] }) {
-  if (!messages.length) return null;
-  return <section className="brecken-conversation"><h4>Conversation</h4>{messages.map((message) => <article key={message.id} data-author={message.authorType}><strong>{message.authorType === "brecken" ? "Brecken" : message.authorType === "reviewer" ? "Reviewer" : "You"}</strong><p>{message.content}</p></article>)}</section>;
+  useEffect(() => {
+    if (selected || query.trim().length < 2) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setLookup("loading");
+      try {
+        const data = await getData<{ dogs: Dog[] }>(`/api/brecken/dogs?q=${encodeURIComponent(query.trim())}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setResults(data.dogs);
+        setLookup("ready");
+      } catch {
+        if (!controller.signal.aborted) setLookup("failed");
+      }
+    }, 220);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [query, retry, selected]);
+
+  return <div className="bk-field bk-dog">
+    <label htmlFor="bk-dog-name">Dog Name <span className="bk-required" aria-hidden>*</span></label>
+    {selected ? <div className="bk-selected-dog"><PawPrint /><strong>{selected.name}</strong><button type="button" onClick={() => { setQuery(""); setResults([]); setLookup("idle"); onSelect(null); }} aria-label="Change selected dog"><X /></button></div>
+      : <><input id="bk-dog-name" type="search" autoComplete="off" maxLength={80} value={query} aria-required="true" placeholder="Search for a dog…" onChange={(event) => {
+        setQuery(event.target.value);
+        setResults([]);
+        setLookup(event.target.value.trim().length >= 2 ? "loading" : "idle");
+      }} />
+      {lookup !== "idle" && <div className="bk-dog-results">
+        {lookup === "loading" && <p role="status">Searching dogs…</p>}
+        {lookup === "failed" && <p role="alert">Unable to search dogs. <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></p>}
+        {lookup === "ready" && (results.length ? <ul aria-label="Authorized dog results">{results.map((item) => <li key={item.id}><button type="button" onClick={() => onSelect(item)}>{item.name}{item.breed ? <small>{item.breed}</small> : null}</button></li>)}</ul> : <p role="status">No accessible dogs match this name.</p>)}
+      </div>}</>}
+  </div>;
 }
 
-function ComparisonPanel({ comparison, groups, selectedKey, onSelect }: { comparison: ReturnType<typeof buildBreckenComparisonGroups>[number] | null; groups: ReturnType<typeof buildBreckenComparisonGroups>; selectedKey: string; onSelect: (key: string) => void }) {
-  if (!groups.length) return <section className="brecken-card brecken-compare"><h3>Compare Progress</h3><p className="brecken-empty-copy">Save two or more assessments under the same dog name to compare their recorded observations side by side. Brecken does not infer improvement or diagnosis from this view.</p></section>;
-  const earlier = comparison!.assessments[0]!;
-  const latest = comparison!.assessments.at(-1)!;
-  return <section className="brecken-card brecken-compare"><div><h3>Compare Progress</h3><p className="brecken-empty-copy">Chronological record for the same dog in your authorized history.</p></div><label>Dog<select value={selectedKey || comparison!.key} onChange={(event) => onSelect(event.target.value)}>{groups.map((group) => <option key={group.key} value={group.key}>{group.label} · {group.assessments.length} assessments</option>)}</select></label><div className="brecken-compare-grid"><ComparisonRecord label="Earlier assessment" assessment={earlier} /><ComparisonRecord label="Latest assessment" assessment={latest} /></div></section>;
+function HistoryMessage({ state, onRetry }: { state: HistoryState; onRetry: () => void }) {
+  if (state === "loading") return <p className="bk-empty" role="status">Loading saved assessments…</p>;
+  if (state === "failed") return <p className="bk-error" role="alert">Unable to load saved assessments. <button type="button" className="bk-link" onClick={onRetry}>Retry</button></p>;
+  return null;
 }
 
-function ComparisonRecord({ label, assessment }: { label: string; assessment: Assessment }) {
-  return <article className="brecken-compare-record"><span>{label} · {new Date(assessment.createdAt).toLocaleString()}</span><h4>{assessment.summary || "No summary recorded"}</h4><ResultSection title="Recorded observations" items={assessment.observations} /><ResultSection title="Limitations" items={assessment.limitations} /><ResultSection title="Actions" items={assessment.actions} /></article>;
+function AssessmentList({ items, opening, onOpen }: { items: BreckenAssessmentSummary[]; opening: string | null; onOpen: (id: string) => void }) {
+  return <ul className="bk-assessment-list">{items.map((item) => <li key={item.id}>
+    <button className="bk-assessment-row" type="button" onClick={() => onOpen(item.id)} disabled={Boolean(opening)}>
+      <span className="bk-assessment-icon"><PawPrint /></span>
+      <span><strong>{item.dogName || "Unassigned dog"}</strong><small>{item.summary || item.concern || "Media-only assessment"}</small><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleDateString()}</time></span>
+      <span className="bk-record-status" data-state={item.status}>{opening === item.id ? "Opening…" : item.status === "analyzed" ? "Complete" : item.status}</span>
+    </button>
+    <details className="bk-row-menu"><summary aria-label={`Actions for ${item.dogName || "unassigned dog"} assessment`}><Ellipsis /></summary><button type="button" disabled={Boolean(opening)} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onOpen(item.id); }}>Open assessment</button></details>
+  </li>)}</ul>;
+}
+
+function ResultItems({ title, items }: { title: string; items: string[] }) {
+  return <section className="bk-result-items"><h4>{title}</h4>{items.length ? <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>None recorded.</p>}</section>;
+}
+
+function AssessmentResult({ result, followUp, setFollowUp, sending, onSend, onReviewed }: {
+  result: BreckenAssessmentSummary; followUp: string; setFollowUp: (value: string) => void; sending: boolean; onSend: () => void;
+  onReviewed: (saved: BreckenAssessmentSummary) => void;
+}) {
+  const media = result.media?.[0];
+  return <section className="bk-view bk-result" id="bk-result" tabIndex={-1} aria-labelledby="bk-result-heading">
+    <h3 id="bk-result-heading"><MessageCircle />Brecken’s Assessment</h3>
+    <p className="bk-urgency" data-level={result.urgency}>{result.urgency.replaceAll("_", " ")}</p>
+    <p>{result.summary || "No analysis summary is available for this assessment."}</p>
+    {media && (media.signedUrl ? media.mimeType.startsWith("video/")
+      ? <video src={media.signedUrl} controls playsInline aria-label="Saved assessment video" />
+      : <img src={media.signedUrl} alt="Saved assessment photo" />
+      : <p className="bk-notice"><ImagePlus /> Private media is temporarily unavailable. Reopen the assessment to request a fresh preview.</p>)}
+    <ResultItems title="What I’m seeing" items={result.observations} />
+    <ResultItems title="What I can’t determine" items={result.limitations} />
+    <ResultItems title="Recommended next steps" items={result.actions} />
+    {result.messages?.length > 0 && <section className="bk-conversation"><h4>Conversation</h4>{result.messages.map((message) => <article key={message.id} data-author={message.authorType}><strong>{message.authorType === "brecken" ? "Brecken" : message.authorType === "reviewer" ? "Reviewer" : "You"}</strong><p>{message.content}</p></article>)}</section>}
+    <AssessmentReview key={result.id} result={result} onReviewed={onReviewed} />
+    <form className="bk-follow" onSubmit={(event) => { event.preventDefault(); onSend(); }}>
+      {result.followUp && <p>{result.followUp}</p>}
+      <label className="bk-field">Follow-up question<textarea value={followUp} maxLength={2000} disabled={sending} onChange={(event) => setFollowUp(event.target.value)} /></label>
+      <button className="bk-primary" type="submit" disabled={sending || !followUp.trim()}>{sending ? "Sending…" : "Ask Brecken"}</button>
+    </form>
+  </section>;
+}
+
+function AssessmentReview({ result, onReviewed }: { result: BreckenAssessmentSummary; onReviewed: (saved: BreckenAssessmentSummary) => void }) {
+  const [notes, setNotes] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function save() {
+    if (!notes.trim() || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setError("");
+    try {
+      const updated = await getData<BreckenAssessmentSummary>(`/api/brecken/assessments/${encodeURIComponent(result.id)}/review`, {
+        method: "POST", signal: controller.signal, headers: { "content-type": "application/json" },
+        body: JSON.stringify({ notes: notes.trim() }),
+      });
+      if (!controller.signal.aborted) onReviewed(updated);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(errorMessage(cause, "Unable to save human review."));
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  if (result.review) return <section className="bk-result-items">
+    <h4>Human review</h4>
+    <time dateTime={result.review.reviewedAt}>{new Date(result.review.reviewedAt).toLocaleString()}</time>
+    <p>{result.review.notes}</p>
+  </section>;
+  if (!result.canReview) return null;
+  return <form className="bk-follow bk-result-items" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <label className="bk-field">Human review notes<textarea value={notes} maxLength={2000} disabled={pending} onChange={(event) => setNotes(event.target.value)} /></label>
+    <button type="submit" className="bk-primary" disabled={pending || !notes.trim()}>{pending ? "Saving review…" : "Save human review"}</button>
+    {error && <p className="bk-error" role="alert">{error}</p>}
+  </form>;
+}
+
+function ComparisonPanel({ groups, selectedKey, onSelect }: {
+  groups: ReturnType<typeof buildBreckenComparisonGroups>; selectedKey: string; onSelect: (key: string) => void;
+}) {
+  const group = groups.find((item) => item.key === selectedKey) ?? groups[0];
+  const [pair, setPair] = useState<{ key: string; first: string; second: string } | null>(null);
+  if (!group) return <><h3>Compare Assessments</h3><p className="bk-empty">Save at least two completed assessments for the same dog to compare recorded observations.</p></>;
+  const earlier = (pair?.key === group.key && group.assessments.find((item) => item.id === pair.first)) || group.assessments[0];
+  const latest = (pair?.key === group.key && group.assessments.find((item) => item.id === pair.second)) || group.assessments[group.assessments.length - 1];
+  return <>
+    <h3>Compare Assessments</h3><p className="bk-muted">Read recorded findings side by side. These records cannot establish a diagnosis or improvement.</p>
+    <div className="bk-form-row">
+      <label className="bk-field">Dog<select value={group.key} onChange={(event) => { onSelect(event.target.value); setPair(null); }}>{groups.map((item) => <option key={item.key} value={item.key}>{item.label} · {item.assessments.length}</option>)}</select></label>
+      <label className="bk-field">First assessment<select value={earlier.id} onChange={(event) => setPair({ key: group.key, first: event.target.value, second: latest.id })}>
+        {group.assessments.map((item) => <option key={item.id} value={item.id} disabled={item.id === latest.id}>{new Date(item.createdAt).toLocaleString()}</option>)}</select></label>
+      <label className="bk-field">Second assessment<select value={latest.id} onChange={(event) => setPair({ key: group.key, first: earlier.id, second: event.target.value })}>
+        {group.assessments.map((item) => <option key={item.id} value={item.id} disabled={item.id === earlier.id}>{new Date(item.createdAt).toLocaleString()}</option>)}</select></label>
+    </div>
+    <div className="bk-comparison">{[earlier, latest].map((item) => <article key={item.id}><h4>{item.summary || "No summary recorded"}</h4>
+      <ResultItems title="Recorded observations" items={item.observations} /><ResultItems title="Limitations" items={item.limitations} /><ResultItems title="Actions" items={item.actions} /></article>)}</div>
+  </>;
 }

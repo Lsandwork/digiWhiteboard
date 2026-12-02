@@ -45,6 +45,7 @@ export function OpsGlobalSearch({
   const [query, setQuery] = useState("");
   const [dogs, setDogs] = useState<OpsDog[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState("");
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -60,23 +61,37 @@ export function OpsGlobalSearch({
   }, []);
 
   useEffect(() => {
-    if (!open || !query.trim()) {
-      setDogs([]);
-      return;
-    }
+    if (!open || !query.trim()) return;
+    const controller = new AbortController();
     const handle = window.setTimeout(async () => {
       setLoading(true);
+      setSearchError("");
       try {
         const res = await fetch(`/api/admin/ops-command-center?q=${encodeURIComponent(query.trim())}`, {
-          cache: "no-store"
+          cache: "no-store",
+          signal: controller.signal
         });
         const body = await readResponseJson(res);
-        if (res.ok) setDogs((body.dogs || []) as OpsDog[]);
+        if (controller.signal.aborted) return;
+        if (!res.ok) {
+          setDogs([]);
+          setSearchError("Dog search is unavailable for this account or connection.");
+        } else {
+          setDogs((body.dogs || []) as OpsDog[]);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setDogs([]);
+          setSearchError("Dog search could not connect. Try again.");
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }, 200);
-    return () => window.clearTimeout(handle);
+    return () => {
+      window.clearTimeout(handle);
+      controller.abort();
+    };
   }, [open, query]);
 
   const hits = useMemo(() => {
@@ -92,7 +107,7 @@ export function OpsGlobalSearch({
       subtitle: "RuffOps screen",
       tab: tab.tab
     }));
-    const dogHits: SearchHit[] = dogs.map((dog) => ({
+    const dogHits: SearchHit[] = (q && !loading ? dogs : []).map((dog) => ({
       kind: "dog",
       id: dog.id,
       title: dog.name,
@@ -100,7 +115,7 @@ export function OpsGlobalSearch({
       dog
     }));
     return [...dogHits, ...tabHits].slice(0, 20);
-  }, [dogs, query, visibleTabs]);
+  }, [dogs, loading, query, visibleTabs]);
 
   return (
     <>
@@ -124,10 +139,11 @@ export function OpsGlobalSearch({
             className="admin-input w-full pl-9"
             placeholder="Search dogs, owners, or services..."
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => { setDogs([]); setSearchError(""); setLoading(Boolean(event.target.value.trim())); setQuery(event.target.value); }}
           />
         </label>
-        {loading ? <p className="text-xs text-admin-muted">Searching…</p> : null}
+        {loading ? <p className="text-xs text-admin-muted" role="status">Searching…</p> : null}
+        {searchError ? <p className="text-xs text-admin-muted" role="alert">{searchError}</p> : null}
         <ul className="space-y-2">
           {hits.map((hit) =>
             hit.kind === "dog" && hit.dog ? (
@@ -163,7 +179,7 @@ export function OpsGlobalSearch({
             )
           )}
         </ul>
-        {!hits.length ? (
+        {!hits.length && !loading && !searchError ? (
           <p className="mt-4 text-sm text-admin-muted">
             No matches. Try a dog name, Gingr animal ID, or screen name.
           </p>

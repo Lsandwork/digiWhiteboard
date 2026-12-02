@@ -104,7 +104,7 @@
     "test:admin-reports": "tsx scripts/test-admin-reports.ts",
     "test:ruffops-checklist": "tsx scripts/test-ruffops-checklist.ts",
     "test:body-checks": "tsx scripts/test-body-checks.ts",
-    "test:brecken": "tsx scripts/test-brecken.ts && tsx scripts/test-brecken-history.ts",
+    "test:brecken": "tsx scripts/test-brecken.ts && tsx scripts/test-brecken-history.ts && tsx scripts/test-brecken-routes.ts",
     "test:brecken-access": "tsx scripts/test-brecken-access.ts",
     "test:floating-layer": "tsx scripts/test-floating-layer.ts",
     "test:role-access": "tsx scripts/test-role-access.ts",

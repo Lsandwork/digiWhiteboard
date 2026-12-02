@@ -441,6 +441,7 @@ type SidebarProps = {
   visibleTabs?: AdminTab[];
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
+  breckenBoardSelection?: React.ReactNode;
 };
 
 export function Sidebar({
@@ -458,7 +459,8 @@ export function Sidebar({
   onOpenHelp,
   visibleTabs = ADMIN_TABS,
   collapsed = false,
-  onToggleCollapsed
+  onToggleCollapsed,
+  breckenBoardSelection
 }: SidebarProps) {
   const navEntries = useMemo(
     () => buildStaffPanelNav(visibleTabs, board, role, { email: username, name: displayName }),
@@ -587,6 +589,10 @@ export function Sidebar({
           </button>
         </div>
 
+        {breckenBoardSelection && <div className="bk-sidebar-location">
+          <span className="bk-sidebar-location-mark" aria-hidden>FD</span>
+          <div><strong>Fitdog</strong><small>Santa Monica, CA</small>{breckenBoardSelection}</div>
+        </div>}
         <div className="px-3 pb-2">
           <button
             type="button"
@@ -662,7 +668,10 @@ export function Sidebar({
               <FitdogDashboardIcon src="/assets/fitdog/ui/logout-64.png" size={18} alt="Switch account" />
             </button>
           </div>
-          <div className="rounded-2xl border border-sky-400/20 bg-[#061a36] px-3 py-3">
+          {breckenBoardSelection ? <div className="bk-sidebar-fitdog">
+            <img src="/assets/fitdog/fitdog-logo-white.svg" alt="Fitdog" width={94} height={34} />
+            <p>Health &amp; Social Club<br />Santa Monica</p>
+          </div> : <div className="rounded-2xl border border-sky-400/20 bg-[#061a36] px-3 py-3">
             <div className="flex items-center gap-2">
               <img src="/assets/ruffops/brand/ruffops-mark.svg" alt="" width={28} height={28} />
               <div>
@@ -670,7 +679,7 @@ export function Sidebar({
                 <p className="text-[11px] text-sky-200/80">Care. Play. Belong.</p>
               </div>
             </div>
-          </div>
+          </div>}
         </div>
       </aside>
 

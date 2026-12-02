@@ -39,6 +39,9 @@ jobs:
       - name: Team Engagement authorization tests
         run: npm run test:team-engagement
 
+      - name: Brecken assessment and authorization tests
+        run: npm run test:brecken && npm run test:brecken-access
+
       - name: CAST-TV photo upload and delivery tests
         run: |
           npm run test:cast-tv-access
