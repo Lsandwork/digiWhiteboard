@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { invalidateBoardTransitionCaches } from "@/lib/board-settings-cache";
 import { resolveActiveCheckoutDisplayUntil } from "@/lib/checkout-display";
 import { invalidateLatestGingrWebhookCache } from "@/lib/gingr-webhook-latest";
+import { sanitizeLiveTransitionRawPayload } from "@/lib/live-transition-public";
 import { getGingrWebhookSignatureKey } from "@/lib/env";
 import { normalizeDog, resolveActiveBoardWebhookType, verifyGingrSignature, type GingrWebhookPayload } from "@/lib/gingr";
 import {
@@ -53,13 +54,11 @@ function isCheckoutCompletion(webhookType: string) {
 const NO_EVENT_ID = "00000000-0000-0000-0000-000000000000";
 
 /**
- * live_transition_dogs is readable by display clients (realtime). The Gingr HMAC only covers
- * webhook_type + entity_id + entity_type, so a leaked signature lets anyone replay that event
- * with forged entity_data. The audit row in gingr_webhook_events keeps it.
+ * live_transition_dogs is readable by display clients. Store only the display
+ * allowlist. The audit row in gingr_webhook_events keeps the full payload.
  */
 function boardRawPayload(payload: GingrWebhookPayload, extra: Record<string, unknown> = {}) {
-  const { signature: _signature, ...rest } = payload;
-  return { ...rest, ...extra };
+  return sanitizeLiveTransitionRawPayload({ ...payload, ...extra }) ?? {};
 }
 
 async function recordWebhookEvent(

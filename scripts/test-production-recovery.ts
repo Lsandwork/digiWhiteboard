@@ -10,6 +10,7 @@ import {
   slotKey
 } from "../lib/cloudflare-schedule";
 import { selectFitdogCronMode, shouldBackoffFitdogSync } from "../lib/fitdog-ops/sync-guard";
+import { sanitizeLiveTransitionRawPayload } from "../lib/live-transition-public";
 import { checkoutPreservePatch, decideCheckoutReapply } from "../lib/gingr-webhook-reconcile";
 import { chooseReusableTransitionDog, isUnsignedNoiseWebhook, webhookErrorMessage, withFastPathDisplay } from "../lib/gingr-webhook-recovery";
 import { resolveLockClaim, scheduledJobMayRun } from "../lib/scheduled-job-lock";
@@ -227,6 +228,47 @@ const stolen = resolveLockClaim({
   now: Date.parse("2026-12-02T12:00:00.000Z")
 });
 assert.equal(stolen.claimed, true);
+
+const syntheticGingrPayload = {
+  webhook_type: "checking_out",
+  entity_id: "res-9",
+  entity_type: "reservation",
+  signature: "sig-secret",
+  source: "gingr_webhook",
+  event_timestamp: "2026-12-02T12:00:00.000Z",
+  basket_added_by: "staff-user-42",
+  entity_data: {
+    owner_email: "owner@example.com",
+    owner_phone: "555-0100",
+    owner_address: "123 Main St",
+    medical_notes: "Takes medication twice daily",
+    name: "Jane Owner",
+    added_to_basket: true,
+    animal: { name: "Ada", breed: "Poodle", owner: { email: "owner@example.com" } },
+    reservation: { status_string: "Checking Out", owner_phone: "555-0100" }
+  }
+};
+const storedPayload = sanitizeLiveTransitionRawPayload(syntheticGingrPayload);
+const storedJson = JSON.stringify(storedPayload);
+for (const secret of ["sig-secret", "owner@example.com", "555-0100", "123 Main St", "Takes medication twice daily", "Jane Owner", "staff-user-42"]) {
+  assert.equal(storedJson.includes(secret), false, `board raw_payload kept ${secret}`);
+}
+assert.equal(storedPayload?.webhook_type, "checking_out");
+assert.equal(storedPayload?.source, "gingr_webhook");
+assert.equal(storedPayload?.event_timestamp, "2026-12-02T12:00:00.000Z");
+assert.equal(storedPayload?.basket_added_by, true);
+const storedEntity = storedPayload?.entity_data as Record<string, unknown>;
+assert.equal(storedEntity.added_to_basket, true);
+assert.equal("owner_email" in storedEntity, false);
+assert.equal("name" in storedEntity, false);
+const storedAnimal = storedEntity.animal as Record<string, unknown>;
+assert.equal(storedAnimal.name, "Ada");
+assert.equal(storedAnimal.breed, "Poodle");
+assert.equal("owner" in storedAnimal, false);
+assert.match(readFileSync("app/api/gingr/webhook/route.ts", "utf8"), /sanitizeLiveTransitionRawPayload\(\{ \.\.\.payload, \.\.\.extra \}\)/);
+assert.match(readFileSync("lib/gingr-webhook-reconcile.ts", "utf8"), /sanitizeLiveTransitionRawPayload/);
+assert.match(readFileSync("lib/gingr-board-sync.ts", "utf8"), /sanitizeLiveTransitionRawPayload/);
+assert.equal(existsSync("supabase/migrations/120_live_transition_dogs_public_read.sql"), false);
 
 assert.equal(existsSync("supabase/migrations/119_scheduled_job_locks.sql"), true);
 assert.equal(existsSync("supabase/migrations/118_scheduled_job_locks.sql"), false);

@@ -1,5 +1,6 @@
 import { computeCheckoutDisplayUntilIso, getCheckoutDisplayMinutes, getCheckoutDisplayMs } from "@/lib/checkout-display";
 import { normalizeDog, type GingrWebhookPayload } from "@/lib/gingr";
+import { sanitizeLiveTransitionRawPayload } from "@/lib/live-transition-public";
 import { UNSIGNED_NOISE_WEBHOOK_TYPES } from "@/lib/gingr-webhook-recovery";
 import { syncBoardDogToOpsCommandCenter } from "@/lib/ops-command-center/adapters/board";
 import { reapStaleFitdogSyncRuns } from "@/lib/fitdog-ops/store";
@@ -191,6 +192,7 @@ async function reapplyOneCheckout(
     completed_at: null,
     display_until: decision.displayUntil,
     last_seen_from_gingr_at: nowIso,
+    raw_payload: sanitizeLiveTransitionRawPayload({ ...(event.payload || {}), source: "gingr_webhook" }) ?? {},
     updated_at: nowIso
   };
 
