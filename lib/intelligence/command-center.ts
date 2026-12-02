@@ -57,7 +57,7 @@ export async function loadIntelligenceCommandCenterView(): Promise<IntelligenceC
 
   const dataFreshness = [
     {
-      source: "Ops Command Center",
+      source: "Operations projection",
       freshnessAt: opsFreshness.freshnessAt,
       status: opsFreshness.unavailable
         ? ("unavailable" as const)

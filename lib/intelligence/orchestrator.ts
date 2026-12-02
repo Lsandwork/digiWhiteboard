@@ -86,6 +86,42 @@ function collectEvidence(results: IntelligenceToolResult[]): IntelligenceEvidenc
   return results.flatMap((result) => result.evidence).slice(0, 40);
 }
 
+export type IntelligenceProcessToolSummary = {
+  tool: IntelligenceToolName;
+  ok: boolean;
+  unavailable: boolean;
+  stale: boolean;
+  summary: string;
+  freshnessAt: string | null;
+  evidence: IntelligenceEvidenceRef[];
+};
+
+export type IntelligenceSynthesisUsage = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+};
+
+function summarizeToolResults(results: IntelligenceToolResult[]): IntelligenceProcessToolSummary[] {
+  return results.map((result) => ({
+    tool: result.tool,
+    ok: result.ok,
+    unavailable: Boolean(result.unavailable),
+    stale: Boolean(result.stale),
+    summary: result.summary,
+    freshnessAt: result.freshnessAt,
+    evidence: result.evidence
+  }));
+}
+
+function evidenceSourceModules(results: IntelligenceToolResult[], fallback: string): string[] {
+  const modules = [
+    ...new Set(results.flatMap((result) => result.evidence.map((item) => item.sourceModule)).filter(Boolean))
+  ];
+  return modules.length > 0 ? modules.slice(0, 6) : [fallback];
+}
+
 async function gatherToolEvidence(agentId: IntelligenceAgentId): Promise<IntelligenceToolResult[]> {
   const seed = getAgentSeed(agentId);
   const tools = (GATHER_TOOLS[agentId] ?? seed.approvedTools).filter(
@@ -159,7 +195,7 @@ async function emitDeterministicFindings(
         summary: ops.summary,
         evidence: ops.evidence,
         dataFreshnessAt: ops.freshnessAt,
-        sourceModules: ["ops_command_center"],
+        sourceModules: evidenceSourceModules([ops], "intelligence_ops_compact"),
         sourceKey: "ops-stale"
       });
       findingsCreated += 1;
@@ -174,7 +210,10 @@ async function emitDeterministicFindings(
         summary: `${attentionCount} needs-attention items from authorized ops data.`,
         evidence: exceptions?.evidence ?? evidence,
         dataFreshnessAt: exceptions?.freshnessAt ?? ops?.freshnessAt ?? null,
-        sourceModules: ["ops_command_center"],
+        sourceModules: evidenceSourceModules(
+          exceptions ? [exceptions] : ops ? [ops] : [],
+          "intelligence_ops_compact"
+        ),
         sourceKey: "ops-exceptions"
       });
       findingsCreated += 1;
@@ -212,11 +251,17 @@ async function maybeSynthesizeWithGrok(input: {
   runId: string;
   objective: string;
   toolResults: IntelligenceToolResult[];
-}): Promise<{ used: boolean; summary: string | null; error?: string }> {
+}): Promise<{
+  used: boolean;
+  summary: string | null;
+  error?: string;
+  code?: string;
+  usage?: IntelligenceSynthesisUsage;
+}> {
   const usage = await getUsageForBusinessDate(pacificBusinessDate());
   const provider = buildXaiProviderStatus({ estimatedSpendUsd: usage.estimatedSpendUsd });
   if (provider.status !== "ready") {
-    return { used: false, summary: null, error: provider.detail };
+    return { used: false, summary: null, error: provider.detail, code: provider.status };
   }
 
   const seed = getAgentSeed(input.agentId);
@@ -249,25 +294,42 @@ async function maybeSynthesizeWithGrok(input: {
   });
 
   if (!response.ok) {
-    return { used: false, summary: null, error: response.message };
+    return { used: false, summary: null, error: response.message, code: response.code };
   }
 
-  await recordUsage({
+  const synthesisUsage: IntelligenceSynthesisUsage = {
     model: response.model,
-    runId: input.runId,
-    agentId: input.agentId,
-    operation: "synthesize",
     inputTokens: response.usage.inputTokens,
     outputTokens: response.usage.outputTokens,
     estimatedCostUsd: response.usage.estimatedCostUsd
+  };
+  await recordUsage({
+    model: synthesisUsage.model,
+    runId: input.runId,
+    agentId: input.agentId,
+    operation: "synthesize",
+    inputTokens: synthesisUsage.inputTokens,
+    outputTokens: synthesisUsage.outputTokens,
+    estimatedCostUsd: synthesisUsage.estimatedCostUsd
   });
 
-  return { used: true, summary: response.outputText };
+  return { used: true, summary: response.outputText, usage: synthesisUsage };
 }
 
 export async function processRun(runId: string, leaseOwner = `worker:${randomUUID().slice(0, 8)}`) {
   const claimed = await claimRun(runId, leaseOwner);
-  if (!claimed) return { ok: false as const, reason: "not_claimable" as const, runId };
+  if (!claimed) {
+    return {
+      ok: false as const,
+      reason: "not_claimable" as const,
+      runId,
+      synthesis: null,
+      providerCode: null,
+      usage: null,
+      resultSummary: null,
+      toolResults: [] as IntelligenceProcessToolSummary[]
+    };
+  }
 
   const agentId = claimed.agentId;
   const now = new Date().toISOString();
@@ -280,6 +342,9 @@ export async function processRun(runId: string, leaseOwner = `worker:${randomUUI
     message: `Run assigned to ${leaseOwner}`
   });
 
+  let toolResults: IntelligenceToolResult[] = [];
+  let synthesis: Awaited<ReturnType<typeof maybeSynthesizeWithGrok>> | null = null;
+
   try {
     await updateRunStatus(runId, "gathering_data");
     await appendEvent({
@@ -290,7 +355,7 @@ export async function processRun(runId: string, leaseOwner = `worker:${randomUUI
       message: "Gathering authorized operational data"
     });
 
-    const toolResults = await gatherToolEvidence(agentId);
+    toolResults = await gatherToolEvidence(agentId);
     for (const result of toolResults) {
       await appendEvent({
         runId,
@@ -321,7 +386,7 @@ export async function processRun(runId: string, leaseOwner = `worker:${randomUUI
       toolResults.some((result) => result.ok && !result.unavailable);
 
     if (needsAi) {
-      const synthesis = await maybeSynthesizeWithGrok({
+      synthesis = await maybeSynthesizeWithGrok({
         agentId,
         runId,
         objective: claimed.objective,
@@ -356,7 +421,16 @@ export async function processRun(runId: string, leaseOwner = `worker:${randomUUI
             lastErrorAt: now,
             lastErrorSummary: synthesis.error
           });
-          return { ok: true as const, status: "provider_unavailable" as const, runId };
+          return {
+            ok: true as const,
+            status: "provider_unavailable" as const,
+            runId,
+            synthesis: null,
+            providerCode: synthesis.code ?? "configuration_required",
+            usage: null,
+            resultSummary,
+            toolResults: summarizeToolResults(toolResults)
+          };
         }
       }
     }
@@ -376,7 +450,16 @@ export async function processRun(runId: string, leaseOwner = `worker:${randomUUI
       status: "completed",
       message: resultSummary.slice(0, 500)
     });
-    return { ok: true as const, status: "completed" as const, runId };
+    return {
+      ok: true as const,
+      status: "completed" as const,
+      runId,
+      synthesis: synthesis?.used ? synthesis.summary : null,
+      providerCode: synthesis?.used ? null : synthesis?.code ?? null,
+      usage: synthesis?.usage ?? null,
+      resultSummary,
+      toolResults: summarizeToolResults(toolResults)
+    };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Run failed.";
     await updateRunStatus(runId, "failed", { errorSummary: message });
@@ -392,7 +475,17 @@ export async function processRun(runId: string, leaseOwner = `worker:${randomUUI
       status: "failed",
       message
     });
-    return { ok: false as const, reason: "failed" as const, error: message, runId };
+    return {
+      ok: false as const,
+      reason: "failed" as const,
+      error: message,
+      runId,
+      synthesis: null,
+      providerCode: null,
+      usage: null,
+      resultSummary: null,
+      toolResults: summarizeToolResults(toolResults)
+    };
   }
 }
 
