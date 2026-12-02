@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   CLOUDFLARE_DISPATCH_CRON,
   CLOUDFLARE_FREE_CRON_TRIGGER_LIMIT,
@@ -27,6 +28,15 @@ assert.ok(held.every((job) => job.heldBecause));
 assert.equal(SCHEDULED_JOBS.filter((job) => job.runAutomatically).length <= 8, true);
 assert.equal(CLOUDFLARE_FREE_CRON_TRIGGER_LIMIT >= 1, true);
 assert.equal(CLOUDFLARE_DISPATCH_CRON, "* * * * *");
+
+const rootWrangler = readFileSync("wrangler.jsonc", "utf8");
+assert.match(rootWrangler, /"crons": \[\]/, "the OpenNext Worker must not own a cron; preview deploy hits CPU error 10021");
+const scheduleWrangler = readFileSync("workers/schedule/wrangler.jsonc", "utf8");
+assert.match(scheduleWrangler, /"crons": \["\* \* \* \* \*"\]/);
+assert.match(scheduleWrangler, /CLOUDFLARE_CRONS_ENABLED": "false"/);
+const scheduleWorker = readFileSync("workers/schedule/worker.js", "utf8");
+assert.match(scheduleWorker, /CLOUDFLARE_CRONS_ENABLED !== "true"/);
+assert.doesNotMatch(scheduleWorker, /sms|email|notify/i);
 
 const fleet = SCHEDULED_JOBS.find((job) => job.id === "live-fleet-sync");
 assert.ok(fleet);

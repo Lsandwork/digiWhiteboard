@@ -17,8 +17,9 @@ type WorkerEnv = {
 const workerHandler = {
   fetch: handler.fetch,
   async scheduled(controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
-    // The trigger is registered, but jobs stay off until an operator sets
-    // CLOUDFLARE_CRONS_ENABLED=true after review. A disabled tick does no work.
+    // Do not add a cron trigger to this script. Preview deploy then fails with
+    // startup CPU error 10021. workers/schedule is the tiny trigger. This
+    // handler stays for a manual invocation and no-ops until explicitly enabled.
     if (env.CLOUDFLARE_CRONS_ENABLED !== "true") {
       console.info("Cloudflare scheduled execution is disabled", {
         environment: env.ENVIRONMENT,

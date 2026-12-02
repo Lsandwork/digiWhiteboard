@@ -36,8 +36,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FitdogBrowserBudget"] }],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "digiwhiteboard" }],
-  // One account-wide slot. Workers Free allows 5. The handler no-ops until
-  // CLOUDFLARE_CRONS_ENABLED is set to "true" after owner approval.
-  "triggers": { "crons": ["* * * * *"] },
+  // Leave this empty. A cron on this OpenNext script fails preview deploy with
+  // error 10021 (startup CPU). The one allowed trigger lives on workers/schedule.
+  "triggers": { "crons": [] },
   "secrets": { "required": ["CRON_SECRET"] }
 }
