@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronsLeft, ChevronsRight, HelpCircle, Menu, X } from "lucide-react";
+import { Brain, ChevronDown, ChevronsLeft, ChevronsRight, HelpCircle, Menu, X } from "lucide-react";
 import type { AdminTab } from "@/lib/admin/types";
 import { ADMIN_TABS } from "@/lib/admin/types";
 import type { AdminBoardType } from "@/lib/admin/types";
@@ -81,6 +81,7 @@ function sectionContainsActive(
 }
 
 function NavIcon({ tab }: { tab: AdminTab }) {
+  if (tab === "brecken") return <Brain className="admin-nav-item__icon h-[18px] w-[18px] shrink-0" aria-hidden />;
   const iconSrc = MY_SHIFT_ASSETS.nav[tab] || FITDOG_TAB_ICONS[tab];
   if (iconSrc) return <FitdogDashboardIcon src={iconSrc} size={18} className="admin-nav-item__icon shrink-0" />;
   return <span className="admin-nav-item__icon inline-block h-[18px] w-[18px] shrink-0 rounded bg-white/10" aria-hidden />;
@@ -441,6 +442,7 @@ type SidebarProps = {
   visibleTabs?: AdminTab[];
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
+  breckenBoardSelection?: React.ReactNode;
 };
 
 export function Sidebar({
@@ -458,7 +460,8 @@ export function Sidebar({
   onOpenHelp,
   visibleTabs = ADMIN_TABS,
   collapsed = false,
-  onToggleCollapsed
+  onToggleCollapsed,
+  breckenBoardSelection
 }: SidebarProps) {
   const navEntries = useMemo(
     () => buildStaffPanelNav(visibleTabs, board, role, { email: username, name: displayName }),
@@ -481,11 +484,14 @@ export function Sidebar({
   const [needHelpConfirmOpen, setNeedHelpConfirmOpen] = useState(false);
 
   useEffect(() => {
-    try {
-      setNeedHelpVisible(window.localStorage.getItem(SIDEBAR_NEED_HELP_DISMISS_KEY) !== "1");
-    } catch {
-      setNeedHelpVisible(true);
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        setNeedHelpVisible(window.localStorage.getItem(SIDEBAR_NEED_HELP_DISMISS_KEY) !== "1");
+      } catch {
+        setNeedHelpVisible(true);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
 
@@ -587,6 +593,10 @@ export function Sidebar({
           </button>
         </div>
 
+        {breckenBoardSelection && <div className="bk-sidebar-location">
+          <span className="bk-sidebar-location-mark" aria-hidden>FD</span>
+          <div><strong>Fitdog</strong><small>Santa Monica, CA</small>{breckenBoardSelection}</div>
+        </div>}
         <div className="px-3 pb-2">
           <button
             type="button"
@@ -662,7 +672,10 @@ export function Sidebar({
               <FitdogDashboardIcon src="/assets/fitdog/ui/logout-64.png" size={18} alt="Switch account" />
             </button>
           </div>
-          <div className="rounded-2xl border border-sky-400/20 bg-[#061a36] px-3 py-3">
+          {breckenBoardSelection ? <div className="bk-sidebar-fitdog">
+            <img src="/assets/fitdog-lobby-whiteboard/01-brand/logo/fitdog-logo-lockup-dark-transparent.png" alt="Fitdog Health &amp; Social Club" width={117} height={53} />
+            <p>Santa Monica</p>
+          </div> : <div className="rounded-2xl border border-sky-400/20 bg-[#061a36] px-3 py-3">
             <div className="flex items-center gap-2">
               <img src="/assets/ruffops/brand/ruffops-mark.svg" alt="" width={28} height={28} />
               <div>
@@ -670,7 +683,7 @@ export function Sidebar({
                 <p className="text-[11px] text-sky-200/80">Care. Play. Belong.</p>
               </div>
             </div>
-          </div>
+          </div>}
         </div>
       </aside>
 

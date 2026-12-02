@@ -13,8 +13,8 @@ export function buildBreckenComparisonGroups(assessments: BreckenAssessmentSumma
   for (const assessment of assessments) {
     const externalId = assessment.dogExternalId?.trim();
     const dogName = assessment.dogName?.trim();
-    const key = externalId ? `dog:${externalId}` : dogName ? `name:${dogName.toLocaleLowerCase()}` : null;
-    if (!key) continue;
+    if (!externalId || !["analyzed", "reviewed"].includes(assessment.status)) continue;
+    const key = `dog:${externalId}`;
 
     const group = groups.get(key) ?? { key, label: dogName || "Associated dog", assessments: [] };
     group.assessments.push(assessment);

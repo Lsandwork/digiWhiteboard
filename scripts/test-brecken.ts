@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { emergencyUrgency, normalizeBreckenResult, safeFallback } from "../lib/brecken/safety";
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, breckenMediaError } from "../lib/brecken/media-policy";
+import { decodeAssessmentPreferences, encodeAssessmentPreferences, parseAssessmentPreferences } from "../lib/brecken/assessment-input";
+import { breckenSubmissionFingerprint } from "../lib/brecken/service";
 import { validateBreckenMedia } from "../lib/brecken/storage";
 
 async function main() {
@@ -14,6 +17,30 @@ async function main() {
   assert.equal((await validateBreckenMedia(jpeg)).mimeType, "image/jpeg");
   await assert.rejects(() => validateBreckenMedia(new File(["not-an-image"], "dog.jpg", { type: "image/jpeg" })), /contents do not match/);
   await assert.rejects(() => validateBreckenMedia(new File(["hello"], "dog.gif", { type: "image\/gif" })), /Use a JPG/);
-  console.log("Brecken safety and private-media validation passed.");
+  const mp4 = Buffer.from("000000186674797069736f6d0000020069736f6d61766331", "hex");
+  const mov = Buffer.from("0000001466747970717420200000000071742020", "hex");
+  const webm = Buffer.from("1a45dfa39f4282847765626d", "hex");
+  assert.equal((await validateBreckenMedia(new File([mp4], "clip.mp4", { type: "video/mp4" }))).mimeType, "video/mp4");
+  assert.equal((await validateBreckenMedia(new File([mov], "clip.mov", { type: "video/quicktime" }))).mimeType, "video/quicktime");
+  assert.equal((await validateBreckenMedia(new File([webm], "clip.webm", { type: "video/webm;codecs=vp8" }))).mimeType, "video/webm");
+  await assert.rejects(() => validateBreckenMedia(new File([mov], "clip.mp4", { type: "video/mp4" })), /contents do not match/);
+  await assert.rejects(() => validateBreckenMedia(new File([webm.subarray(0, 4)], "clip.webm", { type: "video/webm" })), /contents do not match/);
+  assert.equal(breckenMediaError({ type: "image/jpeg", size: MAX_IMAGE_BYTES }), null);
+  assert.equal(breckenMediaError({ type: "image/jpeg", size: MAX_IMAGE_BYTES + 1 }), "Photos must be 12 MiB or smaller.");
+  assert.equal(breckenMediaError({ type: "video/mp4", size: MAX_VIDEO_BYTES }), null);
+  assert.equal(breckenMediaError({ type: "video/mp4", size: MAX_VIDEO_BYTES + 1 }), "Videos must be 20 MiB or smaller.");
+  const prefs = parseAssessmentPreferences("behavior", ["condition", "behavior", "condition"]);
+  assert.deepEqual(decodeAssessmentPreferences(encodeAssessmentPreferences(prefs)), { assessmentType: "behavior", focusAreas: ["behavior", "condition"] });
+  assert.equal(decodeAssessmentPreferences("observed context"), null);
+  assert.throws(() => parseAssessmentPreferences("unverified", []), /supported assessment type/);
+  assert.throws(() => parseAssessmentPreferences("behavior", ["unsupported"]), /supported focus areas/);
+  const key = breckenSubmissionFingerprint("actor-1", "submission-id", "same", "dog", prefs, null);
+  assert.equal(key, breckenSubmissionFingerprint("actor-1", "submission-id", "same", "dog", prefs, null));
+  assert.notEqual(key, breckenSubmissionFingerprint("actor-2", "submission-id", "same", "dog", prefs, null));
+  assert.notEqual(
+    breckenSubmissionFingerprint("actor-1", null, "same", "dog-1", prefs, null),
+    breckenSubmissionFingerprint("actor-1", null, "same", "dog-2", prefs, null)
+  );
+  console.log("Brecken safety, private-media validation, form metadata, and submission fingerprint checks passed.");
 }
 void main();

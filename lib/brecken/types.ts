@@ -1,3 +1,5 @@
+import type { BreckenAssessmentType, BreckenFocusArea } from "@/lib/brecken/assessment-input";
+
 export type BreckenUrgency = "emergency" | "urgent" | "needs_attention" | "monitor" | "unable_to_assess";
 export type BreckenAnalysisMode = "text" | "image" | "video" | "mixed";
 
@@ -17,14 +19,25 @@ export type BreckenConversationMessage = {
   createdAt: string;
 };
 
+export type BreckenReview = {
+  id: string;
+  notes: string;
+  reviewerUserId: string | null;
+  reviewedAt: string;
+};
+
 export type BreckenAssessmentSummary = BreckenResult & {
   id: string;
   concern: string;
   dogExternalId: string | null;
   dogName: string | null;
   analysisMode: BreckenAnalysisMode;
+  assessmentType?: BreckenAssessmentType;
+  focusAreas?: BreckenFocusArea[];
   status: "draft" | "analyzed" | "reviewed" | "archived";
   createdAt: string;
   media: Array<{ id: string; mimeType: string; originalFilename: string | null; signedUrl: string | null }>;
   messages: BreckenConversationMessage[];
+  canReview?: boolean;
+  review?: BreckenReview;
 };
