@@ -1,6 +1,6 @@
 type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServiceSupabase>;
 
-import { loadAdminSettings } from "@/lib/admin/settings";
+import { DEFAULT_ADMIN_SETTINGS } from "@/lib/admin/settings";
 import { loadAdminSettingsJsonKey, saveAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
 import { loadGroomingPushBoardState } from "@/lib/staff/grooming-push-notices";
 import {
@@ -11,6 +11,17 @@ import {
   type StaffPushNoticeInput,
   type StaffPushNoticePriority
 } from "@/lib/staff/push-notices";
+
+async function loadReminderTimeZone(supabase: SupabaseClient, override?: string) {
+  if (override?.trim()) return override;
+  const zone = await loadAdminSettingsJsonKey(
+    supabase,
+    "timezone",
+    (value) => (typeof value === "string" && value.trim() ? value : DEFAULT_ADMIN_SETTINGS.timezone),
+    DEFAULT_ADMIN_SETTINGS.timezone
+  );
+  return zone?.trim() || DEFAULT_ADMIN_SETTINGS.timezone;
+}
 
 export type DailyReminderAudience = "dog_handler" | "team_lead";
 export type DailyReminderShiftGroup = "am_handler" | "swing_handler" | "all_handler_shifts";
@@ -458,7 +469,7 @@ export async function listDailyRemindersWithState(
   supabase: SupabaseClient,
   options?: { canForceResend?: boolean; timeZone?: string }
 ) {
-  const timeZone = options?.timeZone ?? (await loadAdminSettings(supabase)).timezone;
+  const timeZone = await loadReminderTimeZone(supabase, options?.timeZone);
   const now = new Date();
   const shiftDate = getShiftDate(timeZone, now);
   const dayKey = getDayKey(timeZone, now);
@@ -734,8 +745,7 @@ export async function sendDailyReminderEarly(
   id: string,
   actor: { userId?: string | null; name?: string | null }
 ) {
-  const settings = await loadAdminSettings(supabase);
-  const timeZone = settings.timezone;
+  const timeZone = await loadReminderTimeZone(supabase);
   const shiftDate = getShiftDate(timeZone);
   const dayKey = getDayKey(timeZone);
   const swingHandlerPresent = await loadSwingHandlerPresent(supabase);
@@ -766,8 +776,7 @@ export async function sendDailyReminderEarly(
 }
 
 export async function sendDueDailyReminders(supabase: SupabaseClient, timeZone?: string) {
-  const settings = await loadAdminSettings(supabase);
-  const zone = timeZone ?? settings.timezone;
+  const zone = await loadReminderTimeZone(supabase, timeZone);
   const now = new Date();
   const shiftDate = getShiftDate(zone, now);
   const dayKey = getDayKey(zone, now);
@@ -863,8 +872,7 @@ export async function sendDueDailyReminders(supabase: SupabaseClient, timeZone?:
 }
 
 export async function releaseQueuedDailyReminders(supabase: SupabaseClient, timeZone?: string) {
-  const settings = await loadAdminSettings(supabase);
-  const zone = timeZone ?? settings.timezone;
+  const zone = await loadReminderTimeZone(supabase, timeZone);
   const shiftDate = getShiftDate(zone);
   if (await hasBlockingHigherPriorityContent(supabase)) return { released: 0 };
 

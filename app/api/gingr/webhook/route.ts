@@ -1,11 +1,18 @@
 import { after } from "next/server";
 import { NextResponse } from "next/server";
-import { resolveActiveCheckinDisplayUntil, shouldExpireCheckinDog } from "@/lib/checkin-display";
-import { resolveActiveCheckoutDisplayUntil, shouldExpireCheckoutDog } from "@/lib/checkout-display";
 import { invalidateBoardTransitionCaches } from "@/lib/board-settings-cache";
+import { resolveActiveCheckoutDisplayUntil } from "@/lib/checkout-display";
 import { invalidateLatestGingrWebhookCache } from "@/lib/gingr-webhook-latest";
+import { sanitizeLiveTransitionRawPayload } from "@/lib/live-transition-public";
 import { getGingrWebhookSignatureKey } from "@/lib/env";
 import { normalizeDog, resolveActiveBoardWebhookType, verifyGingrSignature, type GingrWebhookPayload } from "@/lib/gingr";
+import {
+  chooseReusableTransitionDog,
+  isUniqueViolation,
+  isUnsignedNoiseWebhook,
+  webhookErrorMessage,
+  withFastPathDisplay
+} from "@/lib/gingr-webhook-recovery";
 import { shellyCheckinAlertKey, shellyCheckoutAlertKey, triggerShellyAlert } from "@/lib/shelly-alert";
 import { upsertIncidentFromGingrWebhook } from "@/lib/staff/track-incidents";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -47,13 +54,11 @@ function isCheckoutCompletion(webhookType: string) {
 const NO_EVENT_ID = "00000000-0000-0000-0000-000000000000";
 
 /**
- * live_transition_dogs is readable by display clients (realtime). The Gingr HMAC only covers
- * webhook_type + entity_id + entity_type, so a leaked signature lets anyone replay that event
- * with forged entity_data. The audit row in gingr_webhook_events keeps it.
+ * live_transition_dogs is readable by display clients. Store only the display
+ * allowlist. The audit row in gingr_webhook_events keeps the full payload.
  */
 function boardRawPayload(payload: GingrWebhookPayload, extra: Record<string, unknown> = {}) {
-  const { signature: _signature, ...rest } = payload;
-  return { ...rest, ...extra };
+  return sanitizeLiveTransitionRawPayload({ ...payload, ...extra }) ?? {};
 }
 
 async function recordWebhookEvent(
@@ -159,6 +164,13 @@ export async function POST(request: Request) {
   const boardWebhookType = resolveActiveBoardWebhookType(webhookType);
   const verified = verifyGingrSignature(payload, getGingrWebhookSignatureKey());
 
+  // Unsigned reservation and notification noise must not 403. A 403 leaves the
+  // audit row unprocessed and makes Gingr retry. These types never change the board.
+  if (!verified && isUnsignedNoiseWebhook(webhookType)) {
+    await recordWebhookEvent(supabase, payload, webhookType, false, { processed: true }).catch(() => null);
+    return NextResponse.json({ ok: true, webhook_type: webhookType, ignored: true });
+  }
+
   // A dog appearing on the whiteboard is the only latency-critical outcome here.
   // Write the transition first and defer the audit row, dedupe, and alerts to
   // after() — that is one Supabase round trip instead of four before the board
@@ -172,45 +184,40 @@ export async function POST(request: Request) {
       const nowDate = new Date();
       const now = nowDate.toISOString();
       // Never revive a manually hidden / swept row via animal-id fallback — insert a fresh transition instead.
-      const reusableExisting =
-        existing &&
-        !existing.hidden &&
-        existing.display_status !== "removed" &&
-        (existing.gingr_reservation_id == null ||
-          !dog.gingr_reservation_id ||
-          existing.gingr_reservation_id === dog.gingr_reservation_id)
-          ? existing
-          : null;
-      const windowExpired =
-        reusableExisting &&
-        (boardWebhookType === "checking_out"
-          ? shouldExpireCheckoutDog(reusableExisting as LiveDog, nowDate)
-          : shouldExpireCheckinDog(reusableExisting as LiveDog, nowDate));
-      const continuing =
-        !windowExpired && isContinuingSameTransition(reusableExisting, boardWebhookType);
-      const statusStartedAt = continuing && reusableExisting?.status_started_at ? reusableExisting.status_started_at : now;
-      const existingUntil = continuing ? reusableExisting?.display_until : null;
-      const row = {
+      const reusableExisting = chooseReusableTransitionDog(existing, dog.gingr_reservation_id);
+      const dogFields = {
         ...dog,
         current_status: boardWebhookType,
-        display_status: boardWebhookType,
-        hidden: false,
-        status_started_at: statusStartedAt,
-        completed_at: continuing ? reusableExisting?.completed_at ?? null : null,
-        display_until:
-          boardWebhookType === "checking_out"
-            ? resolveActiveCheckoutDisplayUntil(statusStartedAt, existingUntil, nowDate)
-            : resolveActiveCheckinDisplayUntil(statusStartedAt, existingUntil, nowDate),
         last_seen_from_gingr_at: now,
         raw_payload: boardRawPayload(payload, { source: "gingr_webhook" }),
         updated_at: now
       };
+      const sameTransition = isContinuingSameTransition(reusableExisting, boardWebhookType);
+      let row = withFastPathDisplay(dogFields, reusableExisting, boardWebhookType, nowDate);
 
       const mutation = reusableExisting
         ? supabase.from("live_transition_dogs").update(row).eq("id", reusableExisting.id).select("*").single()
         : supabase.from("live_transition_dogs").insert(row).select("*").single();
-      const { data: savedDog, error } = await mutation;
+      let { data: savedDog, error } = await mutation;
+      if (error && isUniqueViolation(error) && dog.gingr_reservation_id) {
+        const raced = await supabase
+          .from("live_transition_dogs")
+          .select(EXISTING_DOG_COLUMNS)
+          .eq("gingr_reservation_id", dog.gingr_reservation_id)
+          .maybeSingle();
+        if (raced.error || !raced.data) throw error;
+        row = withFastPathDisplay(dogFields, raced.data as LiveDog, boardWebhookType, nowDate);
+        const retry = await supabase
+          .from("live_transition_dogs")
+          .update(row)
+          .eq("gingr_reservation_id", dog.gingr_reservation_id)
+          .select("*")
+          .single();
+        savedDog = retry.data;
+        error = retry.error;
+      }
       if (error) throw error;
+      if (!savedDog) throw new Error("Webhook write returned no dog.");
 
       invalidateBoardTransitionCaches();
 
@@ -251,7 +258,7 @@ export async function POST(request: Request) {
           // Ops Command Center sync must never block Gingr board ingestion.
         }
 
-        if (continuing) return;
+        if (sameTransition || !("display_until" in row)) return;
         if (await hasRecentDuplicateEvent(supabase, webhookType, entityId, eventId)) return;
 
         if (boardWebhookType === "checking_in") {
@@ -271,7 +278,7 @@ export async function POST(request: Request) {
 
       return NextResponse.json({ ok: true, webhook_type: webhookType });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Webhook processing failed.";
+      const message = webhookErrorMessage(error);
       // Record failures synchronously so Ops health can surface a real disconnect.
       await recordWebhookEvent(supabase, payload, webhookType, verified, {
         processed: false,
@@ -459,7 +466,7 @@ export async function POST(request: Request) {
     await supabase.from("gingr_webhook_events").update({ processed: true }).eq("id", event.id);
     return NextResponse.json({ ok: true, webhook_type: webhookType });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Webhook processing failed.";
+    const message = webhookErrorMessage(error);
     await supabase
       .from("gingr_webhook_events")
       .update({ processed: false, processing_error: message })

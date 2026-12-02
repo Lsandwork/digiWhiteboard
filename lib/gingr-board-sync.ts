@@ -4,6 +4,7 @@ import { buildGingrBasketCheckoutKeys, hideBasketClearedCheckoutRows } from "@/l
 import { extractPhotoUrl } from "@/lib/board-utils";
 import { getCheckoutFilterReason, isPromptedCheckoutRecord } from "@/lib/checkout-prompt";
 import { normalizeBoardDog, type BoardDogSource } from "@/lib/board-dog";
+import { sanitizeLiveTransitionRawPayload } from "@/lib/live-transition-public";
 import {
   canCallGingrEndpoint,
   getCachedBackOfHouseBoard,
@@ -286,7 +287,9 @@ export function mapGingrBoardToLiveDogs(board: Awaited<ReturnType<typeof fetchGi
         completed_at: null,
         display_until: displayUntilFor(direction, statusStartedAt),
         last_seen_from_gingr_at: now,
-        raw_payload: { source: "gingr_back_of_house", record },
+        raw_payload: sanitizeLiveTransitionRawPayload({ source: "gingr_back_of_house", record }) ?? {
+          source: "gingr_back_of_house"
+        },
         hidden: false,
         updated_at: now
       });

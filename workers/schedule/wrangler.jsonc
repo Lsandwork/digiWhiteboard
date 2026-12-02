@@ -1,0 +1,14 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "digiwhiteboard-schedule",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-28",
+  // One of the five Workers Free cron slots. Not deployed by this pull request.
+  // Stays idle until CLOUDFLARE_CRONS_ENABLED is set to "true" after approval.
+  "triggers": { "crons": ["* * * * *"] },
+  "workers_dev": false,
+  "vars": {
+    "CLOUDFLARE_CRONS_ENABLED": "false",
+    "DISPATCH_URL": "https://staff.ruffops.com/api/cron/dispatch"
+  }
+}
