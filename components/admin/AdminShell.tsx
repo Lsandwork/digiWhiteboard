@@ -343,7 +343,7 @@ export function AdminShell({
         onOpenMore={() => setMobileOpen(true)}
       />
 
-      <div className="admin-floating-dock">
+      <div className={`admin-floating-dock ${isBrecken ? "admin-floating-dock--brecken" : ""}`}>
         <TextScaleControls />
         <FitdogAiBubble board={board} tab={tab} />
       </div>

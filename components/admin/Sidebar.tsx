@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronsLeft, ChevronsRight, HelpCircle, Menu, X } from "lucide-react";
+import { Brain, ChevronDown, ChevronsLeft, ChevronsRight, HelpCircle, Menu, X } from "lucide-react";
 import type { AdminTab } from "@/lib/admin/types";
 import { ADMIN_TABS } from "@/lib/admin/types";
 import type { AdminBoardType } from "@/lib/admin/types";
@@ -81,6 +81,7 @@ function sectionContainsActive(
 }
 
 function NavIcon({ tab }: { tab: AdminTab }) {
+  if (tab === "brecken") return <Brain className="admin-nav-item__icon h-[18px] w-[18px] shrink-0" aria-hidden />;
   const iconSrc = MY_SHIFT_ASSETS.nav[tab] || FITDOG_TAB_ICONS[tab];
   if (iconSrc) return <FitdogDashboardIcon src={iconSrc} size={18} className="admin-nav-item__icon shrink-0" />;
   return <span className="admin-nav-item__icon inline-block h-[18px] w-[18px] shrink-0 rounded bg-white/10" aria-hidden />;
@@ -672,8 +673,8 @@ export function Sidebar({
             </button>
           </div>
           {breckenBoardSelection ? <div className="bk-sidebar-fitdog">
-            <img src="/assets/fitdog/fitdog-logo-white.svg" alt="Fitdog" width={94} height={34} />
-            <p>Health &amp; Social Club<br />Santa Monica</p>
+            <img src="/assets/fitdog-lobby-whiteboard/01-brand/logo/fitdog-logo-lockup-dark-transparent.png" alt="Fitdog Health &amp; Social Club" width={117} height={53} />
+            <p>Santa Monica</p>
           </div> : <div className="rounded-2xl border border-sky-400/20 bg-[#061a36] px-3 py-3">
             <div className="flex items-center gap-2">
               <img src="/assets/ruffops/brand/ruffops-mark.svg" alt="" width={28} height={28} />

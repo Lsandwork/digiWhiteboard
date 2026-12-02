@@ -18,7 +18,7 @@
 .brecken-workspace {
   color: var(--bk-ink);
   isolation: isolate;
-  font-family: inherit;
+  font-family: var(--ruffops-font, Inter, ui-sans-serif, system-ui, sans-serif);
   font-size: 14px;
   line-height: 1.35;
 }
@@ -199,14 +199,33 @@
 @media (min-width: 1101px) {
   .admin-layout--brecken:not(.admin-layout--collapsed) { grid-template-columns: 228px minmax(0, 1fr); }
 }
-.admin-layout--brecken .admin-sidebar { background: linear-gradient(168deg,#081325 63%,#171b39); }
-.admin-layout--brecken .admin-nav-item--active { background: linear-gradient(105deg,#772afa,#442ab1 57%,#894833); border-color: #ba86e8; color: #fff; }
+html[data-theme] .admin-theme .admin-layout--brecken .admin-sidebar {
+  --admin-text: #f5f2ff;
+  --admin-muted: #b8c2db;
+  --admin-border: #455172;
+  background: linear-gradient(168deg,#081325 63%,#171b39);
+  border-color: #334165;
+  color: #f5f2ff;
+}
+html[data-theme] .admin-theme .admin-layout--brecken .admin-sidebar :is(.admin-nav-item,.admin-sidebar-brand__title,.admin-user-card__name) { color: #f5f2ff; }
+html[data-theme] .admin-theme .admin-layout--brecken .admin-sidebar .admin-nav-item--active {
+  background: linear-gradient(105deg,#772afa,#442ab1 57%,#894833);
+  border-color: #ba86e8;
+  color: #fff;
+}
+.admin-layout--brecken .admin-sidebar :is(.admin-sidebar-help-card,.admin-user-card) {
+  color: #f5f2ff; border-color: #596683; background: #132340;
+}
+html[data-theme] .admin-theme .admin-layout--brecken .admin-sidebar :is(.admin-nav-section,.admin-user-card__meta,.admin-sidebar-brand__subtitle,.admin-sidebar-help-card .text-white) { color: #c8d5ec; }
+html[data-theme] .admin-theme .admin-layout--brecken .admin-sidebar .admin-nav-section--active { color: #f5f2ff; }
+.admin-layout--brecken .admin-sidebar-help-card p { display: none; }
 .admin-layout--brecken .admin-header__utils, .admin-layout--brecken .admin-header__saved { display: none; }
 .admin-layout--brecken .admin-content-grid, .admin-layout--brecken .admin-content-main { min-width: 0; }
 .admin-layout--brecken .admin-content-main > .brecken-workspace { margin-top: 0; }
 @media (min-width: 768px) {
-  .admin-layout--brecken .admin-header { position: absolute; z-index: 15; inset: 8px 14px auto 30px; margin: 0; pointer-events: none; }
-  .admin-layout--brecken .admin-header__desktop { position: relative; }
+  html[data-theme] .admin-theme .admin-layout--brecken .admin-header { position: absolute; z-index: 15; inset: 8px 14px auto 30px; margin: 0; background: transparent; border: 0; pointer-events: none; }
+  .admin-layout--brecken .admin-header__desktop { position: relative; min-height: 77px; }
+  .admin-layout--brecken .admin-header__desktop .admin-header__actions { position: absolute; inset: 0 0 auto auto; width: max-content; max-width: calc(100% - 65px); }
   .admin-layout--brecken .admin-header__context { min-width: 0; padding-top: 20px; }
   .bk-shell-admin { pointer-events: auto; position: absolute; top: -1px; left: 0; display: flex; align-items: center; gap: 4px; color: #5819bd; font-weight: 820; text-transform: uppercase; font-size: 12px; }
   .bk-shell-admin svg { width: 14px; height: 14px; }
@@ -222,7 +241,8 @@
   .admin-layout--brecken .admin-header__actions { pointer-events: auto; }
   .admin-layout--brecken .admin-header__meta { flex-wrap: wrap; justify-content: flex-end; }
   .admin-layout--brecken .admin-header__meta > :is(button,div) { max-width: 100%; }
-  .admin-layout--brecken .admin-header__meta > :is(button,div) > button:not([role]), .admin-layout--brecken .admin-header__meta > button { min-height: 31px; }
+  .admin-layout--brecken .admin-header__meta > :is(button,div) > button:not([role]), .admin-layout--brecken .admin-header__meta > button,
+  html[data-theme] .admin-theme .admin-layout--brecken .admin-header__meta .admin-btn-secondary { min-height: 31px; }
   .admin-layout--brecken .admin-header__meta > button[title^="Search RuffOps"] { padding-inline: 10px; }
   .admin-layout--brecken .admin-header-brand { color: #111638; background: #f8f5ffcf; padding: 3px 5px; border-radius: 8px; }
   .admin-layout--brecken .admin-header-brand :is(p,.text-white) { color: inherit; }
@@ -235,7 +255,7 @@
   .bk-capabilities,.bk-quick,.bk-recent,.bk-trends,.bk-insights { padding-inline: 10px; }
 }
 @media (min-width: 768px) and (max-width: 1100px) {
-  .admin-layout--brecken .admin-header { inset-inline: 12px; }
+  html[data-theme] .admin-theme .admin-layout--brecken .admin-header { inset-inline: 12px; }
   .admin-layout--brecken .admin-header__desktop { display: flex; flex-direction: row; }
   .admin-layout--brecken .admin-header__context > :first-child { display: flex; position: absolute; left: 0; top: 4px; }
   .admin-layout--brecken .admin-header__context > :first-child > :not(button) { display: none; }
@@ -304,15 +324,57 @@
   .admin-layout--brecken .admin-header__meta > button[title^="Search RuffOps"] { display: inline-flex; }
   .admin-layout--brecken .admin-header-brand { display: none; }
 }
- .bk-sidebar-location { display: flex; align-items: center; gap: 9px; min-width: 0; margin: 0 9px 7px; border-radius: 12px; border: 1px solid #53639545; padding: 8px; color: #fff; background: #101b36; font-size: 13px; }
+.bk-sidebar-location { display: flex; align-items: center; gap: 9px; min-width: 0; margin: 0 9px 7px; border-radius: 12px; border: 1px solid #53639545; padding: 8px; color: #fff; background: #101b36; font-size: 13px; }
 .bk-sidebar-location-mark { display: grid; place-items: center; flex: 0 0 38px; aspect-ratio: 1; border-radius: 50%; background: #74474c; font-weight: 800; }
 .bk-sidebar-location > div { min-width: 0; font-weight: 660; }
 .bk-sidebar-location :is(strong,small) { display: block; }
 .bk-sidebar-location select { max-width: 100%; margin-top: 4px; background: #152443 !important; color: #fff !important; padding-block: 3px; font-size: 10px; }
 .bk-sidebar-fitdog { color: #fff; text-align: center; font-size: 12px; }
-.bk-sidebar-fitdog img { margin: 0 auto 4px; }
+.bk-sidebar-fitdog img { height: auto; margin: 0 auto 4px; }
 .admin-sidebar--collapsed :is(.bk-sidebar-location,.bk-sidebar-fitdog) { display: none; }
 @media (min-width: 1320px) {
   .bk-hero { background-size: cover, 102% auto; background-position: center, right top; }
   .bk-upload-art { height: 165px; margin-inline: 3px 1px; }
 }
+
+/* Shared light theme styles every generic form element. Keep its platform rules
+   intact and let this workspace supply its own field dimensions and focus. */
+.admin-layout--brecken .brecken-workspace :is(.bk-field :is(input, select, textarea),.bk-card-heading select) {
+  border: 1px solid var(--bk-border) !important;
+  background: var(--bk-field) !important;
+  color: var(--bk-ink) !important;
+  border-radius: 9px !important;
+  min-height: 28px !important;
+  padding: 3px 9px;
+}
+.admin-layout--brecken .brecken-workspace .bk-focus select {
+  border: 0 !important;
+  min-height: 23px !important;
+  padding: 0 4px;
+}
+.admin-layout--brecken .brecken-workspace .bk-observation textarea {
+  min-height: 49px !important;
+  padding: 7px 10px 16px;
+}
+.admin-layout--brecken .brecken-workspace .bk-field textarea { padding-top: 7px; }
+.admin-layout--brecken .brecken-workspace .bk-field :is(input,textarea)::placeholder { color: var(--bk-muted) !important; }
+.admin-layout--brecken .brecken-workspace :is(input,select,textarea):focus-visible {
+  outline: 2px solid #7935ed !important;
+  outline-offset: 2px;
+}
+@media (min-width: 768px) {
+  .admin-floating-dock--brecken { position: static; width: max-content; margin: -46px 14px 12px auto; }
+}
+@media (min-width: 1250px) {
+  .admin-layout--brecken .admin-page-subtitle { white-space: nowrap; max-width: none; }
+}
+@media (max-width: 767px) {
+  .admin-layout--brecken .brecken-workspace .bk-field :is(input,select,textarea) { font-size: 16px; min-height: 42px !important; }
+  .admin-layout--brecken .brecken-workspace .bk-observation textarea { min-height: 65px !important; }
+  .admin-layout--brecken .brecken-workspace .bk-focus select { min-height: 32px !important; }
+}
+
+.bk-mobile-upload { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.bk-mobile-upload img { width: 102px; height: 102px; border-radius: 7px; }
+.bk-mobile-upload .bk-link { margin-top: 5px; }
+@media (max-width: 480px) { .bk-mobile-upload { grid-template-columns: 1fr; } }

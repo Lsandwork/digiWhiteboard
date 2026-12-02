@@ -14,6 +14,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import sharp from "sharp";
+import postcss from "postcss";
+import tailwind from "tailwindcss";
 import { DEFAULT_ADMIN_SETTINGS } from "../lib/admin/settings";
 import { defaultLobbySettings } from "../lib/lobby/settings";
 import { defaultStaffSettings } from "../lib/staff/settings";
@@ -113,37 +115,74 @@ async function compareDesktop(outputDir: string, kit: string, geometry: Record<s
   }));
 }
 
-async function startComponentFixture(port: number) {
+async function startComponentFixture(port: number, withShell: boolean) {
+  const layout = await readFile(resolve("app/layout.tsx"), "utf8");
+  const shellStyles = [...layout.matchAll(/^import "([^"]+\.css)";/gm)]
+    .map((match) => `import ${JSON.stringify(resolve("app", match[1]))};`).join("\n");
+  const shell = `import { useState } from "react";
+    import { AdminShell } from "./components/admin/AdminShell";
+    import { ThemeProvider } from "./components/theme/ThemeProvider";
+    import { ToastProvider } from "./components/admin/ui/ToastProvider";
+    function Fixture() {
+      const [tab, setTab] = useState("brecken");
+      const [board, setBoard] = useState("staff");
+      function selectTab(value) { setTab(value); }
+      return <ThemeProvider><ToastProvider>
+        <AdminShell board={board} tab={tab} role="super_admin" username="workspace-fixture@example.invalid"
+          displayName="Fixture Operator" displayLabel="Super Admin" savedLabel="All changes saved"
+          onBoardChange={setBoard} onTabChange={selectTab} onOpenHelp={() => selectTab("help")}
+          onRefresh={() => {}} onPreviewLive={() => {}} onOpenBoard={() => {}} onLogout={() => {}}
+          canUseBoardSwitcher canSeeAdminUtilities showPreview={false}>
+          {tab === "brecken" ? <BreckenWorkspace /> : <p aria-label="Synthetic navigation state">Opened: {tab}</p>}
+        </AdminShell>
+      </ToastProvider></ThemeProvider>;
+    }`;
+  const fixtureModules: Record<string, string> = {
+    crypto: 'export const createHash = () => { throw Error("Server crypto called in browser fixture"); }; export const timingSafeEqual = createHash; export default { randomBytes: createHash };',
+    "next/image": 'export default function Image({priority, fill, unoptimized, loader, placeholder, blurDataURL, ...props}) { return <img {...props} />; }',
+    "next/link": 'export default function Link({href, prefetch, replace, scroll, shallow, ...props}) { return <a href={typeof href === "string" ? href : href.pathname} {...props} />; }',
+    "next/navigation": 'export const useRouter = () => ({push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}}); export const usePathname = () => window.location.pathname; export const useSearchParams = () => new URLSearchParams(window.location.search);'
+  };
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(), loader: "tsx",
       contents: `import { createRoot } from "react-dom/client";
+        ${withShell ? shellStyles : ""}
         import { BreckenWorkspace } from "./components/brecken/BreckenWorkspace";
-        createRoot(document.getElementById("fixture")).render(<BreckenWorkspace />);`
+        ${withShell ? shell : ""}
+        createRoot(document.getElementById("fixture")).render(${withShell ? "<Fixture />" : "<BreckenWorkspace />"});`
     },
     outdir: "/unused", external: ["/assets/*"], bundle: true, write: false, platform: "browser", jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"' }
+    plugins: [{ name: "fixture-next-adapter", setup(bundle) {
+      bundle.onResolve({ filter: /^(crypto|next\/(image|link|navigation))$/ }, (args) => ({ path: args.path, namespace: "next-fixture" }));
+      bundle.onLoad({ filter: /.*/, namespace: "next-fixture" }, (args) => ({ contents: fixtureModules[args.path], resolveDir: process.cwd(), loader: "jsx" }));
+    } }],
+    define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' }
   });
   const script = bundle.outputFiles.find((file) => file.path.endsWith(".js"));
   const style = bundle.outputFiles.find((file) => file.path.endsWith(".css"));
   assert(script && style);
+  const css = withShell ? (await postcss([tailwind()]).process(style.text, { from: resolve("app/globals.css") })).css : style.text;
   const publicDir = resolve("public");
   const server = serveHttp(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (url.pathname === "/fixture.js") return response.writeHead(200, { "Content-Type": "text/javascript" }).end(script.contents);
-    if (url.pathname === "/fixture.css") return response.writeHead(200, { "Content-Type": "text/css" }).end(style.contents);
-    if (url.pathname.startsWith("/assets/brecken/")) {
-      const asset = resolve(publicDir, "." + url.pathname);
-      if (!asset.startsWith(join(publicDir, "assets/brecken") + "/")) return response.writeHead(404).end();
-      try { return response.writeHead(200, { "Content-Type": asset.endsWith(".webp") ? "image/webp" : "image/jpeg" }).end(await readFile(asset)); }
-      catch { return response.writeHead(404).end(); }
+    if (url.pathname === "/fixture.css") return response.writeHead(200, { "Content-Type": "text/css" }).end(css);
+    const asset = resolve(publicDir, "." + decodeURIComponent(url.pathname));
+    const types: Record<string, string> = { webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", svg: "image/svg+xml", ico: "image/x-icon" };
+    const mime = types[asset.split(".").at(-1) ?? ""];
+    if (asset.startsWith(publicDir + "/") && mime) {
+      try {
+        const bytes = await readFile(asset);
+        return response.writeHead(200, { "Content-Type": mime }).end(bytes);
+      } catch { return response.writeHead(404).end(); }
     }
     return response.writeHead(200, { "Content-Type": "text/html" }).end(`<!doctype html>
-      <html lang="en" data-theme="light"><meta charset="utf-8">
+      <html lang="en" data-theme="light" data-platform="ruffops" style="--ruffops-font:Inter,ui-sans-serif,system-ui,sans-serif"><meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       <title>Brecken component fixture — synthetic data</title>
       <link rel="stylesheet" href="/fixture.css">
-      <style>* {box-sizing:border-box} body {margin:0;font-family:Arial,sans-serif} :where(button,fieldset,legend) {margin:0;border:0;background:transparent} .sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)} @media(min-width:1280px){#fixture {margin-left:228px}}</style>
+      ${withShell ? "" : `<style>* {box-sizing:border-box} body {margin:0;font-family:Arial,sans-serif} :where(button,fieldset,legend) {margin:0;border:0;background:transparent} .sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)} @media(min-width:1280px){#fixture {margin-left:228px}}</style>`}
       <div id="fixture"></div><script src="/fixture.js"></script></html>`);
   });
   server.listen(port, "127.0.0.1");
@@ -168,8 +207,11 @@ async function main() {
   const { ADMIN_SESSION_COOKIE, createAdminSessionToken } = await import("../lib/admin/session");
   const value = createAdminSessionToken({ email: session.username, role: session.role });
   const componentOnly = process.env.BRECKEN_COMPONENT_ONLY === "1";
-  const mode = componentOnly ? "Standalone component fixture; desktop main region at x=228; shell absent" : "Full local admin shell fixture";
-  const stop = componentOnly ? await startComponentFixture(port) : (() => {
+  const withShell = process.env.BRECKEN_SHELL_FIXTURE === "1";
+  const standalone = componentOnly || withShell;
+  const mode = withShell ? "Synthetic AdminShell fixture with local Next adapters" : componentOnly
+    ? "Standalone component fixture; desktop main region at x=228; shell absent" : "Full local admin shell fixture";
+  const stop = standalone ? await startComponentFixture(port, withShell) : (() => {
     const server = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)], {
       env: { PATH: process.env.PATH, HOME: process.env.HOME, ADMIN_SESSION_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1" },
       stdio: ["ignore", "pipe", "pipe"]
@@ -219,12 +261,22 @@ async function main() {
       if (!url.pathname.startsWith("/api/")) return route.continue();
       try {
         if (url.pathname === "/api/admin/session") return await route.fulfill({ json: session });
+        if (url.pathname === "/api/admin/login") {
+          const payload = request.postDataJSON();
+          assert.equal(payload.unlockOnly, true);
+          assert.equal(payload.username, session.username);
+          return await route.fulfill({ status: payload.password === "fixture-unlock" ? 200 : 401, json: {} });
+        }
+        if (url.pathname === "/api/admin/ops-command-center") return await route.fulfill({ json: {
+          dogs: url.searchParams.get("q")?.toLowerCase().includes("fixture") ? [dog] : []
+        } });
         if (url.pathname === "/api/admin/dashboard") return await route.fulfill({ json: fixtureDashboard });
         if (url.pathname === "/api/admin/notification-bell") return await route.fulfill({ json: {
           recent: [], walkAlerts: [], unreadCount: 0, walkAlertCount: 0, walkDueCount: 0,
           walkOverdueCount: 0, badgeCount: 0, hasUrgent: false
         } });
         if (url.pathname === "/api/brecken/dogs") return await route.fulfill({ json: { dogs: [dog] } });
+        if (url.pathname === `/api/brecken/dogs/${dog.id}/photo`) return await route.fulfill({ status: 200, contentType: "image/png", body: validPng });
         if (url.pathname === "/api/brecken/assessments") return await route.fulfill({ json: { assessments, error: null } });
         if (url.pathname === "/api/brecken/analyze") {
           submissions++;
@@ -283,7 +335,7 @@ async function main() {
       await new Promise((done) => setTimeout(done, 250));
     }
     const dashboardUrl = `${base}/admin?board=staff&tab=brecken`;
-    if (!componentOnly) {
+    if (!standalone) {
       const unauthenticated = await fetch(dashboardUrl, { redirect: "manual", signal: AbortSignal.timeout(240000) });
       assert.equal(unauthenticated.status, 307);
       assert.equal(new URL(unauthenticated.headers.get("location") ?? "", base).pathname, "/admin/login");
@@ -336,8 +388,25 @@ async function main() {
       const query = page.getByPlaceholder("Search dogs, owners, or services...");
       await query.fill("fixture");
       await page.getByRole("heading", { name: "Search RuffOps" }).waitFor();
+      await page.getByText("Fixture Dog", { exact: true }).waitFor();
       await page.keyboard.press("Escape");
-      checks.push("Existing global search opened and accepted a query.");
+      await query.waitFor({ state: "hidden" });
+      checks.push("Existing global search opened, presented a synthetic dog result, and closed with Escape.");
+    }
+    const lock = page.getByRole("button", { name: "Lock", exact: true }).filter({ visible: true });
+    if (await lock.count()) {
+      await lock.click();
+      const locked = page.getByRole("heading", { name: "RuffOps Locked", exact: true });
+      await locked.waitFor();
+      const password = page.getByPlaceholder("Password", { exact: true });
+      const unlock = page.getByRole("button", { name: "Unlock RuffOps", exact: true });
+      await password.fill("incorrect-synthetic-password");
+      await unlock.click();
+      await page.getByText("Unlock failed. Check password.").waitFor();
+      await password.fill("fixture-unlock");
+      await unlock.click();
+      await locked.waitFor({ state: "hidden" });
+      checks.push("Existing lock overlay refused an invalid synthetic password and unlocked after fixture acceptance.");
     }
     const desktopBell = page.getByRole("button", { name: "Notifications", exact: true }).filter({ visible: true });
     if (await desktopBell.count()) {
@@ -361,6 +430,14 @@ async function main() {
       checks.push("Mobile admin navigation opened and returned to Brecken.");
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    const mobileUpload = workspace.getByRole("button", { name: "Upload from Mobile", exact: true });
+    await mobileUpload.click();
+    const mobileLink = workspace.getByRole("link", { name: "Open Brecken AI", exact: true });
+    assert.equal(await mobileLink.getAttribute("href"), "/admin?board=staff&tab=brecken");
+    await workspace.getByRole("img", { name: "QR code for the signed-in Brecken AI workspace" }).waitFor();
+    await mobileUpload.click();
+    await mobileLink.waitFor({ state: "hidden" });
+    checks.push("Mobile upload displayed a real QR code and the regular authenticated workspace URL without an embedded credential.");
     const media = workspace.locator('input[type="file"]').first();
     await media.setInputFiles({ name: "unsupported.txt", mimeType: "text/plain", buffer: Buffer.from("unsupported") });
     await workspace.getByRole("alert").waitFor();
@@ -412,6 +489,10 @@ async function main() {
     const dogSearch = workspace.getByRole("combobox", { name: /dog name/i }).or(workspace.getByRole("textbox", { name: /dog name/i })).or(workspace.getByRole("searchbox", { name: /dog name/i }));
     await dogSearch.fill("Fixture");
     await workspace.getByRole("option", { name: /fixture dog/i }).or(workspace.getByRole("button", { name: /fixture dog/i })).first().click();
+    await workspace.getByRole("button", { name: "From Gingr", exact: true }).click();
+    await workspace.getByText("gingr-profile-photo.png", { exact: true }).waitFor();
+    await workspace.getByText(/Gingr profile photo attached/i).waitFor();
+    checks.push("Scoped Gingr photo import displayed and attached the intercepted profile image for the selected dog.");
     await workspace.getByRole("textbox", { name: /tell brecken/i }).fill("Fixture observation for browser test.");
     const analyze = workspace.getByRole("button", { name: "Analyze with Brecken" });
     await analyze.dblclick();

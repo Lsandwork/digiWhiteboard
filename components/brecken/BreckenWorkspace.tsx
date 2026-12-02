@@ -235,6 +235,7 @@ export function BreckenWorkspace() {
       setFile(null);
       setConcern("");
       submission.current = null;
+      window.requestAnimationFrame(() => document.getElementById("bk-result")?.focus());
       void loadHistory();
     };
     request.send(body);
@@ -370,7 +371,7 @@ export function BreckenWorkspace() {
                 </div>
                 <div className="bk-form-row">
                   <DogPicker selected={dog} onSelect={setDog} unassigned={unassigned} onUnassigned={setUnassigned} />
-                  <label className="bk-field">Assessment Type<select value={assessmentType} onChange={(event) => setAssessmentType(event.target.value as BreckenAssessmentType)}>
+                  <label className="bk-field">Assessment Type<select id="bk-assessment-type" value={assessmentType} onChange={(event) => setAssessmentType(event.target.value as BreckenAssessmentType)}>
                     {BRECKEN_ASSESSMENT_TYPES.map((type) => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
                   </select></label>
                   <div className="bk-field"><span>Focus Areas <small>(optional)</small></span>
@@ -392,10 +393,7 @@ export function BreckenWorkspace() {
                 </label>
                 <button className="bk-primary" type="submit" disabled={(!dog && !unassigned) || (!file && !concern.trim())}><Sparkles />Analyze with Brecken</button>
               </fieldset>
-              {mobileEntry && <div className="bk-notice" id="bk-mobile-upload">
-                <p>Sign in to Brecken AI on your phone to capture or choose media. This link opens the mobile workspace. The draft on this device stays here.</p>
-                <a className="bk-link" href="/admin?board=staff&amp;tab=brecken">Open Brecken AI on this device</a>
-              </div>}
+              {mobileEntry && <MobileUploadLink />}
               {importing && <p className="bk-notice" role="status">Retrieving the selected dog’s profile photo from Gingr…</p>}
               {progress && <div className="bk-progress"><div role="status">
                 {progress.phase === "upload" ? <><span>Uploading media{progress.percent !== null ? ` · ${progress.percent}%` : "…"}</span>
@@ -463,6 +461,32 @@ export function BreckenWorkspace() {
   </main>;
 }
 
+function MobileUploadLink() {
+  const path = "/admin?board=staff&tab=brecken";
+  const [qr, setQr] = useState("");
+  useEffect(() => {
+    let active = true;
+    const pageAddress = new URL(path, window.location.origin).href;
+    async function createQr() {
+      try {
+        const { default: encoder } = await import("qrcode");
+        const svg = await encoder.toString(pageAddress, { type: "svg", margin: 3, width: 102 });
+        if (active) setQr(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+      } catch {
+        // The regular signed-in page link remains available when QR rendering fails.
+      }
+    }
+    void createQr();
+    return () => { active = false; };
+  }, []);
+  return <div className="bk-notice bk-mobile-upload" id="bk-mobile-upload">
+    {qr && <img src={qr} alt="QR code for the signed-in Brecken AI workspace" width={102} height={102} />}
+    <div><p>{qr ? "Scan the code with your phone, then sign in to capture or choose media." : "Open Brecken AI on your phone and sign in to capture or choose media."} The draft on this device stays here.</p>
+      <a className="bk-link" href={path}>Open Brecken AI</a>
+    </div>
+  </div>;
+}
+
 function DogPicker({ selected, onSelect, unassigned, onUnassigned }: {
   selected: Dog | null; onSelect: (dog: Dog | null) => void;
   unassigned: boolean; onUnassigned: (value: boolean) => void;
@@ -501,7 +525,13 @@ function DogPicker({ selected, onSelect, unassigned, onUnassigned }: {
         {lookup === "loading" && <p role="status">Searching dogs…</p>}
         {lookup === "failed" && <p role="alert">Unable to search dogs. <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></p>}
         {lookup === "forbidden" && <p role="status">Your role cannot look up dog records. <button className="bk-link" type="button" onClick={() => onUnassigned(true)}>Continue unassigned</button></p>}
-        {lookup === "ready" && (results.length ? <ul aria-label="Authorized dog results">{results.map((item) => <li key={item.id}><button type="button" onClick={() => onSelect(item)}>{item.name}{item.breed ? <small>{item.breed}</small> : null}</button></li>)}</ul> : <p role="status">No accessible dogs match this name.</p>)}
+        {lookup === "ready" && (results.length ? <>
+          <p className="sr-only" role="status">{results.length} matching dog records</p>
+          <ul aria-label="Authorized dog results">{results.map((item) => <li key={item.id}><button type="button" onClick={() => {
+            onSelect(item);
+            window.requestAnimationFrame(() => document.getElementById("bk-assessment-type")?.focus());
+          }}>{item.name}{item.breed ? <small>{item.breed}</small> : null}</button></li>)}</ul>
+        </> : <p role="status">No accessible dogs match this name.</p>)}
       </div>}</>}
   </div>;
 }
