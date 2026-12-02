@@ -347,6 +347,68 @@ async function main() {
     await page.locator(".bk-workcard").waitFor({ timeout: 60000 });
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const navIconEvidence = process.env.BRECKEN_NAV_ICON_EVIDENCE;
+    if (navIconEvidence === "before" || navIconEvidence === "after") {
+      const sidebar = page.locator(".admin-sidebar");
+      const row = sidebar.getByRole("button", { name: "Brecken AI", exact: true });
+      const icon = row.locator(".admin-nav-item__icon img, svg.admin-nav-item__icon");
+      const geometry = [];
+      async function capture(label: string) {
+        await row.waitFor({ state: "visible" });
+        await row.scrollIntoViewIfNeeded();
+        if (navIconEvidence === "after") await icon.evaluate((image) => (image as HTMLImageElement).decode());
+        const rendered = await icon.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          const image = element instanceof HTMLImageElement ? element : null;
+          return { width: rect.width, height: rect.height, imageWidth: image?.naturalWidth,
+            imageHeight: image?.naturalHeight, path: image?.getAttribute("src"), filter: style.filter };
+        });
+        if (navIconEvidence === "after") {
+          assert.deepEqual(rendered, { width: 24, height: 24, imageWidth: 277, imageHeight: 271,
+            path: "/assets/brecken/brecken-nav-icon.png", filter: "none" });
+        } else {
+          assert.equal(rendered.path, undefined);
+        }
+        geometry.push({ label, ...rendered });
+        await sidebar.screenshot({ path: join(outputDir, `${navIconEvidence}-${label}.png`), animations: "disabled", timeout: 90000 });
+      }
+      await capture("desktop-light");
+      await row.hover();
+      await capture("desktop-hover");
+      await row.focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      assert.equal(await row.evaluate((element) => element.matches(":focus-visible")), true);
+      await capture("desktop-focus");
+      await sidebar.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
+      await sidebar.locator(".admin-nav-item").first().waitFor();
+      await capture("desktop-collapsed");
+      await sidebar.getByRole("button", { name: "Expand sidebar", exact: true }).click();
+      const themeControl = page.getByRole("combobox", { name: "Theme", exact: true }).filter({ visible: true });
+      await themeControl.selectOption("dark");
+      await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+      await capture("desktop-dark");
+      const adminLink = page.getByRole("button", { name: "Super Admin", exact: true });
+      await adminLink.click();
+      await page.getByLabel("Synthetic navigation state").waitFor();
+      await capture("desktop-inactive");
+      await row.focus();
+      await page.keyboard.press("Enter");
+      await page.locator(".bk-workcard").waitFor();
+      for (const [width, height, label] of [[1024, 768, "tablet"], [390, 844, "mobile"]] as const) {
+        await page.setViewportSize({ width, height });
+        await page.getByRole("button", { name: "Open navigation menu", exact: true }).filter({ visible: true }).click();
+        await capture(label + "-drawer");
+        await row.click();
+        await page.locator(".admin-sidebar--open").waitFor({ state: "hidden" });
+        await page.locator(".bk-workcard").waitFor();
+      }
+      await writeFile(join(outputDir, `${navIconEvidence}-geometry.json`), JSON.stringify(geometry, null, 2));
+      assert.deepEqual(runtimeErrors, [], "Uncaught browser errors");
+      return;
+    }
+
     for (const [width, height] of sizes) {
       await page.setViewportSize({ width, height });
       await page.evaluate(() => window.scrollTo(0, 0));

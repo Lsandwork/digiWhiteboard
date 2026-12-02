@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Brain, ChevronDown, ChevronsLeft, ChevronsRight, HelpCircle, Menu, X } from "lucide-react";
+import { ChevronDown, ChevronsLeft, ChevronsRight, HelpCircle, Menu, X } from "lucide-react";
 import type { AdminTab } from "@/lib/admin/types";
 import { ADMIN_TABS } from "@/lib/admin/types";
 import type { AdminBoardType } from "@/lib/admin/types";
@@ -81,7 +81,20 @@ function sectionContainsActive(
 }
 
 function NavIcon({ tab }: { tab: AdminTab }) {
-  if (tab === "brecken") return <Brain className="admin-nav-item__icon h-[18px] w-[18px] shrink-0" aria-hidden />;
+  if (tab === "brecken") {
+    return (
+      <i className="admin-nav-item__icon relative h-[18px] w-[18px] shrink-0" aria-hidden>
+        <Image
+          src="/assets/brecken/brecken-nav-icon.png"
+          alt=""
+          width={24}
+          height={24}
+          unoptimized
+          className="absolute left-1/2 top-1/2 h-6 w-6 max-w-none -translate-x-1/2 -translate-y-1/2 object-contain [filter:none]"
+        />
+      </i>
+    );
+  }
   const iconSrc = MY_SHIFT_ASSETS.nav[tab] || FITDOG_TAB_ICONS[tab];
   if (iconSrc) return <FitdogDashboardIcon src={iconSrc} size={18} className="admin-nav-item__icon shrink-0" />;
   return <span className="admin-nav-item__icon inline-block h-[18px] w-[18px] shrink-0 rounded bg-white/10" aria-hidden />;
