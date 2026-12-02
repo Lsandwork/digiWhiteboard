@@ -672,6 +672,56 @@ export async function touchAgentHealth(
     .eq("id", agentId);
 }
 
+/**
+ * Persist an Ask Grok exchange. Returns schemaReady=false and no id when
+ * migration 118 is not applied — in-memory runs are not treated as durable chats.
+ */
+export async function recordConversationExchange(input: {
+  createdByAdminId: string | null;
+  title: string;
+  correlationId: string;
+  question: string;
+  answer: string;
+  agentId: IntelligenceAgentId;
+  runId: string;
+  evidence: IntelligenceEvidenceRef[];
+  uncertaintyNotes: string | null;
+}): Promise<{ conversationId: string | null; schemaReady: boolean }> {
+  const probe = await ensureIntelligenceSchemaProbe();
+  if (!probe.ready) return { conversationId: null, schemaReady: false };
+
+  const supabase = getServiceSupabase();
+  const { data: conversation, error } = await supabase
+    .from("intelligence_conversations")
+    .insert({
+      created_by_admin_id: input.createdByAdminId,
+      title: input.title.slice(0, 120),
+      correlation_id: input.correlationId
+    })
+    .select("id")
+    .maybeSingle();
+  if (error || !conversation?.id) return { conversationId: null, schemaReady: true };
+
+  const conversationId = String(conversation.id);
+  await supabase.from("intelligence_conversation_messages").insert([
+    {
+      conversation_id: conversationId,
+      role: "user",
+      content: input.question
+    },
+    {
+      conversation_id: conversationId,
+      role: "assistant",
+      agent_id: input.agentId,
+      run_id: input.runId,
+      content: input.answer,
+      evidence_json: input.evidence,
+      uncertainty_notes: input.uncertaintyNotes
+    }
+  ]);
+  return { conversationId, schemaReady: true };
+}
+
 /** Test-only helper */
 export function __resetIntelligenceMemoryForTests() {
   memory.agents = new Map(listAgentSeeds().map((agent) => [agent.id, agent]));
