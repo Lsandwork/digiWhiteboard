@@ -35,7 +35,6 @@ When staff need to change Gingr-owned records, prefer **Open in Gingr** or an ap
 - RuffOps alerts, tasks, notifications, acknowledgements
 - Shift handoff records
 - Driver / hiker operational stop events
-- Overnight rounds and wellness checks
 - Internal operational notes and special handling instructions used on the floor
 - Media metadata (files live in cloud object storage)
 - Operational incident workflow state inside RuffOps

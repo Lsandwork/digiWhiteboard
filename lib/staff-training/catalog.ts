@@ -43,15 +43,10 @@ const onQuizFinal: TrainingQuizQuestion[] = [
   },
   {
     id: "on-q3",
-    prompt: "Can the overnight login open Overnight Command rounds UI?",
-    choices: [
-      "No — that tab is for management roles; follow site procedure",
-      "Yes — always",
-      "Only on weekends",
-      "Only after enabling Front Desk Command"
-    ],
+    prompt: "Where do you document feeding, medication, and morning handoff notes?",
+    choices: ["Team Log", "Lobby slideshow", "CAST-TV playlist", "Marketing promotions"],
     correctIndex: 0,
-    explanation: "Verified: overnight role is not whitelisted for overnight_command."
+    explanation: "Team Log is where overnight handoff notes live for Front Desk."
   }
 ];
 
@@ -282,8 +277,8 @@ const STAFF_TRAINING_COURSE_DEFS: TrainingCourseDef[] = [
         narrationScript: on.ON_NAVIGATION,
         guidedSteps: [{ title: "Sidebar tour", body: "Open each tab once.", adminTab: "my_shift" }],
         verificationNotes: [
-          "overnight_command and shift_handoff tabs are not available to the overnight login.",
-          "Structured meds/feeding fields live on management handoff UI—document in Team Log when your site requires."
+          "Shift Handoff is not on the overnight login. Document feeding and medication in Team Log.",
+          "Body Checks stays on the overnight panel for dogs in care."
         ]
       },
       {

@@ -54,7 +54,6 @@ export function skipDashboardBackgroundHydrate(board: AdminBoardType, tab: strin
     tab === "my_shift" ||
     tab === "front_desk_command" ||
     tab === "yard_command" ||
-    tab === "overnight_command" ||
     tab === "trainer_ops" ||
     tab === "shift_handoff" ||
     tab === "fitdog_alerts" ||

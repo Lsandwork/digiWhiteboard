@@ -223,7 +223,6 @@ const TAB_LABELS: Record<AdminTab, string> = {
   front_desk_command: "Front Desk Command",
   yard_command: "Yard Command",
   driver_mode: "Driver / Hiker Mode",
-  overnight_command: "Overnight Command",
   trainer_ops: "Trainer Ops",
   ops_system_health: "System Health & Debugging",
   shift_handoff: "Shift Handoff",
@@ -244,7 +243,6 @@ const TAB_DESCRIPTIONS: Partial<Record<AdminTab, string>> = {
   front_desk_command: "Arriving, ready for pickup, checkout, and owner contact speed lane.",
   yard_command: "Yard occupancy and next actions for Team Leads.",
   driver_mode: "Mobile next-stop workflow with offline-safe completion.",
-  overnight_command: "Overnight rounds, meds, and escalation.",
   trainer_ops: "Training session ops around Gingr bookings.",
   ops_system_health:
     "Live observability, route audits, integration failures, and Cursor debug evidence — without secrets.",
@@ -477,7 +475,6 @@ export function buildAdminNav(visibleTabs: AdminTab[], board: AdminBoardType): N
             "ops_command_center",
             "front_desk_command",
             "yard_command",
-            "overnight_command",
             "trainer_ops",
             "shift_handoff",
             // Flat Dashboard leaf — one click opens Commissions (no nested section).

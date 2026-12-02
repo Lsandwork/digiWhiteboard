@@ -38,7 +38,6 @@ for (const tab of [
   "package_group_walks",
   "bulk_photo_upload",
   "users",
-  "overnight_command",
   "ops_command_center",
   "staff_directory"
 ] as const) {
