@@ -9,7 +9,9 @@ type UnknownRecord = Record<string, unknown>;
  * notes, payment fields — never leaves the server.
  *
  * `GET /api/live-board` and `GET /api/board/checkouts` load rows with the service role, which bypasses
- * RLS. This allowlist is the response boundary. Caller role does not widen it.
+ * RLS. The public projection is the response boundary for unsigned, demo, and lobby callers.
+ * A signed-in staff session may also receive the operational card fields. Neither projection
+ * returns notes, medical flags, contact, payment, or the full Gingr record.
  */
 const SCALAR_KEYS = new Set<string>([
   "source",
@@ -72,26 +74,6 @@ const PHOTO_KEYS = new Set<string>(photoKeys);
 const PHOTO_URL_FIELDS = ["url", "href", "src", "path", "link", "original", "large", "medium", "small"];
 const NESTED_KEYS = new Set<string>(["entity_data", "payload", "record", "reservation", "animal"]);
 const MAX_DEPTH = 3;
-
-/** Dog columns the staff and lobby boards paint or use to time a card. */
-const DOG_FIELD_KEYS = [
-  "id",
-  "gingr_reservation_id",
-  "gingr_animal_id",
-  "animal_name",
-  "owner_name",
-  "photo_url",
-  "reservation_type",
-  "current_status",
-  "display_status",
-  "room",
-  "status_started_at",
-  "completed_at",
-  "display_until",
-  "last_seen_from_gingr_at",
-  "hidden",
-  "updated_at"
-] as const;
 
 /** Flag keys the board reads. Medical, payment, and contact flags stay on the server. */
 const FLAG_KEYS = new Set<string>(["source", "status_string", "checkout_prompted"]);
@@ -219,7 +201,10 @@ function copyScalar(value: unknown): string | number | boolean | null | undefine
   return value;
 }
 
-function allowlistDebug(debug: LiveBoardResponse["debug"]): LiveBoardResponse["debug"] | undefined {
+function allowlistDebug(
+  debug: LiveBoardResponse["debug"],
+  audience: "public" | "staff"
+): LiveBoardResponse["debug"] | undefined {
   if (!debug) return undefined;
   const out: NonNullable<LiveBoardResponse["debug"]> = { mode: debug.mode };
   const record = debug as UnknownRecord;
@@ -249,7 +234,7 @@ function allowlistDebug(debug: LiveBoardResponse["debug"]): LiveBoardResponse["d
     }
     out.gingr_sync = sync;
   }
-  if (Array.isArray(debug.filtered_checkout_reasons)) {
+  if (audience === "staff" && Array.isArray(debug.filtered_checkout_reasons)) {
     out.filtered_checkout_reasons = debug.filtered_checkout_reasons.slice(0, 8).map((item) => ({
       reservation_id: typeof item.reservation_id === "string" ? item.reservation_id : null,
       animal_id: typeof item.animal_id === "string" ? item.animal_id : null,
@@ -259,41 +244,90 @@ function allowlistDebug(debug: LiveBoardResponse["debug"]): LiveBoardResponse["d
   return out;
 }
 
-/**
- * Explicit dog allowlist. Service-role rows include notes, flags, and the Gingr record.
- * Callers receive only the operational card fields, with `notes` cleared.
- */
-export function toPublicBoardDog<T extends LiveDog>(dog: T): T {
+const PUBLIC_DOG_KEYS = [
+  "animal_name",
+  "photo_url",
+  "reservation_type",
+  "current_status",
+  "display_status",
+  "status_started_at",
+  "display_until",
+  "updated_at"
+] as const;
+
+/** Staff card still paints the owner display name, room, and the checkout instruction. */
+const STAFF_DOG_KEYS = [
+  ...PUBLIC_DOG_KEYS,
+  "id",
+  "gingr_reservation_id",
+  "gingr_animal_id",
+  "room",
+  "hidden",
+  "completed_at",
+  "last_seen_from_gingr_at"
+] as const;
+
+export const STAFF_CHECKOUT_INSTRUCTION = "Put in checkout box";
+
+function copyDogFields(dog: LiveDog, keys: readonly string[]) {
   const source = dog as unknown as UnknownRecord;
-  const projected: UnknownRecord = {
-    notes: null,
-    flags: allowlistFlags(dog.flags),
-    raw_payload: toPublicRawPayload(dog.raw_payload)
-  };
-  for (const key of DOG_FIELD_KEYS) {
-    if (key === "owner_name") {
-      projected.owner_name = displayOwnerName(typeof source.owner_name === "string" ? source.owner_name : null);
-      continue;
-    }
+  const projected: UnknownRecord = {};
+  for (const key of keys) {
     if (key in source) projected[key] = source[key];
   }
-  return projected as T;
+  return projected;
+}
+
+/**
+ * Lobby and unsigned callers. Dog name, photo, reservation type, status, and
+ * announcement timing only. No owner name, notes, flags, ids, or Gingr payload.
+ */
+export function toPublicBoardDog<T extends LiveDog>(dog: T): T {
+  return copyDogFields(dog, PUBLIC_DOG_KEYS) as T;
 }
 
 export function toPublicBoardDogs<T extends LiveDog>(dogs: T[]): T[] {
   return dogs.map(toPublicBoardDog);
 }
 
-/** Same projection for every caller. A session, display token, or service-role read does not add fields. */
-export function toPublicLiveBoardResponse(response: LiveBoardResponse): LiveBoardResponse {
+/**
+ * Signed-in staff. Keeps the checkout instruction and the owner display name.
+ * Notes, medical flags, contact, payment, and the raw Gingr record stay off.
+ */
+export function toStaffBoardDog<T extends LiveDog>(dog: T): T {
+  const source = dog as unknown as UnknownRecord;
+  const projected = copyDogFields(dog, STAFF_DOG_KEYS);
+  projected.owner_name = displayOwnerName(typeof source.owner_name === "string" ? source.owner_name : null);
+  projected.notes = null;
+  projected.flags = allowlistFlags(dog.flags);
+  projected.raw_payload = toPublicRawPayload(dog.raw_payload);
+  projected.checkout_instruction =
+    dog.display_status === "checking_out" ? STAFF_CHECKOUT_INSTRUCTION : null;
+  return projected as T;
+}
+
+export function toStaffBoardDogs<T extends LiveDog>(dogs: T[]): T[] {
+  return dogs.map(toStaffBoardDog);
+}
+
+export function projectLiveBoardResponse(
+  response: LiveBoardResponse,
+  audience: "public" | "staff"
+): LiveBoardResponse {
+  const project = audience === "staff" ? toStaffBoardDogs : toPublicBoardDogs;
   return {
-    checking_in: toPublicBoardDogs(response.checking_in),
-    checking_out: toPublicBoardDogs(response.checking_out),
+    checking_in: project(response.checking_in),
+    checking_out: project(response.checking_out),
     counts: response.counts,
     last_updated: response.last_updated,
     ...(response.error ? { error: toPublicBoardError(response.error) } : {}),
     ...(typeof response.basket_filtered === "boolean" ? { basket_filtered: response.basket_filtered } : {}),
     ...(typeof response.stale === "boolean" ? { stale: response.stale } : {}),
-    ...(response.debug ? { debug: allowlistDebug(response.debug) } : {})
+    ...(response.debug ? { debug: allowlistDebug(response.debug, audience) } : {})
   };
+}
+
+/** Unsigned, demo, and lobby callers. */
+export function toPublicLiveBoardResponse(response: LiveBoardResponse): LiveBoardResponse {
+  return projectLiveBoardResponse(response, "public");
 }

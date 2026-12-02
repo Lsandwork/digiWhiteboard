@@ -8,6 +8,7 @@ import { getGingrWebhookSignatureKey } from "@/lib/env";
 import { normalizeDog, resolveActiveBoardWebhookType, verifyGingrSignature, type GingrWebhookPayload } from "@/lib/gingr";
 import { shellyCheckinAlertKey, shellyCheckoutAlertKey, triggerShellyAlert } from "@/lib/shelly-alert";
 import { upsertIncidentFromGingrWebhook } from "@/lib/staff/track-incidents";
+import { sanitizeLiveTransitionRawPayload } from "@/lib/live-transition-public";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { isContinuingSameTransition, shouldHideCompletedDog } from "@/lib/transition-cleanup";
 import type { LiveDog } from "@/lib/types";
@@ -52,8 +53,7 @@ const NO_EVENT_ID = "00000000-0000-0000-0000-000000000000";
  * with forged entity_data. The audit row in gingr_webhook_events keeps it.
  */
 function boardRawPayload(payload: GingrWebhookPayload, extra: Record<string, unknown> = {}) {
-  const { signature: _signature, ...rest } = payload;
-  return { ...rest, ...extra };
+  return sanitizeLiveTransitionRawPayload({ ...payload, ...extra }) ?? {};
 }
 
 async function recordWebhookEvent(

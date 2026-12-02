@@ -3,7 +3,9 @@ import { NextResponse } from "next/server";
 import { enrichStaffBoardAnimalPhotos, fillAndPersistMissingAnimalPhotos, collectMissingPhotoAnimalIds } from "@/lib/board-animal-photos";
 import { applyStoredAnimalPhotos } from "@/lib/animal-photo-store";
 import { resolveDogPhotoUrl } from "@/lib/board-utils";
-import { toPublicBoardError, toPublicLiveBoardResponse } from "@/lib/board-public-dog";
+import { getAdminSessionFromRequest } from "@/lib/admin/session";
+import { liveBoardAudienceFromSession } from "@/lib/board-audience";
+import { projectLiveBoardResponse, toPublicBoardError } from "@/lib/board-public-dog";
 import {
   buildGingrCheckoutKeySet,
   includePromptedCheckoutInBoard,
@@ -188,6 +190,7 @@ async function loadSupabaseBoardRows(supabase: ReturnType<typeof getServiceSupab
 export async function GET(request: Request) {
   const searchParams = new URL(request.url).searchParams;
   const debugBoard = searchParams.get("debugBoard") === "1";
+  const audience = liveBoardAudienceFromSession(getAdminSessionFromRequest(request));
   const now = new Date();
 
   const envCheck = getBoardEnvCheck();
@@ -430,9 +433,8 @@ export async function GET(request: Request) {
         : {})
     };
 
-    const safe = toPublicLiveBoardResponse(built);
-    setTtlCache(LIVE_BOARD_LAST_GOOD_KEY, safe, 120_000);
-    return safe;
+    setTtlCache(LIVE_BOARD_LAST_GOOD_KEY, built, 120_000);
+    return built;
     };
 
     const response = debugBoard
@@ -451,8 +453,8 @@ export async function GET(request: Request) {
       checkingIn: response.checking_in.length,
       checkingOut: response.checking_out.length
     });
-    // service_role reads notes, flags, and the Gingr record. The allowlist runs for every caller.
-    return NextResponse.json(toPublicLiveBoardResponse(response), {
+    // service_role reads notes, flags, and the Gingr record. Project at the HTTP edge so the cache can serve both audiences.
+    return NextResponse.json(projectLiveBoardResponse(response, audience), {
       headers: { "cache-control": "private, no-store, max-age=0" }
     });
   } catch (error) {
@@ -462,7 +464,7 @@ export async function GET(request: Request) {
     debugBoardLog(debugBoard, "live-board failed", { error: message, hasLastGood: Boolean(lastGood) });
     if (lastGood) {
       return NextResponse.json(
-        toPublicLiveBoardResponse({ ...lastGood, stale: true, error: message }),
+        projectLiveBoardResponse({ ...lastGood, stale: true, error: message }, audience),
         { status: 200, headers: { "cache-control": "private, max-age=1" } }
       );
     }

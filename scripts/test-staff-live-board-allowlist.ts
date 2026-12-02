@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { normalizeBoardDog } from "../lib/board-dog";
-import { toPublicBoardError, toPublicLiveBoardResponse } from "../lib/board-public-dog";
+import { liveBoardAudienceFromSession } from "../lib/board-audience";
+import { projectLiveBoardResponse, STAFF_CHECKOUT_INSTRUCTION, toPublicBoardError } from "../lib/board-public-dog";
+import { sanitizeLiveTransitionRawPayload } from "../lib/live-transition-public";
 import { isPromptedCheckoutDog } from "../lib/checkout-prompt";
 import type { LiveBoardResponse, LiveDog } from "../lib/types";
 
@@ -21,7 +23,7 @@ const SECRET_MARKERS = [
   "current_balance"
 ];
 
-const audiences = ["unauthenticated", "public_display", "unauthorized_role", "staff"] as const;
+const publicAudiences = ["unauthenticated", "public_display", "demo", "missing_role"] as const;
 
 function source(relativePath: string) {
   return readFileSync(join(process.cwd(), relativePath), "utf8");
@@ -188,23 +190,29 @@ const built = {
   }
 } as LiveBoardResponse & Record<string, unknown>;
 
-const projectedByAudience = Object.fromEntries(
-  audiences.map((audience) => [audience, toPublicLiveBoardResponse(built)])
-) as Record<(typeof audiences)[number], LiveBoardResponse>;
+assert.equal(liveBoardAudienceFromSession(null), "public");
+assert.equal(liveBoardAudienceFromSession({ role: "daycare", isDemo: true, email: "guest@demo.com" }), "public");
+assert.equal(liveBoardAudienceFromSession({ role: "daycare", email: "guest@demo.com" }), "public");
+assert.equal(liveBoardAudienceFromSession({ role: "   ", email: "handler@fitdog.com" }), "public");
+assert.equal(liveBoardAudienceFromSession({ role: "daycare", email: "handler@fitdog.com" }), "staff");
 
-const staff = projectedByAudience.staff;
-const unauthenticated = projectedByAudience.unauthenticated;
+const publicResponse = projectLiveBoardResponse(built, "public");
+const staff = projectLiveBoardResponse(built, "staff");
+const projectedByAudience = {
+  unauthenticated: publicResponse,
+  public_display: publicResponse,
+  demo: publicResponse,
+  missing_role: publicResponse,
+  staff
+} as const;
 
-assert.deepEqual(unauthenticated, staff, "unauthenticated visitors get the same allowlisted body as staff");
-assert.deepEqual(projectedByAudience.public_display, staff, "public displays get the same allowlisted body as staff");
-assert.deepEqual(
-  projectedByAudience.unauthorized_role,
-  staff,
-  "an unauthorized role does not receive a wider payload"
-);
+assert.notDeepEqual(publicResponse, staff, "staff receive the operational card that public callers do not");
+for (const audience of publicAudiences) {
+  assert.deepEqual(projectedByAudience[audience], publicResponse, `${audience} stays on the public projection`);
+}
 
-for (const audience of audiences) {
-  const serialized = JSON.stringify(projectedByAudience[audience]);
+for (const [audience, body] of Object.entries(projectedByAudience)) {
+  const serialized = JSON.stringify(body);
   for (const marker of SECRET_MARKERS) {
     assert.ok(!serialized.includes(marker), `${audience} response must not include ${marker}`);
   }
@@ -213,6 +221,23 @@ for (const audience of audiences) {
   assert.ok(!serialized.includes("stripe_customer_id"), `${audience} response must not include a payment key`);
   assert.ok(!serialized.includes("\"meds\""), `${audience} response must not include medical flags`);
 }
+
+const publicJson = JSON.stringify(publicResponse);
+assert.ok(!publicJson.includes("Victoria"), "public response omits the owner name");
+assert.ok(!publicJson.includes("raw_payload"), "public response omits the Gingr payload");
+assert.ok(!publicJson.includes("checkout_instruction"), "checkout instructions stay off the public response");
+assert.ok(!publicJson.includes("Front Desk"), "room stays off the public response");
+assert.ok(!publicJson.includes("dog-row"), "public response omits row ids");
+assert.ok(!publicJson.includes("res-1"), "public response omits reservation ids");
+assert.ok(!publicJson.includes("animal-1"), "public response omits animal ids");
+const publicDog = publicResponse.checking_out.find((dog) => dog.animal_name === "Atlas");
+assert.ok(publicDog);
+assert.equal(publicDog.reservation_type, "Daycare");
+assert.equal(publicDog.display_status, "checking_out");
+assert.equal(publicDog.photo_url, "https://cdn.gingrapp.com/a/atlas.jpg");
+assert.equal(publicDog.status_started_at, "2026-07-01T12:00:00.000Z");
+assert.equal(publicDog.display_until, "2026-07-01T12:10:00.000Z");
+assert.equal(publicDog.updated_at, "2026-07-01T12:00:00.000Z");
 
 const staffDog = staff.checking_out.find((dog) => dog.id === "dog-row");
 assert.ok(staffDog, "staff still receive the operational checkout card");
@@ -235,6 +260,10 @@ assert.equal(
   "Labrador"
 );
 assert.equal(isPromptedCheckoutDog(staffDog), true, "checkout prompt still resolves from the allowlisted payload");
+assert.equal(
+  (staffDog as LiveDog & { checkout_instruction?: string | null }).checkout_instruction,
+  STAFF_CHECKOUT_INSTRUCTION
+);
 
 const contactDog = staff.checking_out.find((dog) => dog.id === "dog-contact-name");
 assert.equal(contactDog?.animal_name, "Beau");
@@ -262,22 +291,33 @@ assert.equal("raw_gingr" in staff, false);
 assert.equal("payment" in staff, false);
 assert.ok(JSON.stringify(serviceRoleRow).includes("cus_secret_035"), "input row is not mutated");
 
+const stored = sanitizeLiveTransitionRawPayload(serviceRoleRow.raw_payload);
+assert.ok(stored);
+assert.equal(stored.source, "gingr_webhook");
+assert.equal("signature" in stored, false);
+assert.ok(!JSON.stringify(stored).includes("owner@example.com"));
+assert.ok(!JSON.stringify(stored).includes("cus_secret_035"));
+
 const liveBoard = source("app/api/live-board/route.ts");
 const checkouts = source("app/api/board/checkouts/route.ts");
 const projector = source("lib/board-public-dog.ts");
+const webhook = source("app/api/gingr/webhook/route.ts");
 assert.match(liveBoard, /getServiceSupabase/);
-assert.match(liveBoard, /toPublicLiveBoardResponse\(response\)/);
-assert.match(liveBoard, /toPublicLiveBoardResponse\(\{ \.\.\.lastGood, stale: true, error: message \}\)/);
-assert.match(liveBoard, /toPublicLiveBoardResponse\(built\)/);
+assert.match(liveBoard, /projectLiveBoardResponse\(response, audience\)/);
+assert.match(liveBoard, /projectLiveBoardResponse\(\{ \.\.\.lastGood, stale: true, error: message \}, audience\)/);
+assert.match(liveBoard, /setTtlCache\(LIVE_BOARD_LAST_GOOD_KEY, built, 120_000\)/);
 assert.match(liveBoard, /toPublicBoardError\(message\)/);
+assert.match(liveBoard, /getAdminSessionFromRequest/);
+assert.doesNotMatch(liveBoard, /toPublicLiveBoardResponse\(built\)/);
 assert.equal(toPublicBoardError("Gingr rejected owner@example.com"), "Unable to load live board.");
 assert.equal(toPublicBoardError("Unable to load live board."), "Unable to load live board.");
-assert.doesNotMatch(liveBoard, /getAdminSessionFromRequest/);
 assert.doesNotMatch(liveBoard, /NextResponse\.json\(\s*(response|built|lastGood)\s*[,)]/);
-assert.match(checkouts, /toPublicBoardDogs\(result\.checking_in\)/);
-assert.match(checkouts, /toPublicBoardDogs\(result\.checking_out\)/);
+assert.match(checkouts, /projectLiveBoardResponse\(full, audience\)/);
+assert.match(checkouts, /setTtlCache\(LAST_GOOD_KEY, full, 120_000\)/);
+assert.match(checkouts, /projectLiveBoardResponse\(\{ \.\.\.lastGood, stale: true, error: message \}, audience\)/);
+assert.match(webhook, /sanitizeLiveTransitionRawPayload\(\{ \.\.\.payload, \.\.\.extra \}\)/);
 assert.doesNotMatch(projector, /return\s*\{\s*\.\.\.dog/);
-assert.match(projector, /DOG_FIELD_KEYS/);
-assert.match(projector, /notes:\s*null/);
+assert.match(projector, /PUBLIC_DOG_KEYS/);
+assert.match(projector, /notes\s*=\s*null/);
 
 console.log("staff live-board allowlist tests passed");
