@@ -1,4 +1,4 @@
-import { createHmac } from "crypto";
+import { createHmac, randomBytes } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSessionSecret } from "@/lib/admin/session-constants";
 
@@ -24,8 +24,12 @@ export type LoginThrottleKeys = Record<Scope, string>;
 
 type ThrottleStore = Pick<SupabaseClient, "from" | "rpc">;
 
+/** Used only to hash throttle keys when no session secret is configured. Never signs a session. */
+const throttleKeyMaterial = randomBytes(32);
+
 function hashKey(scope: Scope, value: string) {
-  return `${scope}:${createHmac("sha256", getSessionSecret()).update(`login-throttle:${scope}:${value}`).digest("base64url")}`;
+  const secret = getSessionSecret() ?? throttleKeyMaterial.toString("base64url");
+  return `${scope}:${createHmac("sha256", secret).update(`login-throttle:${scope}:${value}`).digest("base64url")}`;
 }
 
 export function loginThrottleKeys(clientIp: string, username: string): LoginThrottleKeys {

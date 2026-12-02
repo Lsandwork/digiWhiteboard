@@ -11,6 +11,7 @@ async function main() {
   const { ADMIN_SESSION_COOKIE } = await import("../lib/admin/session-constants");
   const { isAdminRequest, getEffectiveAdminRole } = await import("../lib/admin/api-auth");
   const { verifyAdminCredentials } = await import("../lib/admin/auth");
+  const { getSessionSecret } = await import("../lib/admin/session-constants");
   const { DEMO_ACCOUNTS, DEMO_EMAIL } = await import("../lib/demo/constants");
   const { isDemoModeEnabled, isDemoIdentity, isDemoRequestAllowed, isProductionRuntime } = await import("../lib/demo/policy");
   const {
@@ -101,6 +102,41 @@ async function main() {
     const enabledInProduction = await verifyAdminCredentials(account.email, localAttempt);
     assert.equal(enabledInProduction.ok, false, "enabled flag alone cannot authenticate a demo user in production");
   }
+
+  // Cloudflare production has no Vercel env vars. ENVIRONMENT=production must fail closed
+  // even when NODE_ENV is not production.
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("VERCEL_")) delete process.env[key];
+  }
+  delete process.env.NODE_ENV;
+  process.env.ENVIRONMENT = "production";
+  process.env.RUFFOPS_DEMO_MODE = "enabled";
+  process.env.RUFFOPS_DEMO_PASSWORD = localAttempt;
+  process.env.ADMIN_PASSWORD = "synthetic-emergency-admin-password";
+  assert.equal(isProductionRuntime(), true, "Cloudflare ENVIRONMENT=production is production without Vercel vars");
+  assert.equal(isDemoModeEnabled(), false);
+  for (const account of DEMO_ACCOUNTS) {
+    const cloudflareDemo = await verifyAdminCredentials(account.email, localAttempt);
+    assert.equal(cloudflareDemo.ok, false, `${account.email} cannot sign in on Cloudflare production`);
+    const emergencyBypass = await verifyAdminCredentials(account.email, "synthetic-emergency-admin-password");
+    assert.equal(emergencyBypass.ok, false, `${account.email} cannot use the emergency env password on Cloudflare`);
+  }
+  process.env.ENVIRONMENT = "preview";
+  process.env.NODE_ENV = "production";
+  assert.equal(isProductionRuntime(), false, "Cloudflare preview is not production even when NODE_ENV is production");
+  delete process.env.ENVIRONMENT;
+  process.env.ADMIN_PASSWORD = "test-only-admin-password";
+
+  const savedSessionSecret = process.env.ADMIN_SESSION_SECRET;
+  delete process.env.ADMIN_SESSION_SECRET;
+  assert.equal(getSessionSecret(), null, "missing signing secret does not fall back to a public value");
+  assert.throws(
+    () => createAdminSessionToken({ email: "synthetic-staff@example.invalid", role: "manager_admin" }),
+    /ADMIN_SESSION_SECRET is required/
+  );
+  assert.equal(verifyAdminSessionToken("not-a-session"), null, "validation fails closed without a signing secret");
+  assert.equal(await verifyAdminSessionTokenEdge("not-a-session"), null);
+  process.env.ADMIN_SESSION_SECRET = savedSessionSecret;
 
   process.env.NODE_ENV = "test";
   delete process.env.VERCEL_ENV;

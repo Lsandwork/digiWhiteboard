@@ -8,6 +8,8 @@ import {
   setAdminSessionCookie
 } from "@/lib/admin/session";
 
+process.env.ADMIN_SESSION_SECRET = "synthetic-cookie-session-secret";
+
 function setCookies(res: NextResponse) {
   return typeof res.headers.getSetCookie === "function"
     ? res.headers.getSetCookie()

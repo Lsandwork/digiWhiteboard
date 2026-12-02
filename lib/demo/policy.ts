@@ -6,10 +6,22 @@
  *
  * Production ignores that flag. A disabled, missing, or enabled flag cannot authenticate a demo user there.
  */
+function namedEnv(name: string) {
+  return process.env[name]?.trim().toLowerCase() || "";
+}
+
+/**
+ * Production on Vercel or Cloudflare. Cloudflare Workers do not set VERCEL_* ;
+ * wrangler sets ENVIRONMENT=production on the production worker and ENVIRONMENT=preview
+ * on previews. An explicit preview/development name wins so a preview build whose
+ * NODE_ENV is "production" is not treated as the production deployment.
+ */
 export function isProductionRuntime() {
-  const vercelEnv = process.env.VERCEL_ENV?.trim().toLowerCase();
-  if (vercelEnv === "production") return true;
+  const vercelEnv = namedEnv("VERCEL_ENV");
+  const cloudflareEnv = namedEnv("ENVIRONMENT");
   if (vercelEnv === "preview" || vercelEnv === "development") return false;
+  if (cloudflareEnv === "preview" || cloudflareEnv === "development") return false;
+  if (vercelEnv === "production" || cloudflareEnv === "production") return true;
   return process.env.NODE_ENV === "production";
 }
 
