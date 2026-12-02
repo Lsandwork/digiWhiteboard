@@ -201,6 +201,7 @@ const TAB_LABELS: Record<AdminTab, string> = {
   help: "Help Center",
   staff_training: "Staff Training",
   brecken: "Brecken AI",
+  intelligence_command_center: "Intelligence",
   hr_hub: "HR Records",
   hr_consult: "HR Consult",
   bulk_photo_upload: "Bulk Photo Upload",
@@ -236,6 +237,8 @@ const TAB_LABELS: Record<AdminTab, string> = {
 
 const TAB_DESCRIPTIONS: Partial<Record<AdminTab, string>> = {
   brecken: "Canine Care Intelligence — observational guidance with human review.",
+  intelligence_command_center:
+    "RuffOps Intelligence Command Center — Grok-powered multi-agent operational intelligence with evidence-backed findings.",
   checklist: "Personal handler checklist for daily shift tasks.",
   overview: "Live snapshot of alerts, HR, PIP, tasks, staffing, and board health.",
   my_shift: "Role-aware homepage with needs-attention, tasks, dogs, and alerts.",
@@ -475,6 +478,7 @@ export function buildAdminNav(visibleTabs: AdminTab[], board: AdminBoardType): N
           [
             "my_shift",
             "ops_command_center",
+            "intelligence_command_center",
             "front_desk_command",
             "yard_command",
             "overnight_command",

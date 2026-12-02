@@ -234,6 +234,28 @@ export const PERMISSION_CATEGORIES: PermissionCategory[] = [
     ]
   },
   {
+    key: "ruffops_intelligence",
+    label: "RuffOps Intelligence",
+    permissions: [
+      p(
+        "view_intelligence_command_center",
+        "Intelligence Command Center",
+        "Open the Grok-powered multi-agent Intelligence Command Center."
+      ),
+      p("ask_intelligence_grok", "Ask Grok", "Ask operational questions through Grok Command."),
+      p(
+        "approve_intelligence_actions",
+        "Approve Intelligence Actions",
+        "Approve Level 3 recommendations after human review."
+      ),
+      p(
+        "manage_intelligence_agents",
+        "Manage Intelligence Agents",
+        "Configure agent schedules, tools, budgets, and retention."
+      )
+    ]
+  },
+  {
     key: "system_data",
     label: "System & Data",
     permissions: [
