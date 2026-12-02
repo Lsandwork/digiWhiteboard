@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   CLOUDFLARE_DISPATCH_CRON,
   CLOUDFLARE_FREE_CRON_TRIGGER_LIMIT,
@@ -10,7 +10,9 @@ import {
   slotKey
 } from "../lib/cloudflare-schedule";
 import { selectFitdogCronMode, shouldBackoffFitdogSync } from "../lib/fitdog-ops/sync-guard";
-import { chooseReusableTransitionDog, isUnsignedNoiseWebhook, webhookErrorMessage } from "../lib/gingr-webhook-recovery";
+import { checkoutPreservePatch, decideCheckoutReapply } from "../lib/gingr-webhook-reconcile";
+import { chooseReusableTransitionDog, isUnsignedNoiseWebhook, webhookErrorMessage, withFastPathDisplay } from "../lib/gingr-webhook-recovery";
+import { resolveLockClaim, scheduledJobMayRun } from "../lib/scheduled-job-lock";
 
 const noon = new Date("2026-12-02T12:05:00.000Z");
 const due = jobsDueAt(noon);
@@ -21,6 +23,14 @@ assert.ok(due.some((job) => job.id === "track-incidents-sync"));
 assert.equal(due.some((job) => job.id === "route-eta-alerts"), false);
 assert.equal(due.some((job) => job.id === "fitdog-sync"), false);
 assert.equal(due.some((job) => job.id === "ruffly-jobs"), false);
+assert.equal(due.some((job) => job.id === "system-health-audit"), false);
+assert.equal(jobsDueAt(new Date("2026-12-02T02:00:00.000Z")).some((job) => job.id === "system-health-audit"), false);
+assert.equal(jobsDueAt(new Date("2026-12-02T14:00:00.000Z")).some((job) => job.id === "system-health-audit"), false);
+assert.equal(heldJobs().some((job) => job.id === "system-health-audit"), true);
+const healthCron = readFileSync("app/api/cron/system-health-audit/route.ts", "utf8");
+assert.match(healthCron, /autoFix:\s*false/);
+const healthManual = readFileSync("app/api/admin/system-health/route.ts", "utf8");
+assert.match(healthManual, /auto_fix !== false/);
 
 const held = heldJobs();
 assert.ok(held.length > 0);
@@ -99,5 +109,129 @@ const visible = chooseReusableTransitionDog(
   "res-1"
 );
 assert.ok(visible);
+
+const expiredExisting = {
+  hidden: false,
+  display_status: "checking_out",
+  display_until: "2026-12-02T12:00:00.000Z",
+  status_started_at: "2026-12-02T11:50:00.000Z",
+  completed_at: null,
+  current_status: "checking_out"
+};
+const expiredWrite = withFastPathDisplay(
+  { hidden: false, display_until: "2026-12-02T12:20:00.000Z", status_started_at: "2026-12-02T12:10:00.000Z", display_status: "checking_out" },
+  expiredExisting,
+  "checking_out",
+  new Date("2026-12-02T12:10:00.000Z")
+);
+assert.equal("hidden" in expiredWrite, false);
+assert.equal("display_until" in expiredWrite, false);
+assert.equal("status_started_at" in expiredWrite, false);
+assert.equal(
+  decideCheckoutReapply({
+    verified: true,
+    createdAt: "2026-12-02T11:50:00.000Z",
+    now: new Date("2026-12-02T12:10:00.000Z"),
+    existing: { hidden: false, display_status: "checking_out", display_until: "2026-12-02T12:00:00.000Z" }
+  }).action,
+  "skip"
+);
+
+const hiddenExisting = {
+  hidden: true,
+  display_status: "removed",
+  display_until: "2026-12-02T12:00:00.000Z",
+  status_started_at: "2026-12-02T11:55:00.000Z",
+  completed_at: null,
+  current_status: "checking_out"
+};
+const hiddenWrite = withFastPathDisplay(
+  { hidden: false, display_until: "2026-12-02T12:20:00.000Z", display_status: "checking_out", status_started_at: "2026-12-02T12:08:00.000Z" },
+  hiddenExisting,
+  "checking_out",
+  new Date("2026-12-02T12:08:00.000Z")
+);
+assert.equal("hidden" in hiddenWrite, false);
+assert.equal("display_until" in hiddenWrite, false);
+assert.equal("display_status" in hiddenWrite, false);
+const hiddenDecision = decideCheckoutReapply({
+  verified: true,
+  createdAt: "2026-12-02T12:05:00.000Z",
+  now: new Date("2026-12-02T12:08:00.000Z"),
+  existing: { hidden: true, display_status: "removed", display_until: "2026-12-02T12:00:00.000Z" }
+});
+assert.equal(hiddenDecision.action, "preserve");
+if (hiddenDecision.action === "preserve") {
+  assert.equal(hiddenDecision.hidden, true);
+  assert.equal(hiddenDecision.displayUntil, "2026-12-02T12:00:00.000Z");
+}
+const preservePatch = checkoutPreservePatch(
+  { animal_name: "Ada", owner_name: null, photo_url: null, room: null, gingr_animal_id: "a1" },
+  "2026-12-02T12:08:00.000Z"
+);
+assert.equal("hidden" in preservePatch, false);
+assert.equal("display_until" in preservePatch, false);
+assert.equal("display_status" in preservePatch, false);
+
+assert.deepEqual(
+  decideCheckoutReapply({
+    verified: false,
+    createdAt: "2026-12-02T12:08:00.000Z",
+    now: new Date("2026-12-02T12:09:00.000Z"),
+    existing: null
+  }),
+  { action: "skip", reason: "unverified" }
+);
+const openApply = decideCheckoutReapply({
+  verified: true,
+  createdAt: "2026-12-02T12:00:00.000Z",
+  now: new Date("2026-12-02T12:05:00.000Z"),
+  existing: { hidden: false, display_status: "checking_out", display_until: "2026-12-02T12:10:00.000Z" }
+});
+assert.equal(openApply.action, "apply");
+if (openApply.action === "apply") {
+  assert.equal(openApply.statusStartedAt, "2026-12-02T12:00:00.000Z");
+  assert.equal(openApply.displayUntil, "2026-12-02T12:10:00.000Z");
+}
+
+const refused = resolveLockClaim({
+  insertErrorCode: "42P01",
+  readFailed: false,
+  existing: null,
+  stealPersisted: false,
+  now: Date.parse("2026-12-02T12:00:00.000Z")
+});
+assert.equal(refused.claimed, false);
+assert.equal(scheduledJobMayRun(refused), false);
+const unread = resolveLockClaim({
+  insertErrorCode: "23505",
+  readFailed: true,
+  existing: null,
+  stealPersisted: true,
+  now: Date.parse("2026-12-02T12:00:00.000Z")
+});
+assert.equal(scheduledJobMayRun(unread), false);
+const freshConflict = resolveLockClaim({
+  insertErrorCode: "23505",
+  readFailed: false,
+  existing: { locked_at: "2026-12-02T11:59:30.000Z", finished_at: null },
+  stealPersisted: true,
+  now: Date.parse("2026-12-02T12:00:00.000Z")
+});
+assert.equal(freshConflict.claimed, false);
+const stolen = resolveLockClaim({
+  insertErrorCode: "23505",
+  readFailed: false,
+  existing: { locked_at: "2026-12-02T11:57:00.000Z", finished_at: null },
+  stealPersisted: true,
+  now: Date.parse("2026-12-02T12:00:00.000Z")
+});
+assert.equal(stolen.claimed, true);
+
+assert.equal(existsSync("supabase/migrations/119_scheduled_job_locks.sql"), true);
+assert.equal(existsSync("supabase/migrations/118_scheduled_job_locks.sql"), false);
+const lockSource = readFileSync("lib/scheduled-job-lock.ts", "utf8");
+assert.doesNotMatch(lockSource, /memoryLocks/);
+assert.match(lockSource, /migration 119/);
 
 console.log("production recovery checks passed");

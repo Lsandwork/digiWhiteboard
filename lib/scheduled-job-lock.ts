@@ -1,31 +1,43 @@
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 const STALE_LOCK_MS = 2 * 60 * 1000;
-const memoryLocks = new Map<string, number>();
 
-type LockClaim = { claimed: true; token: string; persisted: boolean } | { claimed: false; persisted: boolean };
+export type LockClaim = { claimed: true; token: string } | { claimed: false };
 
-function memoryKey(jobId: string, slot: string) {
+type LockRow = { locked_at: string; finished_at: string | null };
+
+function lockToken(jobId: string, slot: string) {
   return `${jobId}:${slot}`;
 }
 
-function claimMemory(jobId: string, slot: string, now: number): LockClaim {
-  const key = memoryKey(jobId, slot);
-  const lockedAt = memoryLocks.get(key);
-  if (lockedAt != null && now - lockedAt < STALE_LOCK_MS) return { claimed: false, persisted: false };
-  memoryLocks.set(key, now);
-  return { claimed: true, token: key, persisted: false };
-}
-
-function isMissingRelation(error: { code?: string; message?: string } | null) {
-  return error?.code === "42P01" || error?.code === "PGRST205" || Boolean(error?.message?.includes("scheduled_job_locks"));
-}
-
 /**
- * One slot per job per UTC minute. The table is optional until migration 118
- * is applied; without it, the isolate lock still stops a double dispatch
- * inside one Worker invocation.
+ * Decide whether this tick may run. A job runs only after the lock row is
+ * inserted or a stale row is updated. Any other insert failure, including a
+ * missing scheduled_job_locks table (migration 119), refuses the tick.
+ * On unique violation 23505, steal only when locked_at is stale and the
+ * follow-up read succeeded. A finished slot is not stolen.
  */
+export function resolveLockClaim(input: {
+  insertErrorCode: string | null;
+  readFailed: boolean;
+  existing: LockRow | null;
+  stealPersisted: boolean;
+  now: number;
+}): LockClaim {
+  if (input.insertErrorCode == null) return { claimed: true, token: "inserted" };
+  if (input.insertErrorCode !== "23505") return { claimed: false };
+  if (input.readFailed || !input.existing) return { claimed: false };
+  if (input.existing.finished_at) return { claimed: false };
+  const age = input.now - new Date(input.existing.locked_at).getTime();
+  if (!Number.isFinite(age) || age < STALE_LOCK_MS) return { claimed: false };
+  if (!input.stealPersisted) return { claimed: false };
+  return { claimed: true, token: "stolen" };
+}
+
+export function scheduledJobMayRun(claim: { claimed: boolean }) {
+  return claim.claimed;
+}
+
 export async function claimScheduledJobLock(jobId: string, slot: string, now = Date.now()): Promise<LockClaim> {
   const supabase = getServiceSupabase({ timeoutMs: 4_000 });
   const lockedAt = new Date(now).toISOString();
@@ -35,9 +47,11 @@ export async function claimScheduledJobLock(jobId: string, slot: string, now = D
     .select("job_id")
     .maybeSingle();
 
-  if (!inserted.error) return { claimed: true, token: memoryKey(jobId, slot), persisted: true };
-  if (isMissingRelation(inserted.error)) return claimMemory(jobId, slot, now);
-  if (inserted.error.code !== "23505") return claimMemory(jobId, slot, now);
+  if (!inserted.error) return { claimed: true, token: lockToken(jobId, slot) };
+  const insertErrorCode = inserted.error.code ?? "unknown";
+  if (insertErrorCode !== "23505") {
+    return resolveLockClaim({ insertErrorCode, readFailed: false, existing: null, stealPersisted: false, now });
+  }
 
   const existing = await supabase
     .from("scheduled_job_locks")
@@ -45,25 +59,38 @@ export async function claimScheduledJobLock(jobId: string, slot: string, now = D
     .eq("job_id", jobId)
     .eq("slot_key", slot)
     .maybeSingle();
-  if (existing.error || !existing.data) return { claimed: false, persisted: true };
-  if (existing.data.finished_at) return { claimed: false, persisted: true };
-  const age = now - new Date(String(existing.data.locked_at)).getTime();
-  if (!Number.isFinite(age) || age < STALE_LOCK_MS) return { claimed: false, persisted: true };
+  const row = (existing.data as LockRow | null) ?? null;
+  const readFailed = Boolean(existing.error) || !row;
+  const preview = resolveLockClaim({
+    insertErrorCode,
+    readFailed,
+    existing: row,
+    stealPersisted: true,
+    now
+  });
+  if (!preview.claimed || !row) return { claimed: false };
 
   const stolen = await supabase
     .from("scheduled_job_locks")
     .update({ locked_at: lockedAt, status: "running", finished_at: null, detail: "Stole a stale lock." })
     .eq("job_id", jobId)
     .eq("slot_key", slot)
-    .eq("locked_at", existing.data.locked_at)
+    .eq("locked_at", row.locked_at)
+    .is("finished_at", null)
     .select("job_id")
     .maybeSingle();
-  if (stolen.data) return { claimed: true, token: memoryKey(jobId, slot), persisted: true };
-  return { claimed: false, persisted: true };
+  const decision = resolveLockClaim({
+    insertErrorCode,
+    readFailed: false,
+    existing: row,
+    stealPersisted: Boolean(stolen.data) && !stolen.error,
+    now
+  });
+  if (!decision.claimed) return { claimed: false };
+  return { claimed: true, token: lockToken(jobId, slot) };
 }
 
 export async function finishScheduledJobLock(jobId: string, slot: string, status: "completed" | "failed", detail: string) {
-  memoryLocks.delete(memoryKey(jobId, slot));
   const supabase = getServiceSupabase({ timeoutMs: 4_000 });
   await supabase
     .from("scheduled_job_locks")

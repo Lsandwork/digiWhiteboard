@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { jobsDueAt, slotKey } from "@/lib/cloudflare-schedule";
 import { isAuthorizedCron } from "@/lib/cron-auth";
-import { claimScheduledJobLock, finishScheduledJobLock } from "@/lib/scheduled-job-lock";
+import { claimScheduledJobLock, finishScheduledJobLock, scheduledJobMayRun } from "@/lib/scheduled-job-lock";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -42,8 +42,10 @@ export async function GET(request: Request) {
 
   for (const job of due) {
     const lock = await claimScheduledJobLock(job.id, slot, now.getTime());
-    if (!lock.claimed) {
-      results.push({ id: job.id, ok: true, skipped: "locked" });
+    // A missing table, a failed read, or a live lock all return claimed false.
+    // The tick does not run unless the lock row was persisted.
+    if (!scheduledJobMayRun(lock)) {
+      results.push({ id: job.id, ok: true, skipped: "not-claimed" });
       continue;
     }
     try {

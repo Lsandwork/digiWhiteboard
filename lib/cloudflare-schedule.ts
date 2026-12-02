@@ -67,8 +67,8 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
     path: "/api/cron/system-health-audit",
     minute: 0,
     hour: [2, 14],
-    runAutomatically: true,
-    heldBecause: null
+    runAutomatically: false,
+    heldBecause: "Unattended auto-fix can hide dogs. Run it from the admin screen."
   },
   {
     id: "track-incidents-sync",

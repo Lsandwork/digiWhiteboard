@@ -1,8 +1,7 @@
 import { after } from "next/server";
 import { NextResponse } from "next/server";
-import { resolveActiveCheckinDisplayUntil, shouldExpireCheckinDog } from "@/lib/checkin-display";
-import { resolveActiveCheckoutDisplayUntil, shouldExpireCheckoutDog } from "@/lib/checkout-display";
 import { invalidateBoardTransitionCaches } from "@/lib/board-settings-cache";
+import { resolveActiveCheckoutDisplayUntil } from "@/lib/checkout-display";
 import { invalidateLatestGingrWebhookCache } from "@/lib/gingr-webhook-latest";
 import { getGingrWebhookSignatureKey } from "@/lib/env";
 import { normalizeDog, resolveActiveBoardWebhookType, verifyGingrSignature, type GingrWebhookPayload } from "@/lib/gingr";
@@ -10,7 +9,8 @@ import {
   chooseReusableTransitionDog,
   isUniqueViolation,
   isUnsignedNoiseWebhook,
-  webhookErrorMessage
+  webhookErrorMessage,
+  withFastPathDisplay
 } from "@/lib/gingr-webhook-recovery";
 import { shellyCheckinAlertKey, shellyCheckoutAlertKey, triggerShellyAlert } from "@/lib/shelly-alert";
 import { upsertIncidentFromGingrWebhook } from "@/lib/staff/track-incidents";
@@ -186,36 +186,28 @@ export async function POST(request: Request) {
       const now = nowDate.toISOString();
       // Never revive a manually hidden / swept row via animal-id fallback — insert a fresh transition instead.
       const reusableExisting = chooseReusableTransitionDog(existing, dog.gingr_reservation_id);
-      const windowExpired =
-        reusableExisting &&
-        (boardWebhookType === "checking_out"
-          ? shouldExpireCheckoutDog(reusableExisting as LiveDog, nowDate)
-          : shouldExpireCheckinDog(reusableExisting as LiveDog, nowDate));
-      const continuing =
-        !windowExpired && isContinuingSameTransition(reusableExisting, boardWebhookType);
-      const statusStartedAt = continuing && reusableExisting?.status_started_at ? reusableExisting.status_started_at : now;
-      const existingUntil = continuing ? reusableExisting?.display_until : null;
-      const row = {
+      const dogFields = {
         ...dog,
         current_status: boardWebhookType,
-        display_status: boardWebhookType,
-        hidden: false,
-        status_started_at: statusStartedAt,
-        completed_at: continuing ? reusableExisting?.completed_at ?? null : null,
-        display_until:
-          boardWebhookType === "checking_out"
-            ? resolveActiveCheckoutDisplayUntil(statusStartedAt, existingUntil, nowDate)
-            : resolveActiveCheckinDisplayUntil(statusStartedAt, existingUntil, nowDate),
         last_seen_from_gingr_at: now,
         raw_payload: boardRawPayload(payload, { source: "gingr_webhook" }),
         updated_at: now
       };
+      const sameTransition = isContinuingSameTransition(reusableExisting, boardWebhookType);
+      let row = withFastPathDisplay(dogFields, reusableExisting, boardWebhookType, nowDate);
 
       const mutation = reusableExisting
         ? supabase.from("live_transition_dogs").update(row).eq("id", reusableExisting.id).select("*").single()
         : supabase.from("live_transition_dogs").insert(row).select("*").single();
       let { data: savedDog, error } = await mutation;
       if (error && isUniqueViolation(error) && dog.gingr_reservation_id) {
+        const raced = await supabase
+          .from("live_transition_dogs")
+          .select(EXISTING_DOG_COLUMNS)
+          .eq("gingr_reservation_id", dog.gingr_reservation_id)
+          .maybeSingle();
+        if (raced.error || !raced.data) throw error;
+        row = withFastPathDisplay(dogFields, raced.data as LiveDog, boardWebhookType, nowDate);
         const retry = await supabase
           .from("live_transition_dogs")
           .update(row)
@@ -267,7 +259,7 @@ export async function POST(request: Request) {
           // Ops Command Center sync must never block Gingr board ingestion.
         }
 
-        if (continuing) return;
+        if (sameTransition || !("display_until" in row)) return;
         if (await hasRecentDuplicateEvent(supabase, webhookType, entityId, eventId)) return;
 
         if (boardWebhookType === "checking_in") {

@@ -1,6 +1,7 @@
 -- Optional execution lock for the Cloudflare cron dispatcher.
--- Not applied by this change. The dispatcher keeps working without the table
--- (per-isolate lock) and uses this table once an operator runs the migration.
+-- Numbered 119 because 118_ruffops_intelligence.sql belongs to another change.
+-- Not applied by this change. If the insert fails, including when this table
+-- is absent, the dispatcher skips the job. It does not run from memory.
 
 create table if not exists public.scheduled_job_locks (
   job_id text not null,
