@@ -11,8 +11,8 @@ async function main() {
   const { ADMIN_SESSION_COOKIE } = await import("../lib/admin/session-constants");
   const { isAdminRequest, getEffectiveAdminRole } = await import("../lib/admin/api-auth");
   const { verifyAdminCredentials } = await import("../lib/admin/auth");
-  const { DEMO_EMAIL, DEMO_PASSWORD } = await import("../lib/demo/constants");
-  const { isDemoModeEnabled, isDemoIdentity, isDemoRequestAllowed } = await import("../lib/demo/policy");
+  const { DEMO_ACCOUNTS, DEMO_EMAIL } = await import("../lib/demo/constants");
+  const { isDemoModeEnabled, isDemoIdentity, isDemoRequestAllowed, isProductionRuntime } = await import("../lib/demo/policy");
   const {
     accessFromLegacyRole,
     canManageAdminUsers,
@@ -28,6 +28,20 @@ async function main() {
       headers: { ...(token ? { cookie: `${ADMIN_SESSION_COOKIE}=${token}` } : {}), ...extraHeaders }
     });
 
+  const savedNodeEnv = process.env.NODE_ENV;
+  const savedVercelEnv = process.env.VERCEL_ENV;
+  const savedDemoPassword = process.env.RUFFOPS_DEMO_PASSWORD;
+  const restoreRuntime = () => {
+    if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = savedNodeEnv;
+    if (savedVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = savedVercelEnv;
+    if (savedDemoPassword === undefined) delete process.env.RUFFOPS_DEMO_PASSWORD;
+    else process.env.RUFFOPS_DEMO_PASSWORD = savedDemoPassword;
+  };
+  process.env.NODE_ENV = "test";
+  delete process.env.VERCEL_ENV;
+
   // --- Demo mode is off unless the server explicitly enables it.
   assert.equal(isDemoModeEnabled(), false, "demo mode defaults to disabled");
   for (const value of ["", "true", "1", "yes", "ENABLE"]) {
@@ -40,8 +54,58 @@ async function main() {
   assert.equal(isDemoIdentity({ isDemo: true, email: "x@fitdog.com" }), true);
   assert.equal(isDemoIdentity({ email: "lonnie@fitdog.com" }), false);
 
-  const demoLoginDisabled = await verifyAdminCredentials(DEMO_EMAIL, DEMO_PASSWORD);
-  assert.equal(demoLoginDisabled.ok, false, "hardcoded demo credential rejected when demo mode is disabled");
+  process.env.NODE_ENV = "test";
+  delete process.env.VERCEL_ENV;
+  delete process.env.RUFFOPS_DEMO_PASSWORD;
+  const localAttempt = "local-only-demo-secret";
+  assert.equal(DEMO_ACCOUNTS.length, 9, "nine demo accounts are covered");
+  for (const account of DEMO_ACCOUNTS) {
+    const denied = await verifyAdminCredentials(account.email, localAttempt);
+    assert.equal(denied.ok, false, `${account.email} rejected when demo mode is disabled`);
+  }
+
+  // Production cannot authenticate as a demo user via a disabled flag alone,
+  // and an enabled flag is not enough either.
+  const disabledFlags = [undefined, "", "disabled", "false", "0", "off", "no", "true", "1", "yes"] as const;
+  for (const flag of disabledFlags) {
+    if (flag === undefined) delete process.env.RUFFOPS_DEMO_MODE;
+    else process.env.RUFFOPS_DEMO_MODE = flag;
+    for (const [nodeEnv, vercelEnv] of [
+      ["production", "production"],
+      ["production", undefined],
+      ["development", "production"]
+    ] as const) {
+      process.env.NODE_ENV = nodeEnv;
+      if (vercelEnv === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = vercelEnv;
+      assert.equal(isProductionRuntime(), true, `${nodeEnv}/${vercelEnv ?? "unset"} is production`);
+      assert.equal(isDemoModeEnabled(), false, "production ignores the demo flag");
+      process.env.RUFFOPS_DEMO_PASSWORD = localAttempt;
+      for (const account of DEMO_ACCOUNTS) {
+        const result = await verifyAdminCredentials(account.email, localAttempt);
+        assert.equal(
+          result.ok,
+          false,
+          `production rejects ${account.email} when RUFFOPS_DEMO_MODE=${JSON.stringify(flag)}`
+        );
+        assert.equal(result.source, "demo");
+      }
+    }
+  }
+
+  process.env.NODE_ENV = "production";
+  process.env.VERCEL_ENV = "production";
+  process.env.RUFFOPS_DEMO_MODE = "enabled";
+  process.env.RUFFOPS_DEMO_PASSWORD = localAttempt;
+  for (const account of DEMO_ACCOUNTS) {
+    const enabledInProduction = await verifyAdminCredentials(account.email, localAttempt);
+    assert.equal(enabledInProduction.ok, false, "enabled flag alone cannot authenticate a demo user in production");
+  }
+
+  process.env.NODE_ENV = "test";
+  delete process.env.VERCEL_ENV;
+  delete process.env.RUFFOPS_DEMO_MODE;
+  delete process.env.RUFFOPS_DEMO_PASSWORD;
 
   const demoToken = createAdminSessionToken({ email: DEMO_EMAIL, role: "owner_admin", isDemo: true, demoRole: "owner_admin" });
   const forgedDemoFlagToken = createAdminSessionToken({ email: "investor@demo.com", role: "owner_admin" });
@@ -53,9 +117,19 @@ async function main() {
   assert.ok(verifyAdminSessionToken(realToken), "regular sessions unaffected");
   assert.ok(await verifyAdminSessionTokenEdge(realToken), "regular sessions unaffected (edge)");
 
+  process.env.NODE_ENV = "test";
+  delete process.env.VERCEL_ENV;
   process.env.RUFFOPS_DEMO_MODE = "enabled";
-  const demoLoginEnabled = await verifyAdminCredentials(DEMO_EMAIL, DEMO_PASSWORD);
-  assert.equal(demoLoginEnabled.ok, true, "demo login works only when explicitly enabled");
+  delete process.env.RUFFOPS_DEMO_PASSWORD;
+  const missingSecret = await verifyAdminCredentials(DEMO_EMAIL, localAttempt);
+  assert.equal(missingSecret.ok, false, "demo login has no password built into the repo");
+  process.env.RUFFOPS_DEMO_PASSWORD = localAttempt;
+  const demoLoginEnabled = await verifyAdminCredentials(DEMO_EMAIL, localAttempt);
+  assert.equal(demoLoginEnabled.ok, true, "demo login works only outside production when explicitly enabled");
+  assert.equal(demoLoginEnabled.isDemo, true);
+  const wrongSecret = await verifyAdminCredentials(DEMO_EMAIL, "different-secret");
+  assert.equal(wrongSecret.ok, false, "a different password does not open the local sandbox");
+  delete process.env.RUFFOPS_DEMO_PASSWORD;
   assert.ok(verifyAdminSessionToken(demoToken), "demo session valid when enabled");
 
   assert.equal(isDemoRequestAllowed("GET", "/api/live-board"), true);
@@ -73,6 +147,18 @@ async function main() {
   assert.ok(getUnfilteredAdminSessionFromRequest(request("/api/admin/settings", demoToken, "PATCH")), "unfiltered helper still sees demo");
   delete process.env.RUFFOPS_DEMO_MODE;
   assert.equal(getAdminSessionFromRequest(request("/api/live-board", demoToken)), null, "demo session dead once disabled");
+  process.env.NODE_ENV = "production";
+  process.env.VERCEL_ENV = "production";
+  process.env.RUFFOPS_DEMO_MODE = "enabled";
+  assert.equal(
+    getAdminSessionFromRequest(request("/api/live-board", demoToken)),
+    null,
+    "production rejects a demo session even when the flag is enabled"
+  );
+  process.env.NODE_ENV = "test";
+  delete process.env.VERCEL_ENV;
+  delete process.env.RUFFOPS_DEMO_MODE;
+  restoreRuntime();
 
   // --- mustChangePassword is enforced server-side for API calls.
   const tempPasswordToken = createAdminSessionToken({

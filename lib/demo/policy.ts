@@ -3,8 +3,18 @@
  *
  * Demo logins are OFF unless the server sets RUFFOPS_DEMO_MODE=enabled. Never a NEXT_PUBLIC_ variable —
  * the client must not be able to turn demo access on.
+ *
+ * Production ignores that flag. A disabled, missing, or enabled flag cannot authenticate a demo user there.
  */
+export function isProductionRuntime() {
+  const vercelEnv = process.env.VERCEL_ENV?.trim().toLowerCase();
+  if (vercelEnv === "production") return true;
+  if (vercelEnv === "preview" || vercelEnv === "development") return false;
+  return process.env.NODE_ENV === "production";
+}
+
 export function isDemoModeEnabled() {
+  if (isProductionRuntime()) return false;
   return process.env.RUFFOPS_DEMO_MODE?.trim().toLowerCase() === "enabled";
 }
 

@@ -3,11 +3,6 @@ import type { GroomingPushNotice } from "@/lib/staff/grooming-push-notices";
 import type { StaffPushNotice } from "@/lib/staff/push-notices";
 
 export const DEMO_EMAIL = "demo@demo.com";
-export const DEMO_PASSWORD = "password123";
-
-/** bcrypt hash for password123 — shared by all demo accounts. */
-export const DEMO_PASSWORD_HASH =
-  "$2b$12$8PMCI0xrJlcJUNlNG36ruegMm4Z4hVZVMTEge71iAM13Z/i.cz0Cm";
 
 export type DemoAccountRole =
   | "owner_admin"
@@ -26,7 +21,7 @@ export type DemoAccount = {
   label: string;
 };
 
-/** Dedicated logins for the investor role walkthrough (password123 for all). */
+/** Dedicated logins for the investor role walkthrough. No password is stored in the repo. */
 export const DEMO_ACCOUNTS: DemoAccount[] = [
   { email: DEMO_EMAIL, fullName: "Investor Demo", role: "owner_admin", label: "Investor (all roles)" },
   { email: "demo-super@demo.com", fullName: "Super Admin Demo", role: "owner_admin", label: "Super Admin" },

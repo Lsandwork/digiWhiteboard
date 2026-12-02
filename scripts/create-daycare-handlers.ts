@@ -19,7 +19,13 @@ import { syncUserAccessFromLegacyRole } from "@/lib/admin/user-access";
 import { createStaffDirectoryMember, listStaffOps, updateStaffDirectoryMember } from "@/lib/staff/admin-ops";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
-const TEMP_PASSWORD = "password123";
+function tempPassword() {
+  const value = process.env.STAFF_TEMP_PASSWORD?.trim();
+  if (!value) {
+    throw new Error("Set STAFF_TEMP_PASSWORD before creating accounts. Do not commit it.");
+  }
+  return value;
+}
 const ROLE: AdminUserRole = "daycare";
 const DEPARTMENT = "Daycare";
 const JOB_TITLE = "Dog Handler";
@@ -56,7 +62,7 @@ async function ensureHandler(name: string) {
     const created = await createAdminUser(supabase, {
       full_name: fullName,
       email,
-      password: TEMP_PASSWORD,
+      password: tempPassword(),
       role: ROLE,
       force_password_change: true,
       created_by: null
@@ -71,7 +77,7 @@ async function ensureHandler(name: string) {
       status: "active",
       force_password_change: true
     });
-    await changeAdminUserPassword(supabase, user.id, TEMP_PASSWORD, true);
+    await changeAdminUserPassword(supabase, user.id, tempPassword(), true);
     user = await findAdminUserByEmail(supabase, email);
     if (!user) throw new Error(`Failed to reload user ${email}`);
     console.log(`  updated login ${email} (reset password + force change)`);
@@ -127,7 +133,7 @@ async function main() {
     throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in .env.local");
   }
 
-  console.log(`Creating ${PEOPLE.length} Dog Handler accounts (password: ${TEMP_PASSWORD}, force change on login)...\n`);
+  console.log(`Creating ${PEOPLE.length} Dog Handler accounts (temporary password from the environment, force change on login)...\n`);
 
   const results = [];
   for (const person of PEOPLE) {
