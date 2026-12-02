@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { toPublicBoardDog, toPublicLiveBoardResponse, toPublicRawPayload } from "../lib/board-public-dog";
+import { toPublicBoardDog, toPublicLiveBoardResponse, toPublicRawPayload, toStaffBoardDog } from "../lib/board-public-dog";
 import { resolveDogPhotoUrl } from "../lib/board-utils";
 import { isFastWebhookTransition } from "../lib/board-checkout-merge";
 import { getCheckoutFilterReason, getCheckoutPromptKey, getCheckoutPromptTimestamp, isPromptedCheckoutDog } from "../lib/checkout-prompt";
@@ -69,35 +69,62 @@ const webhookPayload = {
 };
 
 const original = dog(webhookPayload);
-const sanitized = toPublicBoardDog(original);
-const serialized = JSON.stringify(sanitized);
+const publicDog = toPublicBoardDog(original);
+const serialized = JSON.stringify(publicDog);
 
 for (const marker of SECRET_MARKERS) {
   assert.ok(!serialized.includes(marker), `public board dog must not include ${marker}`);
 }
+assert.ok(!serialized.includes("Victoria"), "public board dog must not include the owner name");
 assert.ok(!serialized.includes("\"signature\""), "signature key removed");
-assert.equal((sanitized.raw_payload as Record<string, unknown>).basket_added_by, true, "actor kept as presence only");
-assert.equal(((sanitized.raw_payload as Record<string, Record<string, unknown>>).entity_data).name, undefined);
+assert.equal("raw_payload" in publicDog, false, "public board dog omits the Gingr payload");
+assert.equal("owner_name" in publicDog, false);
+assert.equal("notes" in publicDog, false);
+assert.equal("flags" in publicDog, false);
+assert.equal("id" in publicDog, false);
+assert.equal("gingr_reservation_id" in publicDog, false);
+assert.equal("gingr_animal_id" in publicDog, false);
+assert.equal("room" in publicDog, false);
+assert.equal(publicDog.animal_name, "Atlas");
+assert.equal(publicDog.photo_url, null);
+assert.equal(publicDog.reservation_type, "Daycare");
+assert.equal(publicDog.display_status, "checking_out");
+assert.equal(publicDog.current_status, "checking_out");
+assert.equal(publicDog.status_started_at, original.status_started_at);
+assert.equal(publicDog.display_until, original.display_until);
+assert.equal(publicDog.updated_at, original.updated_at);
+
+const staffDog = toStaffBoardDog(original);
+const staffSerialized = JSON.stringify(staffDog);
+for (const marker of SECRET_MARKERS) {
+  assert.ok(!staffSerialized.includes(marker), `staff board dog must not include ${marker}`);
+}
+assert.equal((staffDog.raw_payload as Record<string, unknown>).basket_added_by, true, "actor kept as presence only");
+assert.equal(((staffDog.raw_payload as Record<string, Record<string, unknown>>).entity_data).name, undefined);
 assert.equal(
-  ((sanitized.raw_payload as Record<string, Record<string, Record<string, unknown>>>).entity_data.animal).name,
+  ((staffDog.raw_payload as Record<string, Record<string, Record<string, unknown>>>).entity_data.animal).name,
   "Atlas",
   "animal name kept inside animal container"
 );
+assert.equal(staffDog.owner_name, "Victoria");
+assert.equal((staffDog as LiveDog & { checkout_instruction?: string }).checkout_instruction, "Put in checkout box");
 
-// Every browser-side reader must produce identical output on the public projection.
-assert.equal(isPromptedCheckoutDog(sanitized), isPromptedCheckoutDog(original));
-assert.equal(isPromptedCheckoutDog(sanitized), true);
-assert.equal(getCheckoutPromptTimestamp(sanitized.raw_payload), getCheckoutPromptTimestamp(original.raw_payload));
-assert.equal(getCheckoutPromptKey(sanitized), getCheckoutPromptKey(original));
-assert.equal(getCheckoutFilterReason(sanitized.raw_payload), getCheckoutFilterReason(original.raw_payload));
-assert.equal(extractLobbyBreed(sanitized), extractLobbyBreed(original));
-assert.equal(getLobbyPromptedAt(sanitized), getLobbyPromptedAt(original));
-assert.equal(resolveDogPhotoUrl(sanitized), resolveDogPhotoUrl(original));
-assert.equal(isFastWebhookTransition(sanitized), isFastWebhookTransition(original));
+// Staff projection keeps the payload keys the board uses to detect a prompted checkout.
+assert.equal(isPromptedCheckoutDog(staffDog), isPromptedCheckoutDog(original));
+assert.equal(isPromptedCheckoutDog(staffDog), true);
+assert.equal(getCheckoutPromptTimestamp(staffDog.raw_payload), getCheckoutPromptTimestamp(original.raw_payload));
+assert.equal(getCheckoutPromptKey(staffDog), getCheckoutPromptKey(original));
+assert.equal(getCheckoutFilterReason(staffDog.raw_payload), getCheckoutFilterReason(original.raw_payload));
+assert.equal(extractLobbyBreed(staffDog), extractLobbyBreed(original));
+assert.equal(getLobbyPromptedAt(staffDog), getLobbyPromptedAt(original));
+assert.equal(resolveDogPhotoUrl(staffDog), resolveDogPhotoUrl(original));
+assert.equal(isFastWebhookTransition(staffDog), isFastWebhookTransition(original));
 
 const backOfHouse = dog({ source: "gingr_back_of_house", record: { status: "Going Home", owner_email: "owner@example.com" } });
-assert.equal(toPublicBoardDog(backOfHouse).raw_payload?.source, "gingr_back_of_house");
+assert.equal("raw_payload" in toPublicBoardDog(backOfHouse), false);
+assert.equal(toStaffBoardDog(backOfHouse).raw_payload?.source, "gingr_back_of_house");
 assert.ok(!JSON.stringify(toPublicBoardDog(backOfHouse)).includes("owner@example.com"));
+assert.ok(!JSON.stringify(toStaffBoardDog(backOfHouse)).includes("owner@example.com"));
 
 assert.equal(toPublicRawPayload(null), null);
 assert.equal(toPublicRawPayload("not-an-object"), null);
@@ -116,6 +143,8 @@ const responseJson = JSON.stringify(response);
 for (const marker of SECRET_MARKERS) {
   assert.ok(!responseJson.includes(marker), `live-board response must not include ${marker}`);
 }
+assert.ok(!responseJson.includes("Victoria"), "public live-board response omits the owner name");
+assert.ok(!responseJson.includes("raw_payload"), "public live-board response omits the Gingr payload");
 assert.equal(response.counts.total, 2);
 assert.ok(JSON.stringify(original).includes("sig-abc123"), "input row is not mutated");
 

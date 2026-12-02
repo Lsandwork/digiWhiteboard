@@ -52,6 +52,11 @@ jobs:
           node --import tsx scripts/test-board-realtime-config.ts
           npm run typecheck:cloudflare
 
+      - name: Live board public response allowlist
+        run: |
+          npm run test:public-board-feed
+          npm run test:staff-live-board-allowlist
+
       # The check that actually matters for deploys — this is what failed on Vercel.
       - name: Production build
         run: npm run build

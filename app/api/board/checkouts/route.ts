@@ -10,9 +10,12 @@ import {
 import { fastCheckoutCacheTtlMs, getOrLoadFastCheckoutCache, invalidateBoardTransitionCaches } from "@/lib/board-settings-cache";
 import { fillAndPersistMissingAnimalPhotos, collectMissingPhotoAnimalIds } from "@/lib/board-animal-photos";
 import { refreshGingrBoardCache } from "@/lib/gingr-board-refresh";
+import { getAdminSessionFromRequest } from "@/lib/admin/session";
+import { liveBoardAudienceFromSession } from "@/lib/board-audience";
+import { projectLiveBoardResponse } from "@/lib/board-public-dog";
 import { debugBoardLog, getTtlCache, setTtlCache } from "@/lib/server-ttl-cache";
-import { toPublicBoardDogs } from "@/lib/board-public-dog";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import type { LiveBoardResponse } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +25,7 @@ export async function GET(request: Request) {
   const searchParams = new URL(request.url).searchParams;
   const debugBoard = searchParams.get("debugBoard") === "1";
   const fresh = searchParams.get("fresh") === "1";
+  const audience = liveBoardAudienceFromSession(getAdminSessionFromRequest(request));
   const startedAt = Date.now();
   const now = new Date();
 
@@ -32,9 +36,9 @@ export async function GET(request: Request) {
       ? await loadCheckouts()
       : await getOrLoadFastCheckoutCache("board-checkouts:fast", loadCheckouts);
     const durationMs = Date.now() - startedAt;
-    const payload = {
-      checking_in: toPublicBoardDogs(result.checking_in),
-      checking_out: toPublicBoardDogs(result.checking_out),
+    const full = {
+      checking_in: result.checking_in,
+      checking_out: result.checking_out,
       counts: {
         checking_in: result.checking_in.length,
         checking_out: result.checking_out.length,
@@ -46,7 +50,7 @@ export async function GET(request: Request) {
         ? {
             debug: {
               endpoint: "/api/board/checkouts",
-              mode: "fast_internal",
+              mode: "fast_internal" as const,
               data_source: result.data_source,
               request_duration_ms: durationMs,
               fetch_completed_at: new Date().toISOString(),
@@ -71,7 +75,7 @@ export async function GET(request: Request) {
       );
     }
     if (result.checking_in.length || result.checking_out.length) {
-      setTtlCache(LAST_GOOD_KEY, payload, 120_000);
+      setTtlCache(LAST_GOOD_KEY, full, 120_000);
     }
 
     after(async () => {
@@ -98,7 +102,7 @@ export async function GET(request: Request) {
       checkingIn: result.checking_in.length,
       checkingOut: result.checking_out.length
     });
-    return NextResponse.json(payload, {
+    return NextResponse.json(projectLiveBoardResponse(full, audience), {
       headers: {
         "cache-control": "private, no-store, max-age=0"
       }
@@ -108,35 +112,38 @@ export async function GET(request: Request) {
       await refreshGingrBoardCache().catch(() => null);
     });
     const message = error instanceof Error ? error.message : "Unable to load fast checkout board.";
-    const lastGood = getTtlCache<Record<string, unknown>>(LAST_GOOD_KEY);
+    const lastGood = getTtlCache<LiveBoardResponse>(LAST_GOOD_KEY);
     debugBoardLog(debugBoard, "fast checkouts failed", { error: message, hasLastGood: Boolean(lastGood) });
     if (lastGood) {
       return NextResponse.json(
-        { ...lastGood, stale: true, error: message },
+        projectLiveBoardResponse({ ...lastGood, stale: true, error: message }, audience),
         { status: 200, headers: { "cache-control": "private, max-age=1" } }
       );
     }
     // Return 200 empty so clients keep last-good UI instead of error-flashing.
     return NextResponse.json(
-      {
-        checking_in: [],
-        checking_out: [],
-        counts: { checking_in: 0, checking_out: 0, total: 0 },
-        last_updated: now.toISOString(),
-        basket_filtered: false,
-        stale: true,
-        error: message,
-        ...(debugBoard
-          ? {
-              debug: {
-                endpoint: "/api/board/checkouts",
-                mode: "fast_internal",
-                request_duration_ms: Date.now() - startedAt,
-                fetch_completed_at: new Date().toISOString()
+      projectLiveBoardResponse(
+        {
+          checking_in: [],
+          checking_out: [],
+          counts: { checking_in: 0, checking_out: 0, total: 0 },
+          last_updated: now.toISOString(),
+          basket_filtered: false,
+          stale: true,
+          error: message,
+          ...(debugBoard
+            ? {
+                debug: {
+                  endpoint: "/api/board/checkouts",
+                  mode: "fast_internal" as const,
+                  request_duration_ms: Date.now() - startedAt,
+                  fetch_completed_at: new Date().toISOString()
+                }
               }
-            }
-          : {})
-      },
+            : {})
+        },
+        audience
+      ),
       { status: 200, headers: { "cache-control": "private, max-age=1" } }
     );
   }
