@@ -14,8 +14,9 @@ import {
   reconcileBody,
   toggleFinding
 } from "../lib/body-checks/findings";
-import { classifyReservationPage } from "../lib/body-checks/gingr";
-import { countRoster, filterRoster, mergeRosterSources } from "../lib/body-checks/roster";
+import { classifyReservationPage, flattenReservationList, reservationPageFields } from "../lib/body-checks/gingr";
+import { countRoster, filterRoster, mapReservation, mergeRosterSources } from "../lib/body-checks/roster";
+import { pageReportsByFinding } from "../lib/body-checks/store";
 import { validateInspection } from "../lib/body-checks/validation";
 
 const root = process.cwd();
@@ -269,6 +270,73 @@ assert.equal(classifyReservationPage(1, 0, "", ""), "done");
 assert.equal(classifyReservationPage(8, 2, "new", "old", 8), "capped");
 assert.equal(classifyReservationPage(1, 2, "new", ""), "append");
 
+assert.equal("page" in reservationPageFields({ checked_in: "true", page: "9" }, 1), false);
+assert.equal(reservationPageFields({ checked_in: "true" }, 1).checked_in, "true");
+assert.equal(reservationPageFields({ checked_in: "false" }, 2).page, "2");
+assert.equal(flattenReservationList([[{ animal_id: "1" }]]).length, 1);
+assert.equal(flattenReservationList([{ animal_id: "1" }, { animal_id: "2" }]).length, 2);
+
+const flatCheckIn = mapReservation(
+  {
+    a_id: "9001",
+    animal_id: "9001",
+    animal_name: "Sample Dog",
+    o_first: "Sam",
+    o_last: "Sample",
+    image: "https://storage.googleapis.com/gingr-app-user-uploads/sample.jpg",
+    r_id: "88001",
+    type: "Daycare",
+    check_in_stamp: "2026-12-02T08:00:00-08:00",
+    check_out_stamp: "0",
+    start_date: "2026-12-02"
+  },
+  "2026-12-02",
+  true
+);
+assert.equal(flatCheckIn?.dogName, "Sample Dog");
+assert.equal(flatCheckIn?.gingrAnimalId, "9001");
+assert.equal(flatCheckIn?.photoUrl, "https://storage.googleapis.com/gingr-app-user-uploads/sample.jpg");
+assert.equal(flatCheckIn?.reservationId, "88001");
+assert.equal(flatCheckIn?.ownerName, "Sam Sample");
+assert.equal(flatCheckIn?.serviceCategory, "daycare");
+assert.equal(flatCheckIn?.checkedIn, true);
+assert.equal(flatCheckIn?.wentHomeToday, false);
+
+const firstNameOnly = mapReservation(
+  {
+    animal: { id: "42", first_name: "River" },
+    a_image: "https://storage.googleapis.com/gingr-app-user-uploads/river.jpg",
+    reservation_id: "1",
+    type: "{\"name\":\"Boarding\"}",
+    check_in_stamp: "1733140800",
+    check_out_stamp: null
+  },
+  "2026-12-02",
+  false
+);
+assert.equal(firstNameOnly?.dogName, "River");
+assert.equal(firstNameOnly?.photoUrl, "https://storage.googleapis.com/gingr-app-user-uploads/river.jpg");
+assert.equal(firstNameOnly?.serviceCategory, "boarding");
+assert.equal(firstNameOnly?.checkedIn, true);
+assert.equal(firstNameOnly?.wentHomeToday, false);
+
+const unnamed = mergeRosterSources([{ a_id: "1", image: "https://example.com/a.jpg" }], [], "2026-12-02");
+assert.equal(unnamed.rows.length, 0);
+assert.equal(unnamed.droppedMissingIdentity, 1);
+
+const findingPage = pageReportsByFinding(
+  [
+    { ears: [{ id: "clean_normal", label: "Clean / Normal" }], nails: [], bodyGrooming: [], bodyPhysical: [] },
+    { ears: [{ id: "redness", label: "Redness / Irritation" }], nails: [], bodyGrooming: [], bodyPhysical: [] },
+    { ears: [], nails: [{ id: "too_long", label: "Too Long" }], bodyGrooming: [], bodyPhysical: [] }
+  ],
+  "redness",
+  0,
+  25
+);
+assert.equal(findingPage.total, 1);
+assert.equal(findingPage.reports[0]?.ears[0]?.id, "redness");
+
 const october = pacificDayBounds("2026-10-14");
 const january = pacificDayBounds("2026-01-15");
 assert.equal(october?.start.startsWith("2026-10-14T07:00:00"), true);
@@ -329,6 +397,7 @@ assert.match(panel, /<FindingStep title="Nails"/);
 assert.match(panel, /<FindingStep title="Coat and grooming"/);
 assert.match(panel, /<FindingStep title="Physical findings"/);
 assert.match(panel, /body-checks__form-actions/);
+assert.match(panel, /droppedMissingIdentity/);
 // Double-submit protection and confirmed-save success messaging.
 assert.match(panel, /if \(!wizard \|\| submitting\) return/);
 assert.match(panel, /disabled=\{submitting\}/);
