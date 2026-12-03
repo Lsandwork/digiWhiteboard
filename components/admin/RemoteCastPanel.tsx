@@ -203,7 +203,9 @@ export function RemoteCastPanel() {
     <div className="space-y-5">
       <header className="admin-card p-5">
         <h2 className="admin-page-title">Remote Whiteboard Cast</h2>
-        <p className="admin-page-subtitle">Control Fitdog lobby and staff whiteboards from anywhere.</p>
+        <p className="admin-page-subtitle">
+          Control Fitdog lobby and staff whiteboards from anywhere. This receiver pairing is separate from Staff-TV Enrollment above.
+        </p>
         <p className="mt-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-sm text-emerald-100">
           Schedule: displays auto-wake 5:30 AM–10:00 PM Pacific, 7 days a week, and go to standby overnight.
           No manual refresh is required for the morning power-on (receiver page must stay open on the TV).

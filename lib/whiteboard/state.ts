@@ -39,6 +39,17 @@ export type CastLiteDog = {
   display_status: "checking_in" | "checking_out";
   status_started_at: string | null;
   display_until: string | null;
+  /**
+   * Staff-only Fighter/Rotation row indicators. Attached at the HTTP edge when
+   * canRevealFighterRotationNotice is true. Never present on lobby/public paints.
+   * Visual rendering of this field is Oakley’s CastLiteDogCard work.
+   */
+  handling?: {
+    fighter: boolean;
+    rotation: boolean;
+    summary: string | null;
+    detail: string | null;
+  } | null;
 };
 
 export type CastLitePushNotice = {

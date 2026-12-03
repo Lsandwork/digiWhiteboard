@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
+import { clientIpFromRequest } from "@/lib/admin/rate-limit";
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { liveBoardAudienceFromSession } from "@/lib/board-audience";
 import { createStaffDisplayCredential, STAFF_DISPLAY_COOKIE, staffDisplayCookieOptions } from "@/lib/staff/staff-display-credential";
 import {
+  allowUnauthenticatedStaffDisplayEnroll,
   hashStaffDisplaySecret,
-  loadStaffDisplayEnrollmentState,
+  mutateStaffDisplayEnrollmentState,
   presentStaffDisplaySecret,
   readStaffDisplayProof,
-  saveStaffDisplayEnrollmentState
+  type PresentStaffDisplayOutcome
 } from "@/lib/staff/staff-display-enrollment";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
@@ -21,16 +23,27 @@ export async function POST(request: Request) {
 
   const session = getAdminSessionFromRequest(request);
   const actorEmail = liveBoardAudienceFromSession(session) === "staff" ? session?.email ?? null : null;
+  const secretHash = hashStaffDisplaySecret(proof);
+
+  // Unattended TVs may create pending rows; staff sessions mint enrolled credentials.
+  // Ordinary staff sessions are not required for unattended pair — and demo never counts as staff.
+  if (!actorEmail) {
+    if (!allowUnauthenticatedStaffDisplayEnroll({ clientIp: clientIpFromRequest(request), secretHash })) {
+      return NextResponse.json({ ok: false, enrolled: false }, { status: 429, headers: { "cache-control": "no-store" } });
+    }
+  }
 
   try {
     const supabase = getServiceSupabase();
-    const current = await loadStaffDisplayEnrollmentState(supabase);
-    const presented = presentStaffDisplaySecret(
-      current,
-      { secretHash: hashStaffDisplaySecret(proof), actorEmail },
-      Date.now()
-    );
-    if (presented.state !== current) await saveStaffDisplayEnrollmentState(supabase, presented.state);
+    let presented: PresentStaffDisplayOutcome | undefined;
+    await mutateStaffDisplayEnrollmentState(supabase, (current) => {
+      presented = presentStaffDisplaySecret(current, { secretHash, actorEmail }, Date.now());
+      return presented.state;
+    });
+
+    if (!presented || presented.outcome === "capacity") {
+      return NextResponse.json({ ok: false, enrolled: false }, { status: 503, headers: { "cache-control": "no-store" } });
+    }
 
     const response = NextResponse.json(
       {

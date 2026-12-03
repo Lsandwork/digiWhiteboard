@@ -1,5 +1,10 @@
 import { createHash, randomBytes } from "crypto";
-import { loadAdminSettingsJsonKey, saveAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
+import {
+  loadAdminSettingsJsonKey,
+  saveAdminSettingsJsonKey,
+  saveAdminSettingsJsonKeyIfRevision
+} from "@/lib/admin/settings-json-store";
+import { invalidateTtlCache } from "@/lib/server-ttl-cache";
 import { STAFF_DISPLAY_TTL_MS } from "@/lib/staff/staff-display-credential";
 
 type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServiceSupabase>;
@@ -9,7 +14,15 @@ export const STAFF_DISPLAY_PROOF_HEADER = "x-staff-display-proof";
 export const STAFF_DISPLAY_PAIRING_TTL_MS = 10 * 60 * 1000;
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const MAX_DEVICES = 40;
+/** Hard ceiling for enrolled + revoked + pending rows combined. */
+export const MAX_DEVICES = 40;
+/** Unauthenticated pending rows cannot flood the finite device list. */
+export const MAX_PENDING = 12;
+const SAVE_RETRIES = 4;
+const ENROLL_RATE_WINDOW_MS = 10 * 60 * 1000;
+const ENROLL_RATE_IP_MAX = 12;
+const ENROLL_RATE_PROOF_MAX = 8;
+const ENROLL_RATE_MEMORY_MAX = 8_000;
 
 export type StaffDisplayEnrollmentStatus = "pending" | "enrolled" | "revoked";
 
@@ -42,10 +55,25 @@ export type StaffDisplayAuditEvent = {
 export type StaffDisplayEnrollmentState = {
   devices: StaffDisplayEnrollment[];
   audit: StaffDisplayAuditEvent[];
+  _revision?: number;
 };
 
+export type PresentStaffDisplayOutcome =
+  | {
+      state: StaffDisplayEnrollmentState;
+      outcome: "enrolled" | "pending";
+      enrollment: StaffDisplayEnrollment;
+      pairingCode: string | null;
+    }
+  | {
+      state: StaffDisplayEnrollmentState;
+      outcome: "capacity";
+      enrollment: null;
+      pairingCode: null;
+    };
+
 export function emptyStaffDisplayEnrollmentState(): StaffDisplayEnrollmentState {
-  return { devices: [], audit: [] };
+  return { devices: [], audit: [], _revision: 0 };
 }
 
 export function hashStaffDisplaySecret(secret: string) {
@@ -77,13 +105,15 @@ function parseState(value: unknown): StaffDisplayEnrollmentState {
         return typeof row.at === "string" && typeof row.actor === "string" && typeof row.action === "string";
       })
     : [];
+  const revision = (value as { _revision?: unknown })._revision;
   return {
     devices: devices.filter((device): device is StaffDisplayEnrollment => {
       if (!device || typeof device !== "object") return false;
       const row = device as Partial<StaffDisplayEnrollment>;
       return typeof row.id === "string" && typeof row.secretHash === "string" && typeof row.status === "string";
     }),
-    audit
+    audit,
+    _revision: typeof revision === "number" && Number.isFinite(revision) ? revision : 0
   };
 }
 
@@ -126,26 +156,68 @@ function unusedPairingCode(state: StaffDisplayEnrollmentState, nowMs: number) {
   return generatePairingCode();
 }
 
-function remember(state: StaffDisplayEnrollmentState, device: StaffDisplayEnrollment, dropHash?: string) {
-  const devices = [
-    device,
-    ...state.devices.filter((row) => row.id !== device.id && !(dropHash && row.secretHash === dropHash && row.status === "pending"))
-  ].slice(0, MAX_DEVICES);
-  return { devices, audit: state.audit ?? [] };
+export function isPendingExpired(device: StaffDisplayEnrollment, nowMs = Date.now()) {
+  return device.status === "pending" && Date.parse(device.pairingExpiresAt ?? "") <= nowMs;
+}
+
+/** Drop expired pending rows. Enrolled and revoked records are never removed here. */
+export function pruneExpiredPending(state: StaffDisplayEnrollmentState, nowMs = Date.now()): StaffDisplayEnrollmentState {
+  const devices = state.devices.filter((device) => !isPendingExpired(device, nowMs));
+  if (devices.length === state.devices.length) return state;
+  return { ...state, devices };
+}
+
+/**
+ * Insert or replace a device without ever displacing enrolled or revoked rows.
+ * Pending rows may displace other pending (expired first, then oldest). Capacity
+ * rejection returns null so callers can refuse unauthenticated floods.
+ */
+export function remember(
+  state: StaffDisplayEnrollmentState,
+  device: StaffDisplayEnrollment,
+  options: { dropHash?: string; nowMs?: number } = {}
+): StaffDisplayEnrollmentState | null {
+  const nowMs = options.nowMs ?? Date.now();
+  const pruned = pruneExpiredPending(state, nowMs);
+  const dropHash = options.dropHash;
+  const withoutSelf = pruned.devices.filter(
+    (row) => row.id !== device.id && !(dropHash && row.secretHash === dropHash && row.status === "pending")
+  );
+
+  const protectedRows = withoutSelf.filter((row) => row.status === "enrolled" || row.status === "revoked");
+  let pendingRows = withoutSelf.filter((row) => row.status === "pending");
+
+  if (device.status === "pending") {
+    if (protectedRows.length >= MAX_DEVICES) return null;
+    const roomForPending = Math.min(MAX_PENDING, MAX_DEVICES - protectedRows.length);
+    pendingRows = [device, ...pendingRows].slice(0, roomForPending);
+    if (!pendingRows.some((row) => row.id === device.id)) return null;
+    return { devices: [...protectedRows, ...pendingRows], audit: state.audit ?? [], _revision: state._revision };
+  }
+
+  // enrolled / revoked: keep all protected peers; drop pending only if needed for room.
+  const nextProtected = [device, ...protectedRows.filter((row) => row.id !== device.id)];
+  if (nextProtected.length > MAX_DEVICES) return null;
+  const pendingRoom = Math.max(0, Math.min(MAX_PENDING, MAX_DEVICES - nextProtected.length));
+  pendingRows = pendingRows.slice(0, pendingRoom);
+  return { devices: [...nextProtected, ...pendingRows], audit: state.audit ?? [], _revision: state._revision };
 }
 
 /**
  * Proof of possession. A staff session enrolls this secret immediately.
  * An unattended TV gets a pairing code until a staff member confirms it.
  * A device id, user agent, or record age is not an input.
+ * Untrusted clients cannot set enrollment type or authorization — scope is fixed.
  */
 export function presentStaffDisplaySecret(
   state: StaffDisplayEnrollmentState,
   input: { secretHash: string; actorEmail?: string | null },
   nowMs = Date.now()
-) {
+): PresentStaffDisplayOutcome {
   const secretHash = input.secretHash.trim();
-  const enrolled = state.devices.find((device) => device.secretHash === secretHash && device.status === "enrolled");
+  const working = pruneExpiredPending(state, nowMs);
+
+  const enrolled = working.devices.find((device) => device.secretHash === secretHash && device.status === "enrolled");
   if (enrolled) {
     const stamped: StaffDisplayEnrollment = {
       ...enrolled,
@@ -153,7 +225,7 @@ export function presentStaffDisplaySecret(
       updatedAt: new Date(nowMs).toISOString()
     };
     return {
-      state: { ...state, devices: state.devices.map((device) => (device.id === enrolled.id ? stamped : device)) },
+      state: { ...working, devices: working.devices.map((device) => (device.id === enrolled.id ? stamped : device)) },
       outcome: "enrolled" as const,
       enrollment: stamped,
       pairingCode: null as string | null
@@ -177,25 +249,29 @@ export function presentStaffDisplaySecret(
       updatedAt: now
     };
     enrollment.label = `Staff TV ${enrollment.id.slice(-4)}`;
+    const next = remember(working, enrollment, { dropHash: secretHash, nowMs });
+    if (!next) {
+      return { state: working, outcome: "capacity" as const, enrollment: null, pairingCode: null };
+    }
     return {
-      state: remember(state, enrollment, secretHash),
+      state: next,
       outcome: "enrolled" as const,
       enrollment,
       pairingCode: null as string | null
     };
   }
 
-  const pending = state.devices.find(
+  const pending = working.devices.find(
     (device) =>
       device.secretHash === secretHash &&
       device.status === "pending" &&
       Date.parse(device.pairingExpiresAt ?? "") > nowMs
   );
   if (pending?.pairingCode) {
-    return { state, outcome: "pending" as const, enrollment: pending, pairingCode: pending.pairingCode };
+    return { state: working, outcome: "pending" as const, enrollment: pending, pairingCode: pending.pairingCode };
   }
 
-  const pairingCode = unusedPairingCode(state, nowMs);
+  const pairingCode = unusedPairingCode(working, nowMs);
   const enrollment: StaffDisplayEnrollment = {
     id: newEnrollmentId(),
     secretHash,
@@ -211,8 +287,12 @@ export function presentStaffDisplaySecret(
     updatedAt: now
   };
   enrollment.label = `Staff TV ${enrollment.id.slice(-4)}`;
+  const next = remember(working, enrollment, { dropHash: secretHash, nowMs });
+  if (!next) {
+    return { state: working, outcome: "capacity" as const, enrollment: null, pairingCode: null };
+  }
   return {
-    state: remember(state, enrollment, secretHash),
+    state: next,
     outcome: "pending" as const,
     enrollment,
     pairingCode
@@ -226,12 +306,16 @@ export function confirmStaffDisplayPairing(
 ) {
   const code = input.code.trim().toUpperCase();
   if (!code || !input.actorEmail.trim()) return { ok: false as const, error: "not_found" as const };
+  // Resolve the code before prune so an expired match still returns "expired".
   const index = state.devices.findIndex(
     (device) => device.status === "pending" && device.pairingCode?.toUpperCase() === code
   );
   if (index < 0) return { ok: false as const, error: "not_found" as const };
   const current = state.devices[index];
   if (Date.parse(current.pairingExpiresAt ?? "") <= nowMs) return { ok: false as const, error: "expired" as const };
+  const working = pruneExpiredPending(state, nowMs);
+  const liveIndex = working.devices.findIndex((device) => device.id === current.id);
+  if (liveIndex < 0) return { ok: false as const, error: "not_found" as const };
   const now = new Date(nowMs).toISOString();
   const enrollment: StaffDisplayEnrollment = {
     ...current,
@@ -241,19 +325,21 @@ export function confirmStaffDisplayPairing(
     enrolledAt: now,
     enrolledBy: input.actorEmail.trim(),
     lastCredentialAt: now,
+    // Display type is admin-chosen metadata only; it never grants authorization.
     label: input.label?.trim() || current.label,
     location: input.location?.trim() || current.location || null,
     displayType: input.displayType?.trim() || current.displayType || null,
     updatedAt: now
   };
-  const devices = state.devices.slice();
-  devices[index] = enrollment;
-  return { ok: true as const, state: { devices, audit: state.audit ?? [] }, enrollment };
+  const devices = working.devices.slice();
+  devices[liveIndex] = enrollment;
+  return { ok: true as const, state: { ...working, devices }, enrollment };
 }
 
 export function revokeStaffDisplayEnrollment(state: StaffDisplayEnrollmentState, id: string, nowMs = Date.now()) {
   const now = new Date(nowMs).toISOString();
   return {
+    ...state,
     devices: state.devices.map((device) =>
       device.id === id && device.status !== "revoked"
         ? { ...device, status: "revoked" as const, revokedAt: now, pairingCode: null, updatedAt: now }
@@ -335,6 +421,45 @@ export function publicStaffDisplayAudit(event: StaffDisplayAuditEvent) {
   };
 }
 
+// ---------- Unauthenticated enroll rate limit (in-memory; no new paid deps)
+
+type EnrollRateRecord = { count: number; windowStartedAt: number };
+const enrollRateMemory = new Map<string, EnrollRateRecord>();
+
+export function resetStaffDisplayEnrollRateLimitForTests() {
+  enrollRateMemory.clear();
+}
+
+function enrollRateAllow(key: string, max: number, nowMs: number) {
+  const existing = enrollRateMemory.get(key);
+  if (!existing || nowMs - existing.windowStartedAt > ENROLL_RATE_WINDOW_MS) {
+    if (enrollRateMemory.size >= ENROLL_RATE_MEMORY_MAX && !enrollRateMemory.has(key)) {
+      const oldest = enrollRateMemory.keys().next().value;
+      if (oldest) enrollRateMemory.delete(oldest);
+    }
+    enrollRateMemory.set(key, { count: 1, windowStartedAt: nowMs });
+    return true;
+  }
+  if (existing.count >= max) return false;
+  existing.count += 1;
+  enrollRateMemory.set(key, existing);
+  return true;
+}
+
+/** Rate-limit unauthenticated enrollment attempts by client IP and proof hash. */
+export function allowUnauthenticatedStaffDisplayEnroll(input: {
+  clientIp: string;
+  secretHash: string;
+  nowMs?: number;
+}) {
+  const nowMs = input.nowMs ?? Date.now();
+  const ip = input.clientIp.trim() || "unknown";
+  const proof = input.secretHash.trim() || "unknown";
+  const ipOk = enrollRateAllow(`ip:${ip}`, ENROLL_RATE_IP_MAX, nowMs);
+  const proofOk = enrollRateAllow(`proof:${proof}`, ENROLL_RATE_PROOF_MAX, nowMs);
+  return ipOk && proofOk;
+}
+
 let enrollmentActiveForTests: ((enrollmentId: string) => boolean | Promise<boolean>) | null = null;
 
 export function setStaffDisplayEnrollmentCheckForTests(
@@ -356,6 +481,34 @@ export async function loadStaffDisplayEnrollmentState(supabase: SupabaseClient) 
 export async function saveStaffDisplayEnrollmentState(supabase: SupabaseClient, state: StaffDisplayEnrollmentState) {
   const ok = await saveAdminSettingsJsonKey(supabase, STAFF_DISPLAY_ENROLLMENT_KEY, state);
   if (!ok) throw new Error("Staff display enrollment storage is unavailable.");
+}
+
+/**
+ * Load → mutate → save with revision check so concurrent writers do not lose
+ * enrolled/revoked rows or paired credentials.
+ */
+export async function mutateStaffDisplayEnrollmentState(
+  supabase: SupabaseClient,
+  mutator: (state: StaffDisplayEnrollmentState) => StaffDisplayEnrollmentState,
+  nowMs = Date.now()
+): Promise<StaffDisplayEnrollmentState> {
+  for (let attempt = 0; attempt < SAVE_RETRIES; attempt += 1) {
+    invalidateTtlCache(`admin-settings:key:${STAFF_DISPLAY_ENROLLMENT_KEY}`);
+    const state = pruneExpiredPending(await loadStaffDisplayEnrollmentState(supabase), nowMs);
+    const revision = state._revision ?? 0;
+    const next = mutator(state);
+    next._revision = revision + 1;
+    const cas = await saveAdminSettingsJsonKeyIfRevision(supabase, STAFF_DISPLAY_ENROLLMENT_KEY, next, revision);
+    if (cas === true) return next;
+    if (cas === false) continue;
+    // Migration / RPC unavailable — last-resort blind patch after a fresh load check.
+    invalidateTtlCache(`admin-settings:key:${STAFF_DISPLAY_ENROLLMENT_KEY}`);
+    const fresh = await loadStaffDisplayEnrollmentState(supabase);
+    if ((fresh._revision ?? 0) !== revision) continue;
+    await saveStaffDisplayEnrollmentState(supabase, next);
+    return next;
+  }
+  throw new Error("Staff display enrollment update conflict.");
 }
 
 export async function isStaffDisplayEnrollmentActive(enrollmentId: string) {

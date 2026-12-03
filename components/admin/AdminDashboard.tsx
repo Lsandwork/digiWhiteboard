@@ -1039,8 +1039,11 @@ export function AdminDashboard() {
           <>
             <StaffDisplayEnrollmentPanel />
             <section className="admin-card mt-5 p-5">
-              <h3 className="text-lg font-black admin-text-emphasis">Receiver app</h3>
-              <p className="mt-1 text-sm text-admin-muted">This pairs the separate remote-cast receiver. Staff whiteboard codes are entered above.</p>
+              <h3 className="text-lg font-black admin-text-emphasis">Remote Whiteboard Cast receiver</h3>
+              <p className="mt-1 text-sm text-admin-muted">
+                Separate product: pairs the Fitdog <span className="font-mono">/cast/receiver</span> app that remotes lobby and
+                staff whiteboards. It does not enroll a staff TV for Fighter/Rotation alerts — use Staff-TV Enrollment above.
+              </p>
               <div className="mt-4">
                 <RemoteCastPanel />
               </div>

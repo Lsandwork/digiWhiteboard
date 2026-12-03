@@ -113,15 +113,19 @@ export function StaffDisplayEnrollmentPanel() {
   return (
     <div className="space-y-5">
       <header className="admin-card p-5">
-        <h2 className="admin-page-title">Remote Cast</h2>
-        <p className="admin-page-subtitle">Manage, securely pair, monitor, and control digital whiteboard displays.</p>
+        <h2 className="admin-page-title">Staff-TV Enrollment</h2>
+        <p className="admin-page-subtitle">
+          Pair the staff whiteboard TV so it can show Fighter and Rotation alerts. This is not the Remote Whiteboard Cast receiver.
+        </p>
         <p className="mt-3 text-sm text-admin-muted">
-          Enter the code shown on the staff whiteboard. The Cast Keeper device id does not grant access. Credentials last 12 hours and can be revoked.
+          Enter the short code shown on the staff whiteboard (Admin → System → Remote Cast). Cast Keeper device ids and the
+          separate <span className="font-mono">/cast/receiver</span> pairing codes do not enroll a staff TV. Credentials last
+          12 hours and can be revoked here.
         </p>
       </header>
 
       <section className="admin-card p-5">
-        <h3 className="text-lg font-black admin-text-emphasis">Pair New Display</h3>
+        <h3 className="text-lg font-black admin-text-emphasis">Pair staff TV</h3>
         <form
           className="mt-4 grid gap-3 md:grid-cols-2"
           onSubmit={(event) => {
