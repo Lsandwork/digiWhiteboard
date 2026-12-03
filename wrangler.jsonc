@@ -1,13 +1,23 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "digiwhiteboard",
-  "main": "custom-worker.ts",
+  // The OpenNext server is a separate module. Bundling it into this entry
+  // makes startup parse ~32 MiB and intermittently exceed the 1s CPU limit.
+  "main": ".open-next/startup/index.js",
+  "no_bundle": true,
+  "base_dir": ".open-next/startup",
+  "find_additional_modules": true,
+  "rules": [
+    { "type": "ESModule", "globs": ["handler.mjs"], "fallthrough": true }
+  ],
   "compatibility_date": "2026-11-28",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "build": {
     "command": "npm run cloudflare:build:checked"
   },
-  "minify": true,
+  // The startup entry is minified by scripts/split-cloudflare-worker-startup.mjs.
+  // Wrangler cannot minify a no_bundle worker. The deploy command's --minify flag only warns.
+  "minify": false,
   // The OpenNext maps exceed the Workers version upload limit.
   "upload_source_maps": false,
   // Retain dashboard-managed runtime variables when staging a new version.
