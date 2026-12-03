@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { CastKeeperProvider, useCastKeeperContext } from "@/hooks/useCastKeeper";
+import { retainSlowHardRefresh } from "@/lib/tv-hard-refresh";
 import { TlBoardClock, useLaBoardNow } from "@/components/boards/TlBoardClock";
 import {
   currentMedicationPeriodAt,
@@ -286,6 +287,7 @@ function ServiceTableRow({ row }: { row: TlBoardAdditionalServiceRow }) {
 
 function BoardInner() {
   const castKeeper = useCastKeeperContext();
+  useEffect(() => retainSlowHardRefresh(), []);
   const now = useLaBoardNow();
   const [snapshot, setSnapshot] = useState<BoardPayload | null>(null);
   const [error, setError] = useState<string | null>(null);

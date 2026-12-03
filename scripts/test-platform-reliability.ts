@@ -23,9 +23,13 @@ function source(path: string) {
 
 {
   const board = source("components/BoardClient.tsx");
-  assert.match(board, /startVisibilityAwareInterval/);
+  assert.match(board, /bindPagePoller\("staff-board"/);
+  assert.match(board, /requestWhiteboardRefresh\("staff-board"\)/);
   const lobby = source("components/lobby/LobbyCheckoutBoard.tsx");
-  assert.match(lobby, /startVisibilityAwareInterval/);
+  assert.match(lobby, /bindPagePoller\("lobby-board"/);
+  assert.match(lobby, /requestWhiteboardRefresh\("lobby-board"\)/);
+  assert.doesNotMatch(board, /startVisibilityAwareInterval/);
+  assert.doesNotMatch(lobby, /startVisibilityAwareInterval/);
 }
 
 {
