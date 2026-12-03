@@ -6,9 +6,12 @@ import { canRevealFighterRotationNotice, gateFighterRotationNotice, noticeCarrie
 import { serializeFighterRotationNotice, type FighterRotationDogNotice } from "../lib/staff/fighter-rotation-notice";
 import {
   createStaffDisplayCredential,
+  isEstablishedStaffDisplayDevice,
   isStaffTvDocument,
+  shouldIssueInstalledStaffDisplayCookie,
   shouldIssueStaffDisplayCookie,
   STAFF_DISPLAY_COOKIE,
+  staffDisplayCookieOptions,
   verifyStaffDisplayCredential
 } from "../lib/staff/staff-display-credential";
 import { projectWhiteboardStateResponse, projectWhiteboardStateResponseForRequest } from "../lib/whiteboard/public-state";
@@ -161,6 +164,39 @@ assert.equal(
 assert.equal(shouldIssueStaffDisplayCookie({ paired: true, activeScreen: "staff" }), true);
 assert.equal(shouldIssueStaffDisplayCookie({ paired: true, activeScreen: "lobby" }), false);
 assert.equal(shouldIssueStaffDisplayCookie({ paired: false, activeScreen: "staff" }), false);
+
+const dayMs = 24 * 60 * 60 * 1000;
+const established = { displayType: "staff_whiteboard", createdAt: new Date(fixedNow - dayMs).toISOString() };
+assert.equal(isEstablishedStaffDisplayDevice(established, fixedNow), true);
+assert.equal(
+  isEstablishedStaffDisplayDevice(
+    { displayType: "staff_whiteboard", createdAt: new Date(fixedNow - dayMs + 1000).toISOString() },
+    fixedNow
+  ),
+  false
+);
+assert.equal(
+  isEstablishedStaffDisplayDevice(
+    { displayType: "lobby_whiteboard", createdAt: new Date(fixedNow - 30 * dayMs).toISOString() },
+    fixedNow
+  ),
+  false
+);
+assert.equal(isEstablishedStaffDisplayDevice(null, fixedNow), false);
+assert.equal(shouldIssueInstalledStaffDisplayCookie({ displayType: "staff_whiteboard", route: "/", installed: established }, fixedNow), true);
+assert.equal(
+  shouldIssueInstalledStaffDisplayCookie({ displayType: "staff_whiteboard", route: "/lobby/checkouts", installed: established }, fixedNow),
+  false
+);
+assert.equal(
+  shouldIssueInstalledStaffDisplayCookie({ displayType: "lobby_whiteboard", route: "/", installed: established }, fixedNow),
+  false
+);
+assert.equal(shouldIssueInstalledStaffDisplayCookie({ displayType: "staff_whiteboard", route: "/", installed: null }, fixedNow), false);
+const hostCookie = staffDisplayCookieOptions("staff.ruffops.com");
+assert.equal(hostCookie.httpOnly, true);
+assert.equal(hostCookie.path, "/");
+assert.equal(Object.hasOwn(hostCookie, "domain"), false);
 assert.equal(isStaffTvDocument({ display: "tv" }), true);
 assert.equal(isStaffTvDocument({}), false);
 assert.equal(isStaffTvDocument({}, "Mozilla/5.0 (Linux; Android 14; Google TV Streamer)"), true);
@@ -252,6 +288,11 @@ assert.equal(source("hooks/useStaffBoardOverlays.ts").includes("displayToken"), 
 assert.equal(source("components/StaffBoardPageClient.tsx").includes("embeddedDisplayToken"), false);
 assert.match(source("app/api/remote-cast/state/route.ts"), /applyStaffDisplayCookie/);
 assert.match(source("app/api/remote-cast/heartbeat/route.ts"), /applyStaffDisplayCookie/);
+const displayHeartbeat = source("app/api/displays/heartbeat/route.ts");
+assert.match(displayHeartbeat, /shouldIssueInstalledStaffDisplayCookie/);
+assert.match(displayHeartbeat, /readDisplayDeviceInstall/);
+assert.doesNotMatch(displayHeartbeat, /sec-fetch|Sec-Fetch|referer|origin/i);
+assert.doesNotMatch(displayHeartbeat, /JSON\.stringify\(\s*token/);
 
 function walk(dir: string, found: string[] = []) {
   for (const entry of readdirSync(dir)) {

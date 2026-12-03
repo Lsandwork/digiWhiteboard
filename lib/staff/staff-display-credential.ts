@@ -49,8 +49,50 @@ export function verifyStaffDisplayCredential(token: string | null | undefined, n
   }
 }
 
+/** Installed staff TVs only. A row created by this request does not qualify. */
+export const STAFF_DISPLAY_INSTALL_MIN_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Host-only. The admin session uses the same shape because a Domain=.ruffops.com
+ * cookie is dropped by the TV browsers that leave this board open.
+ */
 export function staffDisplayCookieOptions(requestHost?: string | null) {
-  return getAdminSessionCookieOptions(STAFF_DISPLAY_TTL_MS / 1000, requestHost);
+  const shared = getAdminSessionCookieOptions(STAFF_DISPLAY_TTL_MS / 1000, requestHost);
+  return {
+    httpOnly: shared.httpOnly,
+    sameSite: shared.sameSite,
+    secure: shared.secure,
+    path: shared.path,
+    maxAge: shared.maxAge
+  };
+}
+
+/**
+ * The display row must already be a staff whiteboard, and it must have been
+ * created at least a day ago. Lobby rows, new rows, and this request's
+ * display type do not qualify. The device id is not accepted from the query string.
+ */
+export function isEstablishedStaffDisplayDevice(
+  device: { displayType?: string | null; createdAt?: string | null } | null | undefined,
+  nowMs = Date.now()
+) {
+  if (!device || device.displayType !== "staff_whiteboard") return false;
+  const createdAt = Date.parse(String(device.createdAt ?? ""));
+  if (!Number.isFinite(createdAt)) return false;
+  return nowMs - createdAt >= STAFF_DISPLAY_INSTALL_MIN_AGE_MS;
+}
+
+export function shouldIssueInstalledStaffDisplayCookie(
+  input: {
+    displayType?: string | null;
+    route?: string | null;
+    installed?: { displayType?: string | null; createdAt?: string | null } | null;
+  },
+  nowMs = Date.now()
+) {
+  const path = String(input.route ?? "").split("?")[0] || "/";
+  if (input.displayType !== "staff_whiteboard" || path !== "/") return false;
+  return isEstablishedStaffDisplayDevice(input.installed, nowMs);
 }
 
 function readCookie(cookieHeader: string, name: string) {
