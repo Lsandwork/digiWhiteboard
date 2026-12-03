@@ -36,7 +36,7 @@ export function LiveStatus({ connection }: LiveStatusProps) {
       <span className={clsx("h-2.5 w-2.5 rounded-full", dotClass(connection))} />
       <div className="leading-tight">
         <div className={clsx("text-sm font-black tracking-wide", tone)}>{statusLabel(connection)}</div>
-        <div className="text-xs text-slate-400">
+        <div className="staff-wb-live__detail text-xs text-slate-400">
           {isHealthy ? "Board is active" : connection === "connecting" ? "Connecting…" : "Sync unavailable"}
         </div>
       </div>

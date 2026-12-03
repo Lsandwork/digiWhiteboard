@@ -298,6 +298,25 @@
   inset: 0;
 }
 
+.lobby-checkout-spotlight::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  right: 1.15rem;
+  bottom: 0.85rem;
+  width: 6.5rem;
+  height: 6.5rem;
+  background: url("/assets/lobby-whiteboard/light-v2/icons/svg/paw-outline.svg") center / contain no-repeat;
+  opacity: 0.09;
+  pointer-events: none;
+}
+
+.lobby-checkout-spotlight__header,
+.lobby-checkout-spotlight__stage {
+  position: relative;
+  z-index: 1;
+}
+
 html.lobby-tv-display .lobby-checkout-spotlight {
   border-radius: 0;
   padding: 1.15rem 1.75rem 1.35rem;
