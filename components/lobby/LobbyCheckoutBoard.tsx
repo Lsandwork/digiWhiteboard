@@ -27,6 +27,7 @@ import { useInFlightPoll } from "@/hooks/useInFlightPoll";
 import { useLobbyCheckoutSpotlight } from "@/hooks/useLobbyCheckoutSpotlight";
 import { runDisplaySyncTick } from "@/lib/display-sync-poller";
 import { bindPagePoller, requestWhiteboardRefresh } from "@/lib/page-poller";
+import { useWhiteboardSyncSignal } from "@/hooks/useWhiteboardSyncSignal";
 import {
   areLobbyCheckoutsDisplayEqual,
   getLobbyCheckoutMergeKey,
@@ -136,6 +137,7 @@ export function LobbyCheckoutBoard({
 }) {
   const searchParams = useSearchParams();
   const castKeeper = useCastKeeperContext();
+  useWhiteboardSyncSignal("lobby-board");
   const debugBoard = searchParams.get("debugBoard") === "1";
   const tvModeFromUrl = searchParams.get("display") !== "desktop";
   const castMode = castKeeperMode || searchParams.get("castMode") === "1" || searchParams.get("chromecast") === "1";
