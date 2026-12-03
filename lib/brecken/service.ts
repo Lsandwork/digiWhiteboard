@@ -2,20 +2,19 @@ import { createHash } from "node:crypto";
 import type { AdminSession } from "@/lib/admin/session";
 import { hasPermission } from "@/lib/admin/permissions";
 import { getUserAccess } from "@/lib/admin/user-access";
-import { analyzeFitdogImage, analyzeFitdogVideo, generateFitdogText, isGeminiConfigured } from "@/lib/ai/geminiClient";
-import { parseGeminiJson } from "@/lib/ai/fitdogAiGuards";
+import { isGeminiConfigured } from "@/lib/ai/geminiClient";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { BreckenRequestError, breckenUuid, decodeAssessmentPreferences, encodeAssessmentPreferences, type parseAssessmentPreferences } from "@/lib/brecken/assessment-input";
 import { resolveBreckenDog } from "@/lib/brecken/dogs";
-import { BRECKEN_VIDEO_FILE_WAIT_MS, BRECKEN_VIDEO_TIMEOUT_MESSAGE } from "@/lib/brecken/runtime-budget";
-import { emergencyUrgency, normalizeBreckenResult, safeFallback } from "@/lib/brecken/safety";
+import { BRECKEN_ORCHESTRATION_PROMPT_VERSION, orchestrateBreckenAssessment } from "@/lib/brecken/orchestration";
+import { deriveProactiveSignals } from "@/lib/brecken/proactive";
+import { emergencyUrgency, safeFallback } from "@/lib/brecken/safety";
 import { removePrivateBreckenMedia, signedBreckenMediaUrl, signedBreckenMediaUrls, uploadPrivateBreckenMedia, validateBreckenMedia } from "@/lib/brecken/storage";
 import type { BreckenAnalysisMode, BreckenAssessmentSummary, BreckenConversationMessage, BreckenResult, BreckenReview } from "@/lib/brecken/types";
 import { resolveBreckenStaffId } from "@/lib/brecken/staff-identity";
 
-const PROMPT_VERSION = "brecken-v3";
+const PROMPT_VERSION = BRECKEN_ORCHESTRATION_PROMPT_VERSION;
 const DRAFT_LIFETIME_MS = 15 * 60 * 1000;
-const SYSTEM = `You are Brecken, a careful canine-care observational assistant. Return JSON only: summary, observations, limitations, actions, urgency (emergency|urgent|needs_attention|monitor|unable_to_assess), followUp. You are not a veterinarian. State only observations grounded in supplied media; distinguish reported context from visible observations. Never diagnose, prescribe medication, fabricate measurements, anatomical overlays, timestamps, certainty percentages, or say that absence of visible signs proves health. Recommend urgent veterinary assessment when appropriate.`;
 type Db = ReturnType<typeof getServiceSupabase>;
 
 async function actorId(session: AdminSession) {
@@ -208,57 +207,72 @@ export async function createBreckenAssessment(input: CreateAssessment) {
       mediaId = String(inserted.data?.id);
     }
 
-    const fallback = safeFallback(urgency ?? "unable_to_assess");
-    let result = fallback;
-    if (!urgency) {
-      const prompt = [
-        `Reported concern: ${concern || "No written concern supplied."}`,
-        `Staff-selected assessment type: ${input.preferences.assessmentType}.`,
-        `Staff-selected focus areas: ${input.preferences.focusAreas.join(", ") || "None specified"}.`,
-        media ? `A ${media.mimeType} file is supplied; inspect the actual bytes.` : "No media was supplied."
-      ].join("\n");
-      let generated: { text: string; model: string };
-      try {
-        generated = media?.mimeType.startsWith("video/")
-          ? await analyzeFitdogVideo({
-              buffer: media.buffer,
-              mimeType: media.mimeType === "video/quicktime" ? "video/mov" : media.mimeType,
-              displayName: "Brecken assessment video",
-              systemInstruction: SYSTEM,
-              userPrompt: prompt,
-              processingTimeoutMs: BRECKEN_VIDEO_FILE_WAIT_MS
-            })
-          : media
-            ? await analyzeFitdogImage({ buffer: media.buffer, mimeType: media.mimeType, systemInstruction: SYSTEM, userPrompt: prompt })
-            : await generateFitdogText({ systemInstruction: SYSTEM, userMessage: prompt, jsonMode: true, fastChat: true });
-      } catch (error) {
-        if (error instanceof Error && /timed out/i.test(error.message)) {
-          throw new BreckenRequestError(BRECKEN_VIDEO_TIMEOUT_MESSAGE, 504);
-        }
-        throw error;
-      }
-      const raw = parseGeminiJson<Record<string, unknown> | null>(generated.text, null);
-      if (typeof raw?.summary !== "string" || !raw.summary.trim()) {
-        throw new BreckenRequestError("Brecken received an incomplete result. Retry the assessment.", 503);
-      }
-      model = generated.model;
-      result = normalizeBreckenResult(raw, fallback);
-    }
+    const orchestrated = await orchestrateBreckenAssessment({
+      db,
+      userId,
+      concern,
+      assessmentType: input.preferences.assessmentType,
+      focusAreas: input.preferences.focusAreas,
+      gingrAnimalId: dog?.id ?? null,
+      media: media ? { buffer: media.buffer, mimeType: media.mimeType } : null,
+      compareMode: Boolean(dog?.id),
+      emergencyUrgency: urgency,
+      assessmentId
+    });
+    model = orchestrated.model;
+    const result = orchestrated.result;
+    const proactive = deriveProactiveSignals({
+      urgency: result.urgency,
+      hasMedia: Boolean(media),
+      memoryAppended: orchestrated.trace.memoryAppended,
+      concern
+    });
 
     const findings = [
       { assessment_id: assessmentId, kind: "reported_context", content: encodeAssessmentPreferences(input.preferences) },
       ...result.observations.map((content) => ({ assessment_id: assessmentId, kind: "observation", content, media_id: mediaId, evidence_strength: mediaId ? "partially_visible" : "not_assessable" })),
       ...result.limitations.map((content) => ({ assessment_id: assessmentId, kind: "limitation", content })),
       ...result.actions.map((content) => ({ assessment_id: assessmentId, kind: "action", content })),
-      ...(urgency ? [{ assessment_id: assessmentId, kind: "escalation", content: result.actions[0] ?? "Seek emergency veterinary care." }] : [])
+      ...(urgency ? [{ assessment_id: assessmentId, kind: "escalation", content: result.actions[0] ?? "Seek emergency veterinary care." }] : []),
+      ...proactive.map((signal) => ({
+        assessment_id: assessmentId,
+        kind: signal.requiresHumanGate ? "escalation" : "action",
+        content: `[proactive:${signal.kind}] ${signal.message}`
+      }))
     ];
     dbError((await db.from("brecken_assessment_findings").insert(findings)).error, "Unable to save findings.");
     await saveConversationTurn(db, assessmentId, userId, concern || "Media-only assessment.", result.summary);
+    const orchestrationPayload = {
+      ...orchestrated.trace,
+      proactive,
+      completed_at: new Date().toISOString()
+    };
     const update = await db.from("brecken_assessments").update({
-      status: "analyzed", urgency_level: result.urgency, summary: result.summary, limitations: result.limitations,
-      actions: result.actions, model_identifier: model, updated_at: new Date().toISOString()
+      status: "analyzed",
+      urgency_level: result.urgency,
+      summary: result.summary,
+      limitations: result.limitations,
+      actions: result.actions,
+      model_identifier: model,
+      route_tier: orchestrated.trace.route.tier,
+      orchestration: orchestrationPayload,
+      updated_at: new Date().toISOString()
     }).eq("id", assessmentId).eq("status", "draft").select("id").single();
-    dbError(update.error, "Unable to save assessment findings.");
+    // route_tier/orchestration columns land with migration 124; fall back if not applied yet.
+    if (update.error && /route_tier|orchestration/i.test(update.error.message || "")) {
+      const legacy = await db.from("brecken_assessments").update({
+        status: "analyzed",
+        urgency_level: result.urgency,
+        summary: result.summary,
+        limitations: result.limitations,
+        actions: result.actions,
+        model_identifier: model,
+        updated_at: new Date().toISOString()
+      }).eq("id", assessmentId).eq("status", "draft").select("id").single();
+      dbError(legacy.error, "Unable to save assessment findings.");
+    } else {
+      dbError(update.error, "Unable to save assessment findings.");
+    }
   } catch (error) {
     // Release only this attempt's draft reservation. The foreign keys remove partial rows,
     // and an uncertain completion is never deleted because it no longer has draft status.
@@ -386,33 +400,35 @@ export async function addBreckenMessage(id: string, content: string, session: Ad
   if (assessment.status === "draft") throw new BreckenRequestError("This assessment is still being processed.", 409);
 
   const urgency = emergencyUrgency(message);
-  const fallback = safeFallback(urgency ?? "unable_to_assess");
-  let reply = fallback.summary;
-  if (urgency) {
-    reply = [fallback.summary, ...fallback.actions].join(" ");
-  } else {
-    if (!isGeminiConfigured()) throw new BreckenRequestError("Brecken is unavailable. Try again later.", 503);
-
-    const previousMessages = await db.from("brecken_conversation_messages").select("author_type, content")
-      .eq("assessment_id", id).order("created_at", { ascending: false }).limit(10);
-    dbError(previousMessages.error, "Unable to load the existing conversation.");
-    const context = ((previousMessages.data ?? []) as Array<{ author_type?: unknown; content?: unknown }>)
-      .reverse()
-      .map((item) => `${String(item.author_type ?? "staff")}: ${String(item.content ?? "").slice(0, 800)}`)
-      .join("\n");
-    const generated = await generateFitdogText({
-      systemInstruction: SYSTEM,
-      userMessage: `Existing assessment conversation (may be incomplete):\n${context || "No earlier messages."}\n\nFollow-up question: ${message}`,
-      jsonMode: true,
-      fastChat: true
-    });
-    const raw = parseGeminiJson<Record<string, unknown> | null>(generated.text, null);
-    if (typeof raw?.summary !== "string" || !raw.summary.trim()) {
-      throw new BreckenRequestError("Brecken received an incomplete reply. Retry your follow-up.", 503);
-    }
-    const result = normalizeBreckenResult(raw, fallback);
-    reply = [result.summary, ...(result.urgency === "emergency" ? safeFallback("emergency").actions : [])].join(" ");
+  if (!urgency && !isGeminiConfigured()) {
+    throw new BreckenRequestError("Brecken is unavailable. Try again later.", 503);
   }
+
+  const previousMessages = await db.from("brecken_conversation_messages").select("author_type, content")
+    .eq("assessment_id", id).order("created_at", { ascending: false }).limit(10);
+  dbError(previousMessages.error, "Unable to load the existing conversation.");
+  const context = ((previousMessages.data ?? []) as Array<{ author_type?: unknown; content?: unknown }>)
+    .reverse()
+    .map((item) => `${String(item.author_type ?? "staff")}: ${String(item.content ?? "").slice(0, 800)}`)
+    .join("\n");
+
+  const orchestrated = await orchestrateBreckenAssessment({
+    db,
+    userId,
+    concern: message,
+    assessmentType: "observational",
+    focusAreas: [],
+    gingrAnimalId: assessment.dog_external_id ? String(assessment.dog_external_id) : null,
+    media: null,
+    followUp: true,
+    conversationContext: context || "No earlier messages.",
+    emergencyUrgency: urgency,
+    assessmentId: id
+  });
+  const result = orchestrated.result;
+  const reply = urgency
+    ? [result.summary, ...result.actions].join(" ")
+    : [result.summary, ...(result.urgency === "emergency" ? safeFallback("emergency").actions : [])].join(" ");
   await saveConversationTurn(db, id, userId, message, reply);
   return { reply };
 }

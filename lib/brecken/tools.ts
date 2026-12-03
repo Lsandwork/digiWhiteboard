@@ -1,0 +1,73 @@
+import type { getServiceSupabase } from "@/lib/supabase/server";
+import {
+  assertBudgetAllows,
+  recordBudgetUse,
+  type BreckenOrchestrationBudget
+} from "@/lib/brecken/budgets";
+import { formatMemoryForPrompt, retrieveCanineMemory } from "@/lib/brecken/memory";
+
+type Db = ReturnType<typeof getServiceSupabase>;
+
+export type BreckenToolName = "retrieve_canine_memory" | "list_prior_assessments" | "propose_escalation";
+
+export type BreckenToolResult = {
+  tool: BreckenToolName;
+  ok: boolean;
+  content: string;
+  requiresHumanGate?: boolean;
+};
+
+/** Typed server-authorized tools only. Consequential actions stay human-gated. */
+export async function runBreckenTool(
+  db: Db,
+  budget: BreckenOrchestrationBudget,
+  tool: BreckenToolName,
+  input: {
+    userId: string;
+    gingrAnimalId?: string | null;
+    urgency?: string | null;
+  }
+): Promise<BreckenToolResult> {
+  assertBudgetAllows(budget, "tool");
+  recordBudgetUse(budget, "tool");
+
+  if (tool === "retrieve_canine_memory") {
+    const animalId = input.gingrAnimalId?.trim();
+    if (!animalId) return { tool, ok: true, content: "No dog associated; memory skipped." };
+    const entries = await retrieveCanineMemory(db, animalId);
+    return { tool, ok: true, content: formatMemoryForPrompt(entries) };
+  }
+
+  if (tool === "list_prior_assessments") {
+    const animalId = input.gingrAnimalId?.trim();
+    if (!animalId) return { tool, ok: true, content: "No dog associated; prior assessments skipped." };
+    const { data, error } = await db
+      .from("brecken_assessments")
+      .select("id, created_at, urgency_level, summary, status")
+      .eq("created_by_user_id", input.userId)
+      .eq("dog_external_id", animalId)
+      .in("status", ["analyzed", "reviewed"])
+      .order("created_at", { ascending: false })
+      .limit(5);
+    if (error) throw new Error(error.message || "Unable to list prior assessments.");
+    if (!data?.length) return { tool, ok: true, content: "No prior saved assessments for this dog by this staff member." };
+    return {
+      tool,
+      ok: true,
+      content: data
+        .map((row) => `- ${row.created_at} [${row.urgency_level}/${row.status}] ${String(row.summary ?? "").slice(0, 180)}`)
+        .join("\n")
+    };
+  }
+
+  // propose_escalation never auto-executes care actions.
+  const urgent = input.urgency === "emergency" || input.urgency === "urgent";
+  return {
+    tool,
+    ok: true,
+    requiresHumanGate: true,
+    content: urgent
+      ? "Human gate: escalate to on-site lead / emergency veterinarian. Brecken does not create incidents automatically."
+      : "Human gate: no automatic escalation. Staff may document follow-up through existing ops workflows."
+  };
+}
