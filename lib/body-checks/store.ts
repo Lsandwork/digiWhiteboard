@@ -49,6 +49,31 @@ function mapReport(row: Record<string, unknown>): BodyCheckReport {
 const REPORT_COLUMNS =
   "id, idempotency_key, gingr_animal_id, dog_name, dog_photo_url, gingr_owner_id, owner_name, gingr_reservation_id, service_type, service_category, location_id, staff_user_id, staff_name, inspected_at, ears, nails, body_grooming, body_physical, notes, severity, follow_up_status, follow_up_kinds, created_at, updated_at";
 
+/** Finding search scans this many rows, then pages the matches. The table is small; this keeps the total honest. */
+const FINDING_SCAN_CAP = 1000;
+
+export function reportMatchesFinding(
+  report: Pick<BodyCheckReport, "ears" | "nails" | "bodyGrooming" | "bodyPhysical">,
+  finding: string
+): boolean {
+  const needle = finding.trim().toLowerCase();
+  if (!needle) return true;
+  return [report.ears, report.nails, report.bodyGrooming, report.bodyPhysical].some((group) =>
+    group.some((item) => item.id === needle || item.label.toLowerCase().includes(needle))
+  );
+}
+
+export function pageReportsByFinding<T extends Pick<BodyCheckReport, "ears" | "nails" | "bodyGrooming" | "bodyPhysical">>(
+  reports: T[],
+  finding: string | undefined,
+  offset: number,
+  limit: number
+): { reports: T[]; total: number } {
+  const matched = finding?.trim() ? reports.filter((report) => reportMatchesFinding(report, finding)) : reports;
+  const start = Math.max(0, offset);
+  return { reports: matched.slice(start, start + limit), total: matched.length };
+}
+
 export async function findReportByIdempotency(db: Db, key: string): Promise<BodyCheckReport | null> {
   const { data, error } = await db.from("body_check_reports").select(REPORT_COLUMNS).eq("idempotency_key", key).maybeSingle();
   if (error) throw new Error(error.message);
@@ -136,19 +161,16 @@ export async function listBodyCheckReports(db: Db, query: ReportQuery): Promise<
     const safe = text.replace(/[^a-zA-Z0-9\s'-]/g, "").trim().slice(0, 80);
     if (safe) request = request.or(`dog_name.ilike.%${safe}%,owner_name.ilike.%${safe}%`);
   }
-  const { data, error, count } = await request
-    .order("inspected_at", { ascending: query.sort === "oldest" })
-    .range(offset, offset + limit - 1);
-  if (error) throw new Error(error.message);
-  let reports = (data ?? []).map((row) => mapReport(row as Record<string, unknown>));
-  if (query.finding) {
-    const needle = query.finding.toLowerCase();
-    reports = reports.filter((report) =>
-      [...report.ears, ...report.nails, ...report.bodyGrooming, ...report.bodyPhysical].some(
-        (finding) => finding.id === needle || finding.label.toLowerCase().includes(needle)
-      )
-    );
+  const ordered = request.order("inspected_at", { ascending: query.sort === "oldest" });
+  if (query.finding?.trim()) {
+    const { data, error } = await ordered.limit(FINDING_SCAN_CAP);
+    if (error) throw new Error(error.message);
+    const reports = (data ?? []).map((row) => mapReport(row as Record<string, unknown>));
+    return pageReportsByFinding(reports, query.finding, offset, limit);
   }
+  const { data, error, count } = await ordered.range(offset, offset + limit - 1);
+  if (error) throw new Error(error.message);
+  const reports = (data ?? []).map((row) => mapReport(row as Record<string, unknown>));
   return { reports, total: count ?? reports.length };
 }
 

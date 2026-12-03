@@ -75,6 +75,27 @@ async function postReservations(fields: Record<string, string>): Promise<unknown
  * There is no separate appointments endpoint in this integration; appointment-like
  * services are reservation types (grooming, training, hikes, outings).
  */
+/**
+ * The live floor and checked-in dog loaders omit `page`. Body Checks does the same:
+ * `pullOnce` never sends it. Sending `page` can come back empty on tenants where the
+ * reservations API ignores or mishandles that field, which blanks Body Checks while
+ * the floor still has dogs.
+ */
+export function reservationPageFields(fields: Record<string, string>, page: number): Record<string, string> {
+  if (page <= 1) {
+    const rest = { ...fields };
+    delete rest.page;
+    return rest;
+  }
+  return { ...fields, page: String(page) };
+}
+
+/** `{ data: { reservations: [...] } }` becomes one nested array. Unwrap that single list. */
+export function flattenReservationList(rows: unknown[]): unknown[] {
+  if (rows.length === 1 && Array.isArray(rows[0])) return rows[0] as unknown[];
+  return rows;
+}
+
 /** Stop when a page repeats (the reservations API ignores page) or is empty. A full unique last page means more may exist. */
 export function classifyReservationPage(
   page: number,
@@ -89,32 +110,16 @@ export function classifyReservationPage(
   return "append";
 }
 
-async function pullPaged(fields: Record<string, string>): Promise<{ rows: unknown[]; pages: number; incomplete: boolean }> {
-  const rows: unknown[] = [];
-  let pages = 0;
-  let previousSignature = "";
-  let incomplete = false;
-  for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const batch = await postReservations({ ...fields, page: String(page) });
-    pages += 1;
-    const signature = batch.map((row) => JSON.stringify(row)).join("|").slice(0, 4000);
-    const decision = classifyReservationPage(page, batch.length, signature, previousSignature);
-    if (decision === "done") break;
-    rows.push(...batch);
-    previousSignature = signature;
-    if (decision === "capped") {
-      incomplete = true;
-      break;
-    }
-  }
-  return { rows, pages, incomplete };
+async function pullOnce(fields: Record<string, string>): Promise<{ rows: unknown[]; pages: number; incomplete: boolean }> {
+  const rows = flattenReservationList(await postReservations(fields));
+  return { rows, pages: 1, incomplete: false };
 }
 
 export async function loadBodyCheckRoster(options?: { businessDate?: string; force?: boolean }): Promise<RosterSyncResult> {
   const businessDate = options?.businessDate || todayInLosAngeles();
   const throughDate = addCalendarDays(businessDate, 7);
   const coverageNote =
-    "Roster uses POST /api/v1/reservations (checked-in plus the selected date through 7 days) and keeps one row per Gingr dog. A dog is checked in only when a reservation has a check-in and no check-out; a check-out today marks the dog as gone home, never as still coming. Photos come from POST /api/v1/animals through the existing animal-photo proxy. Appointment rows are reservation types such as grooming, training, hikes, and outings.";
+    "Roster uses POST /api/v1/reservations the same way the live floor does: checked-in dogs, today's checked-in list, and expected reservations from the selected date through 7 days. None of those requests send page. A dog is checked in only when a reservation has a check-in and no check-out; a check-out today marks the dog as gone home, never as still coming. Photos use the reservation image when Gingr sends one, then the animal-photo proxy. Appointment rows are reservation types such as grooming, training, hikes, and outings.";
 
   if (!options?.force && cache && cache.businessDate === businessDate && Date.now() - cache.at < CACHE_TTL_MS) {
     return {
@@ -129,50 +134,48 @@ export async function loadBodyCheckRoster(options?: { businessDate?: string; for
   }
 
   try {
-    const [checkedInResult, rangedResult] = await Promise.allSettled([
-      pullPaged({ checked_in: "true" }),
-      pullPaged({ checked_in: "false", start_date: businessDate, end_date: throughDate })
+    const [checkedInResult, datedCheckedInResult, rangedResult] = await Promise.allSettled([
+      pullOnce({ checked_in: "true" }),
+      pullOnce({ checked_in: "true", start_date: businessDate, end_date: businessDate }),
+      pullOnce({ checked_in: "false", start_date: businessDate, end_date: throughDate })
     ]);
-    if (checkedInResult.status === "rejected" && rangedResult.status === "rejected") {
-      throw checkedInResult.reason;
+    const pulls = [checkedInResult, datedCheckedInResult, rangedResult];
+    if (pulls.every((result) => result.status === "rejected")) {
+      throw checkedInResult.status === "rejected" ? checkedInResult.reason : new Error("Gingr roster request failed.");
     }
-    if (checkedInResult.status === "rejected" || rangedResult.status === "rejected") {
-      // Each pull carries Gingr check-in and check-out stamps, so one source still labels
-      // dogs correctly; it just may miss dogs only the other pull returns. Never cache it.
-      const failed = checkedInResult.status === "rejected" ? checkedInResult : (rangedResult as PromiseRejectedResult);
-      const partial = mergeRosterSources(
-        checkedInResult.status === "fulfilled" ? checkedInResult.value.rows : [],
-        rangedResult.status === "fulfilled" ? rangedResult.value.rows : [],
-        businessDate
-      );
-      const reason = failed.reason instanceof Error ? failed.reason.message : "Gingr request failed.";
+    const checkedInRows = [
+      ...(checkedInResult.status === "fulfilled" ? checkedInResult.value.rows : []),
+      ...(datedCheckedInResult.status === "fulfilled" ? datedCheckedInResult.value.rows : [])
+    ];
+    const rangedRows = rangedResult.status === "fulfilled" ? rangedResult.value.rows : [];
+    const merged = mergeRosterSources(checkedInRows, rangedRows, businessDate);
+    const failed = pulls.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (failed.length > 0) {
+      const reason = failed[0].reason instanceof Error ? failed[0].reason.message : "Gingr request failed.";
       return {
-        rows: partial.rows,
+        rows: merged.rows,
         syncedAt: new Date().toISOString(),
         stale: false,
         incomplete: true,
-        error: `${checkedInResult.status === "rejected" ? "Checked-in" : "Reservation"} pull failed (${reason}); showing what Gingr returned.`,
-        droppedMissingIdentity: partial.droppedMissingIdentity,
+        error: `A Gingr roster pull failed (${reason}); showing what Gingr returned.`,
+        droppedMissingIdentity: merged.droppedMissingIdentity,
         coverageNote
       };
     }
-    const checkedIn = checkedInResult.value;
-    const ranged = rangedResult.value;
-    const merged = mergeRosterSources(checkedIn.rows, ranged.rows, businessDate);
-    const incomplete = checkedIn.incomplete || ranged.incomplete;
+    const pages = pulls.reduce((total, result) => total + (result.status === "fulfilled" ? result.value.pages : 0), 0);
     cache = {
       at: Date.now(),
       businessDate,
       throughDate,
       rows: merged.rows,
       droppedMissingIdentity: merged.droppedMissingIdentity,
-      pages: checkedIn.pages + ranged.pages
+      pages
     };
     return {
       rows: merged.rows,
       syncedAt: new Date(cache.at).toISOString(),
       stale: false,
-      incomplete,
+      incomplete: false,
       error: null,
       droppedMissingIdentity: merged.droppedMissingIdentity,
       coverageNote

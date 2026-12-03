@@ -1,3 +1,4 @@
+import { readAdminSettingEntries, readAdminSettingPathMap } from "@/lib/admin/settings-entries";
 import { invalidateTtlCache } from "@/lib/server-ttl-cache";
 import { ADMIN_SETTINGS_KEY_CACHE_TTL_MS } from "@/lib/board-settings-cache";
 import {
@@ -31,8 +32,9 @@ function readScopedKey(data: Record<string, unknown> | null | undefined, key: st
 }
 
 /**
- * Read one JSON key from admin_settings without transferring the whole 7+ MiB blob.
- * Every staff/admin feature store should use this instead of `.select("settings")`.
+ * Read one JSON key from the per-key table, or from admin_settings until that
+ * migration is applied. Write-up file bytes are not cached: the legacy blob
+ * for that key is several megabytes.
  */
 export async function loadAdminSettingsJsonKey<T>(
   supabase: SupabaseClient,
@@ -41,6 +43,7 @@ export async function loadAdminSettingsJsonKey<T>(
   fallback: T
 ): Promise<T | null> {
   if (isHungTableInCooldown(HUNG_TABLES.adminSettings)) return fallback;
+  if (key === "write_up_pdfs") return queryAdminSettingsJsonKey(supabase, key, parse, fallback);
   const cacheKey = `admin-settings:key:${key}`;
   return getOrLoadTtlCache(cacheKey, ADMIN_SETTINGS_KEY_CACHE_TTL_MS, () =>
     queryAdminSettingsJsonKey(supabase, key, parse, fallback)
@@ -54,6 +57,13 @@ async function queryAdminSettingsJsonKey<T>(
   fallback: T
 ): Promise<T | null> {
   try {
+    const read = await readAdminSettingEntries(supabase, [key]);
+    if (read.status === "cooldown") return fallback;
+    if (read.status === "ready") {
+      if (!(key in read.values) || read.values[key] === undefined || read.values[key] === null) return fallback;
+      return parse(read.values[key]);
+    }
+
     const { data, error } = await supabase
       .from("admin_settings")
       .select(`settings->${key}`)
@@ -97,8 +107,24 @@ export async function loadAdminSettingsJsonPointers(
 ): Promise<Record<string, unknown> | null> {
   if (!pointers.length) return {};
   if (isHungTableInCooldown(HUNG_TABLES.adminSettings)) return {};
+  const cacheKey = `admin-settings:key:paths:${pointers
+    .map((pointer) => `${pointer.alias}=${pointer.path}`)
+    .sort()
+    .join("|")}`;
+  return getOrLoadTtlCache(cacheKey, ADMIN_SETTINGS_KEY_CACHE_TTL_MS, () =>
+    queryAdminSettingsJsonPointers(supabase, pointers)
+  );
+}
 
+async function queryAdminSettingsJsonPointers(
+  supabase: SupabaseClient,
+  pointers: AdminSettingsJsonPointer[]
+): Promise<Record<string, unknown> | null> {
   try {
+    const read = await readAdminSettingPathMap(supabase, pointers);
+    if (read.status === "cooldown") return {};
+    if (read.status === "ready") return read.values;
+
     const nestedSelect = pointers.map((pointer) => `${pointer.alias}:settings->${pointer.path}`).join(",");
     const nested = await supabase.from("admin_settings").select(nestedSelect).eq("id", "default").maybeSingle();
     if (!nested.error) return (nested.data as Record<string, unknown> | null) ?? {};

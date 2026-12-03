@@ -158,7 +158,8 @@ export async function processStoredGingrWebhook(eventId: string) {
         payload: {
           reservationId: reservationId == null ? null : String(reservationId),
           ownerId: data.owner_id == null ? null : String(data.owner_id),
-          serviceType: data.type ?? data.reservation_type ?? null
+          serviceType: data.type ?? data.reservation_type ?? null,
+          sourceEventAt: event.created_at ?? null
         },
         idempotencyKey: reservationId ? `review_checkout:${reservationId}` : undefined,
         runAfterMinutes: Number(process.env.RUFFLY_REVIEW_DELAY_MINUTES || 120)

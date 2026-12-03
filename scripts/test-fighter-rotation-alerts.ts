@@ -4,12 +4,22 @@ import {
   pickFighterRotationIcon
 } from "../lib/gingr-custom-animal-icons";
 import {
+  buildFighterRotationDogNotice,
   buildFighterRotationNoticeInput,
   commentMentionsDogName,
   evaluateFighterRotationConflicts,
   findDogsMentionedInComment,
+  FIGHTER_ROTATION_DURATION_MS,
   FIGHTER_ROTATION_NOTICE_TITLE
 } from "../lib/staff/fighter-rotation-alerts";
+import {
+  classifyHandlingIcon,
+  collectHandlingInstructions,
+  fighterRotationStillVisible,
+  mergeFighterRotationDogs,
+  paginateFighterComments,
+  parseFighterRotationNotice
+} from "../lib/staff/fighter-rotation-notice";
 
 assert.equal(isFighterRotationIcon({ title: "Fighter/Rotations", className: null }), true);
 assert.equal(isFighterRotationIcon({ title: "Meds", className: "fa-pills" }), false);
@@ -93,11 +103,92 @@ const noOthers = evaluateFighterRotationConflicts({
 });
 assert.equal(noOthers, null);
 
-const notice = buildFighterRotationNoticeInput(namedConflict!);
+const fixedNow = Date.parse("2026-12-02T02:02:00.000Z");
+const notice = buildFighterRotationNoticeInput(namedConflict!, fixedNow);
 assert.equal(notice.title, FIGHTER_ROTATION_NOTICE_TITLE);
 assert.equal(notice.priority, "urgent");
 assert.equal(notice.display_mode, "urgent");
-assert.match(notice.message, /Fighter\/Rotations:/);
-assert.match(notice.message, /Rex is checking in/);
+assert.equal(notice.display_duration_minutes, 2);
+assert.equal(FIGHTER_ROTATION_DURATION_MS, 120_000);
+assert.equal(Date.parse(String(notice.expires_at)) - fixedNow, 120_000);
+const parsedNotice = parseFighterRotationNotice(String(notice.message));
+assert.equal(parsedNotice?.dogs[0]?.dogName, "Rex");
+assert.match(parsedNotice?.dogs[0]?.comments[0]?.text ?? "", /Separate from Rex/);
+assert.equal(notice.message?.includes("owner"), false);
+
+assert.equal(classifyHandlingIcon({ title: "Fighter", className: "fa-paw" }), "fighter");
+assert.equal(classifyHandlingIcon({ title: "Rotation", className: "fa-sync" }), "rotation");
+assert.equal(classifyHandlingIcon({ title: "Fighter/Rotations", className: "fa-fighter-jet" }), "both");
+assert.equal(classifyHandlingIcon({ title: "Meds", className: "fa-sync" }), null);
+assert.equal(classifyHandlingIcon({ title: "Meds", className: "fa-pills" }), null);
+
+const instructions = collectHandlingInstructions(
+  [
+    {
+      animalId: "10",
+      title: "Fighter",
+      className: "fa-paw",
+      comment: "Muzzle for greetings",
+      isDeleted: false
+    },
+    {
+      animalId: "10",
+      title: "Rotation",
+      className: "fa-sync",
+      comment: "Rotate yards every 20 minutes",
+      isDeleted: false
+    },
+    {
+      animalId: "99",
+      title: "Fighter",
+      className: "fa-paw",
+      comment: "Wrong dog",
+      isDeleted: false
+    }
+  ],
+  "10"
+);
+assert.equal(instructions?.fighter, true);
+assert.equal(instructions?.rotation, true);
+assert.deepEqual(
+  instructions?.comments.map((comment) => comment.text),
+  ["Muzzle for greetings", "Rotate yards every 20 minutes"]
+);
+
+const first = buildFighterRotationDogNotice({
+  animalId: "10",
+  dogName: "Shiva",
+  fighter: true,
+  rotation: true,
+  comments: [{ kind: "combined", text: "DEMO – DEMO – TEST – disregard" }],
+  nowMs: fixedNow
+});
+const second = buildFighterRotationDogNotice({
+  animalId: "11",
+  dogName: "Luna",
+  fighter: false,
+  rotation: true,
+  comments: [{ kind: "rotation", text: "Small group only" }],
+  nowMs: fixedNow + 30_000
+});
+const queued = mergeFighterRotationDogs([first], second, fixedNow + 30_000);
+assert.equal(queued.outcome, "queued");
+assert.equal(queued.dogs[0]?.expiresAt, first.expiresAt);
+assert.equal(queued.dogs[1]?.animalId, "11");
+const duplicate = mergeFighterRotationDogs(queued.dogs, { ...second, expiresAt: new Date(fixedNow + 999_999).toISOString() }, fixedNow + 40_000);
+assert.equal(duplicate.outcome, "duplicate");
+assert.equal(duplicate.dogs[1]?.expiresAt, second.expiresAt);
+assert.equal(fighterRotationStillVisible(parseNotice(queued.dogs), fixedNow + 121_000), true);
+assert.equal(fighterRotationStillVisible(parseNotice([first]), fixedNow + 120_000), false);
+
+const longText = "Keep the dog in a small group. ".repeat(20).trim();
+const pages = paginateFighterComments([{ kind: "fighter", text: longText }]);
+assert.ok(pages.length > 1);
+assert.equal(pages.map((page) => page.map((line) => line.text).join(" ")).join(" ").replace(/\s+/g, " "), longText);
+assert.equal(pages.some((page) => page.some((line) => line.text.includes("…") || line.text.includes("..."))), false);
+
+function parseNotice(dogs: typeof queued.dogs) {
+  return `FRNOTICE1\n${JSON.stringify({ v: 1, dogs })}`;
+}
 
 console.log("fighter-rotation-alerts: ok");

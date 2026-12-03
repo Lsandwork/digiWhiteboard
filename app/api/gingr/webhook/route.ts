@@ -1,16 +1,17 @@
 import { after } from "next/server";
 import { NextResponse } from "next/server";
-import { resolveActiveCheckinDisplayUntil, shouldExpireCheckinDog } from "@/lib/checkin-display";
-import { resolveActiveCheckoutDisplayUntil, shouldExpireCheckoutDog } from "@/lib/checkout-display";
+import { resolveActiveCheckoutDisplayUntil } from "@/lib/checkout-display";
 import { invalidateBoardTransitionCaches } from "@/lib/board-settings-cache";
+import { chooseReusableTransitionDog, isUniqueViolation, withFastPathDisplay } from "@/lib/gingr-checkout-reuse";
 import { invalidateLatestGingrWebhookCache } from "@/lib/gingr-webhook-latest";
 import { getGingrWebhookSignatureKey } from "@/lib/env";
 import { normalizeDog, resolveActiveBoardWebhookType, verifyGingrSignature, type GingrWebhookPayload } from "@/lib/gingr";
 import { shellyCheckinAlertKey, shellyCheckoutAlertKey, triggerShellyAlert } from "@/lib/shelly-alert";
 import { upsertIncidentFromGingrWebhook } from "@/lib/staff/track-incidents";
+import { sanitizeLiveTransitionRawPayload } from "@/lib/live-transition-public";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { publishWhiteboardSyncSignal } from "@/lib/whiteboard/sync-signal";
 import { isContinuingSameTransition, shouldHideCompletedDog } from "@/lib/transition-cleanup";
-import type { LiveDog } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -52,8 +53,7 @@ const NO_EVENT_ID = "00000000-0000-0000-0000-000000000000";
  * with forged entity_data. The audit row in gingr_webhook_events keeps it.
  */
 function boardRawPayload(payload: GingrWebhookPayload, extra: Record<string, unknown> = {}) {
-  const { signature: _signature, ...rest } = payload;
-  return { ...rest, ...extra };
+  return sanitizeLiveTransitionRawPayload({ ...payload, ...extra }) ?? {};
 }
 
 async function recordWebhookEvent(
@@ -171,46 +171,36 @@ export async function POST(request: Request) {
       const existing = await findExistingDog(supabase, dog.gingr_reservation_id, dog.gingr_animal_id);
       const nowDate = new Date();
       const now = nowDate.toISOString();
-      // Never revive a manually hidden / swept row via animal-id fallback — insert a fresh transition instead.
-      const reusableExisting =
-        existing &&
-        !existing.hidden &&
-        existing.display_status !== "removed" &&
-        (existing.gingr_reservation_id == null ||
-          !dog.gingr_reservation_id ||
-          existing.gingr_reservation_id === dog.gingr_reservation_id)
-          ? existing
-          : null;
-      const windowExpired =
-        reusableExisting &&
-        (boardWebhookType === "checking_out"
-          ? shouldExpireCheckoutDog(reusableExisting as LiveDog, nowDate)
-          : shouldExpireCheckinDog(reusableExisting as LiveDog, nowDate));
-      const continuing =
-        !windowExpired && isContinuingSameTransition(reusableExisting, boardWebhookType);
-      const statusStartedAt = continuing && reusableExisting?.status_started_at ? reusableExisting.status_started_at : now;
-      const existingUntil = continuing ? reusableExisting?.display_until : null;
-      const row = {
+      const reusableExisting = chooseReusableTransitionDog(existing, dog.gingr_reservation_id);
+      const dogFields = {
         ...dog,
-        current_status: boardWebhookType,
-        display_status: boardWebhookType,
-        hidden: false,
-        status_started_at: statusStartedAt,
-        completed_at: continuing ? reusableExisting?.completed_at ?? null : null,
-        display_until:
-          boardWebhookType === "checking_out"
-            ? resolveActiveCheckoutDisplayUntil(statusStartedAt, existingUntil, nowDate)
-            : resolveActiveCheckinDisplayUntil(statusStartedAt, existingUntil, nowDate),
         last_seen_from_gingr_at: now,
         raw_payload: boardRawPayload(payload, { source: "gingr_webhook" }),
         updated_at: now
       };
+      let row = withFastPathDisplay(dogFields, reusableExisting, boardWebhookType, nowDate);
 
       const mutation = reusableExisting
         ? supabase.from("live_transition_dogs").update(row).eq("id", reusableExisting.id).select("*").single()
         : supabase.from("live_transition_dogs").insert(row).select("*").single();
-      const { data: savedDog, error } = await mutation;
-      if (error) throw error;
+      let { data: savedDog, error } = await mutation;
+      if (isUniqueViolation(error) && dog.gingr_reservation_id) {
+        const { data: conflict } = await supabase
+          .from("live_transition_dogs")
+          .select(EXISTING_DOG_COLUMNS)
+          .eq("gingr_reservation_id", dog.gingr_reservation_id)
+          .maybeSingle();
+        row = withFastPathDisplay(dogFields, conflict, boardWebhookType, nowDate);
+        const retry = await supabase
+          .from("live_transition_dogs")
+          .update(row)
+          .eq("gingr_reservation_id", dog.gingr_reservation_id)
+          .select("*")
+          .single();
+        savedDog = retry.data;
+        error = retry.error;
+      }
+      if (error || !savedDog) throw error ?? new Error("Webhook processing failed.");
 
       invalidateBoardTransitionCaches();
 
@@ -221,6 +211,7 @@ export async function POST(request: Request) {
       }).catch(() => null);
 
       after(async () => {
+        void publishWhiteboardSyncSignal(boardWebhookType === "checking_out" ? "check_out" : "check_in");
         await supabase.from("board_activity_log").insert({
           gingr_reservation_id: dog.gingr_reservation_id,
           animal_name: dog.animal_name,
@@ -251,7 +242,8 @@ export async function POST(request: Request) {
           // Ops Command Center sync must never block Gingr board ingestion.
         }
 
-        if (continuing) return;
+        const sameTransition = isContinuingSameTransition(reusableExisting, boardWebhookType);
+        if (sameTransition || !("display_until" in row)) return;
         if (await hasRecentDuplicateEvent(supabase, webhookType, entityId, eventId)) return;
 
         if (boardWebhookType === "checking_in") {
@@ -424,6 +416,9 @@ export async function POST(request: Request) {
         if (error) throw error;
 
         invalidateBoardTransitionCaches();
+        after(() => {
+          void publishWhiteboardSyncSignal(checkoutCompletion ? "check_out" : "occupancy");
+        });
 
         await supabase.from("board_activity_log").insert({
           gingr_reservation_id: existing.gingr_reservation_id,

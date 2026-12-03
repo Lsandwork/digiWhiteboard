@@ -1,3 +1,4 @@
+import { isReviewSourceFresh, guardJobFromRow, RUFFLY_RUNNING_LEASE_MS, staleRunningLeaseDecision, staleRunningLeasePatch } from "@/lib/ruffly/jobs/guards";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export type RufflyJobType =
@@ -17,6 +18,12 @@ export async function enqueueRufflyJob(input: {
   runAfterMinutes?: number;
   maxAttempts?: number;
 }) {
+  if (
+    input.jobType === "review_request_from_checkout" &&
+    !isReviewSourceFresh(input.payload?.sourceEventAt ?? input.payload?.occurredAt ?? input.payload?.eventCreatedAt)
+  ) {
+    return null;
+  }
   const supabase = getServiceSupabase();
   const runAfter = new Date(Date.now() + (input.runAfterMinutes ?? 0) * 60_000).toISOString();
   // ON CONFLICT cannot target the partial unique index on idempotency_key (Postgres 42P10),
@@ -79,4 +86,38 @@ export async function claimDueRufflyJobs(limit = 20) {
     if (updated) claimed.push(updated);
   }
   return claimed;
+}
+
+/**
+ * Running rows are not claimed. A lease older than 30 minutes becomes failed
+ * only when the job still passes its age guard; otherwise it is cancelled.
+ * This never updates a running row to pending.
+ */
+export async function recoverStaleRunningRufflyJobs(now = new Date()) {
+  const supabase = getServiceSupabase();
+  const cutoff = new Date(now.getTime() - RUFFLY_RUNNING_LEASE_MS).toISOString();
+  const { data, error } = await supabase
+    .from("ruffly_job_queue")
+    .select("id, job_type, payload, created_at, locked_at, status")
+    .eq("status", "running")
+    .lt("locked_at", cutoff)
+    .order("locked_at", { ascending: true })
+    .limit(500);
+  if (error) throw error;
+  const results: { id: string; action: "cancel" | "fail" }[] = [];
+  for (const job of data || []) {
+    const decision = staleRunningLeaseDecision(guardJobFromRow(job), now);
+    if (decision === "leave") continue;
+    const patch = staleRunningLeasePatch(decision, now);
+    const { data: updated, error: updateError } = await supabase
+      .from("ruffly_job_queue")
+      .update(patch)
+      .eq("id", job.id)
+      .eq("status", "running")
+      .select("id")
+      .maybeSingle();
+    if (updateError) throw updateError;
+    if (updated) results.push({ id: job.id, action: decision });
+  }
+  return results;
 }

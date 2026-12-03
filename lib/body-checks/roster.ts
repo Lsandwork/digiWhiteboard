@@ -15,6 +15,35 @@ function pickString(...values: unknown[]): string | null {
   return null;
 }
 
+/** Gingr often sends an empty checkout as null, 0, or "0". Those are not a departure. */
+function stampIsSet(value: unknown): boolean {
+  if (value == null || value === false) return false;
+  if (typeof value === "number") return Number.isFinite(value) && value > 0;
+  if (typeof value !== "string") return false;
+  const text = value.trim().toLowerCase();
+  if (!text || text === "0" || text === "null" || text === "false" || text === "undefined") return false;
+  if (text.startsWith("0000-00-00")) return false;
+  return true;
+}
+
+function pickPhotoUrl(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    const text = value.trim();
+    if (/^https?:\/\//i.test(text)) return text;
+  }
+  return null;
+}
+
+function parseJsonRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== "string" || !value.trim().startsWith("{")) return null;
+  try {
+    return asRecord(JSON.parse(value));
+  } catch {
+    return null;
+  }
+}
+
 export function addCalendarDays(isoDate: string, days: number): string {
   const [year, month, day] = isoDate.split("-").map(Number);
   if (!year || !month || !day) return isoDate;
@@ -24,7 +53,7 @@ export function addCalendarDays(isoDate: string, days: number): string {
 
 export function classifyService(typeName: string | null): ServiceCategory {
   const text = (typeName ?? "").toLowerCase();
-  if (text.includes("board")) return "boarding";
+  if (text.includes("board") || text.includes("overnight") || text.includes("suite") || text.includes("lodge")) return "boarding";
   if (text.includes("groom")) return "grooming";
   if (text.includes("train") || text.includes("class")) return "training";
   if (text.includes("hike")) return "hike";
@@ -47,12 +76,12 @@ function cancelled(record: Record<string, unknown>): boolean {
 }
 
 function hasCheckedOut(record: Record<string, unknown>): boolean {
-  return Boolean(record.check_out_stamp || record.check_out_date || record.checked_out_at);
+  return stampIsSet(record.check_out_stamp) || stampIsSet(record.check_out_date) || stampIsSet(record.checked_out_at);
 }
 
 function checkedIn(record: Record<string, unknown>): boolean {
   if (hasCheckedOut(record)) return false;
-  if (record.check_in_stamp || record.check_in_date || record.checked_in_at) return true;
+  if (stampIsSet(record.check_in_stamp) || stampIsSet(record.check_in_date) || stampIsSet(record.checked_in_at)) return true;
   if (record.checked_in === true || record.checked_in === "1" || record.checked_in === "true") return true;
   const status = pickString(record.status, record.status_string, record.state)?.toLowerCase() ?? "";
   return status.includes("checked in") || status === "checked_in";
@@ -79,14 +108,23 @@ export function mapReservation(row: GingrReservation | unknown, businessDate: st
   );
   const dogName = pickString(
     animal?.name,
+    animal?.first_name,
     record.animal_name,
     record.pet_name,
     record.dog_name,
-    record.a_name
+    record.a_name,
+    [pickString(animal?.a_first, record.a_first), pickString(animal?.a_last, record.a_last)].filter(Boolean).join(" ")
   );
   if (!animalId || !dogName) return null;
-  const reservationId = pickString(record.reservation_id, record.id);
-  const serviceType = pickString(type?.name, type?.type, record.type_name, typeof record.type === "string" ? record.type : null, record.reservation_type);
+  const reservationId = pickString(record.reservation_id, record.id, record.r_id);
+  const typeRecord = type || parseJsonRecord(record.type) || parseJsonRecord(record.reservation_type);
+  const serviceType = pickString(
+    typeRecord?.name,
+    typeRecord?.type,
+    record.type_name,
+    typeof record.type === "string" && !typeRecord ? record.type : null,
+    typeof record.reservation_type === "string" ? record.reservation_type : null
+  );
   const category = classifyService(serviceType);
   const startsAt = pickString(record.start_date, record.start, record.appointment_time, record.check_in_date);
   const startDay = dateOnly(startsAt);
@@ -98,7 +136,16 @@ export function mapReservation(row: GingrReservation | unknown, businessDate: st
     key: `${animalId}:${reservationId ?? "none"}`,
     gingrAnimalId: animalId,
     dogName,
-    photoUrl: pickString(animal?.image, animal?.image_url, animal?.photo_url, record.photo_url, record.image_url),
+    photoUrl: pickPhotoUrl(
+      animal?.image,
+      animal?.image_url,
+      animal?.photo_url,
+      animal?.a_image,
+      record.image,
+      record.a_image,
+      record.photo_url,
+      record.image_url
+    ),
     ownerId: pickString(owner?.id, record.owner_id, record.o_id),
     ownerName: pickString(
       owner?.full_name,

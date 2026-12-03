@@ -7,7 +7,7 @@ import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
 import { ClipboardList } from "lucide-react";
 import { OpsDogCard, type OpsDogCardModel } from "@/components/admin/ops-command-center/DogCard";
 import { OpsSidePanel } from "@/components/admin/ops-command-center/SidePanel";
-import { OpsPriorityBadge, OpsStatusBadge } from "@/components/admin/ops-command-center/StatusBadge";
+import { OpsPriorityBadge } from "@/components/admin/ops-command-center/StatusBadge";
 import { BulkEntryComposer } from "@/components/admin/ui/BulkEntryComposer";
 import { useToast } from "@/components/admin/ui/ToastProvider";
 import { enqueueOfflineAction, flushOfflineQueue, listOfflineQueue } from "@/lib/ops-command-center/offline-queue";
@@ -298,71 +298,6 @@ export function DriverModePanel() {
       <div className="rounded-xl border border-white/10 p-3 text-sm text-admin-muted">
         Sync queue: {queue.filter((q) => q.status !== "synced").length} waiting ·{" "}
         {navigator.onLine ? "Online" : "Offline — actions queued"}
-      </div>
-    </section>
-  );
-}
-
-export function OvernightCommandPanel() {
-  const [rounds, setRounds] = useState<Array<Record<string, unknown>>>([]);
-  const [loading, setLoading] = useState(true);
-  const [busyRoundId, setBusyRoundId] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const res = await fetch("/api/admin/ops-command-center?view=overnight", { cache: "no-store" });
-    const body = await readResponseJson(res);
-    if (res.ok) setRounds(body.rounds || []);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function complete(roundId: string) {
-    if (busyRoundId) return;
-    setBusyRoundId(roundId);
-    try {
-      await fetch("/api/admin/ops-command-center", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "complete_overnight_round", roundId })
-      });
-      await load();
-    } finally {
-      setBusyRoundId(null);
-    }
-  }
-
-  return (
-    <section className="space-y-4">
-      <header className="rounded-2xl border border-admin-border bg-admin-card p-4">
-        <h2 className="admin-text-emphasis text-xl font-semibold">Overnight Command Center</h2>
-        <p className="mt-1 text-sm text-admin-muted">Required timestamped rounds with escalation when missed.</p>
-      </header>
-      {loading ? <div className="h-24 animate-pulse rounded-2xl bg-white/5" /> : null}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {rounds.map((round) => (
-          <div key={String(round.id)} className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
-            <p className="admin-text-emphasis text-lg font-semibold">{String(round.round_slot)}</p>
-            <div className="mt-2">
-              <OpsStatusBadge status={String(round.status)} />
-            </div>
-            {String(round.status) !== "completed" ? (
-              <button
-                type="button"
-                className="admin-btn-primary mt-3 w-full min-h-11"
-                disabled={busyRoundId === String(round.id)}
-                onClick={() => void complete(String(round.id))}
-              >
-                {busyRoundId === String(round.id) ? "Saving…" : "Complete round"}
-              </button>
-            ) : (
-              <p className="mt-3 text-xs text-emerald-300">Completed</p>
-            )}
-          </div>
-        ))}
       </div>
     </section>
   );

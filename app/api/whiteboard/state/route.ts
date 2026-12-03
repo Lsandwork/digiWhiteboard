@@ -1,12 +1,16 @@
 import { after } from "next/server";
 import { NextResponse } from "next/server";
+import { getAdminSessionFromRequest } from "@/lib/admin/session";
+import { liveBoardAudienceFromSession } from "@/lib/board-audience";
 import { refreshRetiredTransitionKeys } from "@/lib/board-fast-checkout";
+import { toPublicBoardError } from "@/lib/board-public-dog";
 import { refreshGingrBoardCache } from "@/lib/gingr-board-refresh";
 import { debugBoardLog, getTtlCache, setTtlCache } from "@/lib/server-ttl-cache";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { CastBoardType } from "@/lib/whiteboard/cast-options";
 import { fillAndPersistMissingAnimalPhotos, collectMissingPhotoAnimalIds } from "@/lib/board-animal-photos";
 import { loadWhiteboardState, persistWhiteboardState, type WhiteboardStateResponse } from "@/lib/whiteboard/state";
+import { projectWhiteboardStateResponse } from "@/lib/whiteboard/public-state";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +41,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Missing or invalid board query. Use board=staff or board=lobby." }, { status: 400 });
   }
 
-  const debugBoard = url.searchParams.get("debugBoard") === "1";
+  const audience = board === "staff" ? liveBoardAudienceFromSession(getAdminSessionFromRequest(request)) : "public";
+  const debugBoard = audience === "staff" && url.searchParams.get("debugBoard") === "1";
   const fresh = url.searchParams.get("fresh") === "1";
   const lastGoodKey = `whiteboard-state:last-good:${board}:video-${allowVideo ? "1" : "0"}`;
   const startedAt = Date.now();
@@ -71,6 +76,8 @@ export async function GET(request: Request) {
       ]);
     });
 
+    const body = projectWhiteboardStateResponse(state, audience);
+
     if (ifNoneMatch && ifNoneMatch === state.version) {
       debugBoardLog(debugBoard, "whiteboard state 304", { board, durationMs: Date.now() - startedAt });
       return new NextResponse(null, {
@@ -87,14 +94,14 @@ export async function GET(request: Request) {
       version: state.version,
       durationMs: Date.now() - startedAt
     });
-    return NextResponse.json(state, {
+    return NextResponse.json(body, {
       headers: {
         ETag: `"${state.version}"`,
         "Cache-Control": "private, max-age=2, stale-while-revalidate=8"
       }
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to load whiteboard state.";
+    const message = toPublicBoardError(error instanceof Error ? error.message : "Unable to load whiteboard state.");
     const lastGood = getTtlCache<WhiteboardStateResponse>(lastGoodKey);
     debugBoardLog(debugBoard, "whiteboard state failed", {
       board,
@@ -103,12 +110,21 @@ export async function GET(request: Request) {
       durationMs: Date.now() - startedAt
     });
     if (lastGood) {
+      const projected = projectWhiteboardStateResponse(lastGood, audience);
       return NextResponse.json(
-        { ...lastGood, stale: true, error: message },
+        {
+          version: projected.version,
+          updatedAt: projected.updatedAt,
+          boardType: projected.boardType,
+          syncRevision: projected.syncRevision,
+          payload: projected.payload,
+          stale: true,
+          error: message
+        },
         {
           status: 200,
           headers: {
-            ETag: `"${lastGood.version}"`,
+            ETag: `"${projected.version}"`,
             "Cache-Control": "private, max-age=1"
           }
         }

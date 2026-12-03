@@ -31,6 +31,7 @@ const gingrBasketDog = checkoutDog({
   source: "gingr_back_of_house",
   record: { status_string: "Checking Out", animal_id: "animal-1", id: "res-1", type: "Overnight: Petite Suite" }
 });
+gingrBasketDog.status_started_at = "2026-07-02T20:58:00.000Z";
 
 const keys = buildGingrCheckoutKeySet([gingrBasketDog]);
 const now = new Date("2026-07-02T21:00:00.000Z");
@@ -41,7 +42,7 @@ const expiredButStillInBasket = {
   ...gingrBasketDog,
   status_started_at: "2026-07-02T19:00:00.000Z"
 };
-assert.equal(isVisibleLobbyCheckoutDog(expiredButStillInBasket, now, keys), true);
+assert.equal(isVisibleLobbyCheckoutDog(expiredButStillInBasket, now, keys), false);
 
 const removedFromBasket = {
   ...checkoutDog({

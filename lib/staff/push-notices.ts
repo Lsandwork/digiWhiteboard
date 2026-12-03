@@ -2,6 +2,17 @@ type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServi
 
 import { loadAdminSettingsJsonKey, saveAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
 import { normalizePushNoticeImageUrl } from "@/lib/staff/push-notice-image-upload";
+import {
+  FIGHTER_ROTATION_DURATION_MINUTES,
+  FIGHTER_ROTATION_NOTICE_SOURCE,
+  FIGHTER_ROTATION_NOTICE_TITLE,
+  fighterRotationParentExpiresAt,
+  mergeFighterRotationDogs,
+  parseFighterRotationNotice,
+  serializeFighterRotationNotice,
+  type FighterRotationDogNotice
+} from "@/lib/staff/fighter-rotation-notice";
+import { capNoticeWindow } from "@/lib/whiteboard/announcement-expiry";
 
 export type StaffPushNoticePriority = "normal" | "important" | "urgent";
 export type StaffPushNoticeDisplayMode = "normal" | "urgent";
@@ -189,6 +200,7 @@ export const DEFAULT_STAFF_PUSH_NOTICES: readonly Pick<
 const NOTICE_SELECT = "*";
 const MAX_TITLE_LENGTH = 120;
 const MAX_MESSAGE_LENGTH = 600;
+const MAX_FIGHTER_ROTATION_MESSAGE_LENGTH = 16_000;
 export const DEFAULT_NOTICE_DURATION_MINUTES = 5;
 const MIN_NOTICE_DURATION_MINUTES = 1;
 const MAX_NOTICE_DURATION_MINUTES = 240;
@@ -263,10 +275,33 @@ function resolvePushExpiration(expiresAt: unknown, durationMinutes: unknown, pus
   return normalizeOptionalDate(expiresAt) ?? addMinutes(pushedAt, normalizeDurationMinutes(durationMinutes));
 }
 
+function fighterQueueExpiresAt(notice: StaffPushNotice) {
+  const parsed = parseFighterRotationNotice(notice.message);
+  if (!parsed?.dogs.length) return null;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const dog of parsed.dogs) {
+    const ms = Date.parse(dog.expiresAt);
+    if (Number.isFinite(ms) && ms > max) max = ms;
+  }
+  return Number.isFinite(max) ? new Date(max).toISOString() : null;
+}
+
 function getEffectiveExpiresAt(notice: StaffPushNotice) {
-  if (notice.expires_at) return notice.expires_at;
-  if (!notice.pushed_at) return null;
-  return addMinutes(notice.pushed_at, normalizeDurationMinutes(notice.display_duration_minutes));
+  // A queued dog keeps the 120s window that started at that dog's check-in.
+  // The parent stays up until the last of those windows, instead of the first push.
+  const queued = fighterQueueExpiresAt(notice);
+  if (queued) return queued;
+  const stored =
+    notice.expires_at ??
+    (notice.pushed_at ? addMinutes(notice.pushed_at, normalizeDurationMinutes(notice.display_duration_minutes)) : null);
+  if (!stored || !notice.pushed_at) return stored;
+  const capped = capNoticeWindow({
+    source: notice.source,
+    title: notice.title,
+    startedAt: notice.pushed_at,
+    expiresAt: stored
+  });
+  return capped?.expiresAt ?? stored;
 }
 
 function addRecurrenceDate(value: string, recurrence: StaffPushNoticeRecurrence) {
@@ -280,8 +315,10 @@ function addRecurrenceDate(value: string, recurrence: StaffPushNoticeRecurrence)
 }
 
 export function normalizeNoticeInput(input: StaffPushNoticeInput) {
+  const source = input.source != null ? String(input.source).trim().slice(0, 80) : null;
+  const messageLimit = source === FIGHTER_ROTATION_NOTICE_SOURCE ? MAX_FIGHTER_ROTATION_MESSAGE_LENGTH : MAX_MESSAGE_LENGTH;
   const title = String(input.title ?? "").trim().slice(0, MAX_TITLE_LENGTH);
-  const message = String(input.message ?? "").trim().slice(0, MAX_MESSAGE_LENGTH);
+  const message = String(input.message ?? "").trim().slice(0, messageLimit);
   const image_url = normalizePushNoticeImageUrl(input.image_url);
   const priority = normalizePriority(input.priority);
   const recurrence = normalizeRecurrence(input.recurrence);
@@ -314,7 +351,6 @@ export function normalizeNoticeInput(input: StaffPushNoticeInput) {
     input.daily_reminder_sent_by_name != null ? sanitizeDogHandlerName(input.daily_reminder_sent_by_name) : null;
   const daily_reminder_footer =
     input.daily_reminder_footer != null ? String(input.daily_reminder_footer).trim().slice(0, 200) : null;
-  const source = input.source != null ? String(input.source).trim().slice(0, 80) : null;
   const source_id = input.source_id != null ? String(input.source_id).trim().slice(0, 80) : null;
 
   return {
@@ -739,11 +775,100 @@ export async function createAndPushStaffNotice(
     created_at: now,
     updated_at: now
   };
+  const { capNoticeWindow } = await import("@/lib/whiteboard/announcement-expiry");
+  const capped = capNoticeWindow({
+    source: notice.source,
+    title: notice.title,
+    startedAt: now,
+    expiresAt: notice.expires_at
+  });
+  if (capped) {
+    notice.expires_at = capped.expiresAt;
+    notice.display_duration_minutes = capped.durationMinutes;
+  }
   await saveNoticeState(supabase, { notices: sortNotices([notice, ...state.notices]) });
   await publishOverlayChangeAfterSave("staff_push_notice");
+  if (capped) {
+    void import("@/lib/whiteboard/sync-signal")
+      .then(({ publishWhiteboardSyncSignal }) => publishWhiteboardSyncSignal(capped.kind))
+      .catch(() => undefined);
+  }
   triggerShellyAlertFireAndForget(notice);
   await notifyUrgentPushSideChannel(notice, supabase);
   return notice;
+}
+
+export async function upsertFighterRotationNoticeState(
+  supabase: SupabaseClient,
+  incoming: FighterRotationDogNotice,
+  actor: string | null
+): Promise<{ notice: StaffPushNotice; outcome: "created" | "queued" | "refreshed" | "duplicate" }> {
+  const nowMs = Date.now();
+  const state = await loadNoticeState(supabase);
+  const active = getActiveNoticeFromState(state);
+  const activeIsFighter = Boolean(
+    active &&
+      (active.source === FIGHTER_ROTATION_NOTICE_SOURCE || parseFighterRotationNotice(active.message))
+  );
+
+  if (active && activeIsFighter) {
+    const currentDogs = parseFighterRotationNotice(active.message)?.dogs ?? [];
+    const merged = mergeFighterRotationDogs(currentDogs, incoming, nowMs);
+    if (merged.outcome === "duplicate") {
+      return { notice: active, outcome: "duplicate" };
+    }
+    const now = new Date().toISOString();
+    const updated: StaffPushNotice = {
+      ...active,
+      title: FIGHTER_ROTATION_NOTICE_TITLE,
+      message: serializeFighterRotationNotice(merged.dogs),
+      image_url: merged.dogs[0]?.photoUrl ?? null,
+      expires_at: fighterRotationParentExpiresAt(merged.dogs),
+      display_duration_minutes: FIGHTER_ROTATION_DURATION_MINUTES,
+      source: FIGHTER_ROTATION_NOTICE_SOURCE,
+      source_id: incoming.animalId.slice(0, 80),
+      updated_at: now,
+      updated_by: actor
+    };
+    await saveNoticeState(supabase, {
+      notices: sortNotices(state.notices.map((notice) => (notice.id === active.id ? updated : notice)))
+    });
+    await publishOverlayChangeAfterSave("staff_push_notice_updated");
+    if (merged.outcome === "queued") triggerShellyAlertFireAndForget(updated);
+    return { notice: updated, outcome: merged.outcome };
+  }
+
+  const cleared = clearActiveNoticesInState(state, actor);
+  const normalized = normalizeNoticeInput({
+    title: FIGHTER_ROTATION_NOTICE_TITLE,
+    message: serializeFighterRotationNotice([incoming]),
+    image_url: incoming.photoUrl,
+    priority: "urgent",
+    display_mode: "urgent",
+    display_duration_minutes: FIGHTER_ROTATION_DURATION_MINUTES,
+    expires_at: incoming.expiresAt,
+    is_default: false,
+    source: FIGHTER_ROTATION_NOTICE_SOURCE,
+    source_id: incoming.animalId.slice(0, 80)
+  });
+  const now = new Date().toISOString();
+  const notice: StaffPushNotice = {
+    id: newNoticeId(),
+    ...normalized,
+    is_active: true,
+    cleared_at: null,
+    pushed_at: now,
+    expires_at: incoming.expiresAt,
+    created_by: actor,
+    updated_by: actor,
+    created_at: now,
+    updated_at: now
+  };
+  await saveNoticeState(supabase, { notices: sortNotices([notice, ...cleared.notices]) });
+  await publishOverlayChangeAfterSave("staff_push_notice");
+  triggerShellyAlertFireAndForget(notice);
+  await notifyUrgentPushSideChannel(notice, supabase);
+  return { notice, outcome: "created" };
 }
 
 export async function clearActiveStaffPushNotice(supabase: SupabaseClient, actor: string | null) {

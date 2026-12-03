@@ -3,10 +3,10 @@ import { getSmsProvider } from "@/lib/integrations/sms/provider";
 import { writeRufflyAuditLog } from "@/lib/ruffly/audit";
 import { canSendToContact } from "@/lib/ruffly/consent/gate";
 import { isRufflySmsSendingEnabled } from "@/lib/ruffly/flags";
-import { rufflyReviewPath } from "@/lib/ruffly/public-url";
-import { claimDueRufflyJobs } from "@/lib/ruffly/queue/jobs";
+import { guardJobFromRow, openingDisposition, quietHoursDeferPatch, staleRunningLeasePatch } from "@/lib/ruffly/jobs/guards";
+import { runReviewRequestFromCheckout } from "@/lib/ruffly/jobs/review-request";
+import { claimDueRufflyJobs, recoverStaleRunningRufflyJobs } from "@/lib/ruffly/queue/jobs";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import { hashToken, newOpaqueToken, signRufflyToken } from "@/lib/ruffly/tokens/signed-token";
 
 async function completeJob(id: string, patch: Record<string, unknown> = {}) {
   const supabase = getServiceSupabase();
@@ -34,12 +34,37 @@ async function failJob(id: string, error: string) {
     .eq("id", id);
 }
 
+async function cancelJob(id: string) {
+  const supabase = getServiceSupabase();
+  await supabase.from("ruffly_job_queue").update(staleRunningLeasePatch("cancel")).eq("id", id).eq("status", "running");
+}
+
+async function deferJobUntilSendWindow(id: string, runAfter: string) {
+  const supabase = getServiceSupabase();
+  await supabase.from("ruffly_job_queue").update(quietHoursDeferPatch(runAfter)).eq("id", id).eq("status", "running");
+}
+
 export async function processRufflyJobs(limit = 20) {
+  const now = new Date();
+  await recoverStaleRunningRufflyJobs(now);
   const jobs = await claimDueRufflyJobs(limit);
   const results = [];
   for (const job of jobs) {
     try {
+      const disposition = openingDisposition(guardJobFromRow(job), now);
+      if (disposition.kind === "cancel") {
+        await cancelJob(job.id);
+        results.push({ id: job.id, ok: true, skipped: "max_age_exceeded" });
+        continue;
+      }
+      if (disposition.kind === "defer") {
+        await deferJobUntilSendWindow(job.id, disposition.runAfter);
+        results.push({ id: job.id, ok: true, skipped: "quiet_hours" });
+        continue;
+      }
+
       if (job.job_type === "gingr_webhook_process") {
+        // Stored webhook payload only. Contact-change jobs are not reconciled against live Gingr and do not send.
         const eventId = String(job.payload?.eventId || "");
         await processStoredGingrWebhook(eventId);
         await completeJob(job.id);
@@ -49,65 +74,67 @@ export async function processRufflyJobs(limit = 20) {
 
       if (job.job_type === "review_request_from_checkout") {
         const supabase = getServiceSupabase();
-        const ownerId = job.payload?.ownerId ? String(job.payload.ownerId) : null;
-        if (!ownerId) {
-          await completeJob(job.id);
-          results.push({ id: job.id, ok: true, skipped: "no_owner" });
-          continue;
-        }
-        const { data: contact } = await supabase
-          .from("ruffly_contacts")
-          .select("id, phone, phone_normalized")
-          .eq("gingr_owner_id", ownerId)
-          .maybeSingle();
-        if (!contact) {
-          await completeJob(job.id);
-          results.push({ id: job.id, ok: true, skipped: "no_contact" });
-          continue;
-        }
-        const gate = await canSendToContact({
-          contactId: contact.id,
-          channel: "sms",
-          purpose: "transactional"
-        });
-        if (!gate.allowed) {
-          await completeJob(job.id);
-          results.push({ id: job.id, ok: true, skipped: gate.reason });
-          continue;
-        }
-        const opaque = newOpaqueToken();
-        const tokenHash = hashToken(opaque);
-        const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
-        await supabase.from("ruffly_review_requests").insert({
-          contact_id: contact.id,
-          channel: "sms",
-          status: "queued",
-          token_hash: tokenHash,
-          expires_at: expiresAt,
-          gingr_reservation_id: job.payload?.reservationId ? String(job.payload.reservationId) : null,
-          service_type: job.payload?.serviceType ? String(job.payload.serviceType) : null,
-          idempotency_key: job.idempotency_key
-        });
-        // Public URL uses signed token for landing page auth
-        const signed = signRufflyToken({
-          typ: "review",
-          sub: contact.id,
-          ttlSeconds: 14 * 24 * 60 * 60,
-          meta: { t: opaque.slice(0, 12) }
-        });
-        const link = rufflyReviewPath(signed);
-        const reservationId = job.payload?.reservationId ? String(job.payload.reservationId) : job.id;
-        if (contact.phone_normalized || contact.phone) {
-          const sms = getSmsProvider();
-          if (sms.isConfigured() && isRufflySmsSendingEnabled()) {
-            await sms.send({
-              to: contact.phone || contact.phone_normalized!,
+        const sms = getSmsProvider();
+        const outcome = await runReviewRequestFromCheckout({
+          job: {
+            id: job.id,
+            created_at: job.created_at,
+            idempotency_key: job.idempotency_key,
+            payload: job.payload && typeof job.payload === "object" ? job.payload : {}
+          },
+          now,
+          loadContact: async (ownerId) => {
+            const { data: contact } = await supabase
+              .from("ruffly_contacts")
+              .select("id, phone, phone_normalized")
+              .eq("gingr_owner_id", ownerId)
+              .maybeSingle();
+            return contact;
+          },
+          canSend: async (contactId) =>
+            canSendToContact({
+              contactId,
+              channel: "sms",
+              purpose: "transactional"
+            }),
+          insertReviewRequest: async (row) => {
+            const inserted = await supabase.from("ruffly_review_requests").insert(row).select("id").maybeSingle();
+            if (!inserted.error && inserted.data?.id) return { ok: true };
+            if (inserted.error?.code === "23505") return { ok: false, duplicate: true };
+            return { ok: false, duplicate: false, error: inserted.error?.message || "review request insert failed" };
+          },
+          sendSms: async (attempt) => {
+            const sent = await sms.send({
+              to: attempt.to,
               purpose: "transactional",
-              body: `Fitdog: Thanks for visiting! Share feedback anytime: ${link}`,
-              idempotencyKey: `ruffly-review:${reservationId}`.slice(0, 64),
+              body: attempt.body,
+              idempotencyKey: attempt.idempotencyKey,
               costMetadata: { category: "CLIENT_RUFFLY_REVIEW", templateKey: "ruffly_review_request" }
             });
-          }
+            if (!sent.ok) throw new Error(sent.error || "SMS send failed");
+          },
+          smsSendingEnabled: isRufflySmsSendingEnabled(),
+          smsConfigured: sms.isConfigured()
+        });
+        if (outcome.action === "cancelled") {
+          await cancelJob(job.id);
+          results.push({ id: job.id, ok: true, skipped: "max_age_exceeded" });
+          continue;
+        }
+        if (outcome.action === "deferred") {
+          await deferJobUntilSendWindow(job.id, outcome.runAfter);
+          results.push({ id: job.id, ok: true, skipped: "quiet_hours" });
+          continue;
+        }
+        if (outcome.action === "duplicate") {
+          await completeJob(job.id);
+          results.push({ id: job.id, ok: true, skipped: "review_request_exists" });
+          continue;
+        }
+        if (outcome.action === "skipped") {
+          await completeJob(job.id);
+          results.push({ id: job.id, ok: true, skipped: outcome.reason });
+          continue;
         }
         await completeJob(job.id);
         results.push({ id: job.id, ok: true });
@@ -115,7 +142,6 @@ export async function processRufflyJobs(limit = 20) {
       }
 
       if (job.job_type === "send_sms") {
-        const supabase = getServiceSupabase();
         const contactId = String(job.payload?.contactId || "");
         const gate = await canSendToContact({
           contactId,

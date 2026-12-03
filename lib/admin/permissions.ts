@@ -1206,7 +1206,6 @@ export const TAB_PERMISSIONS: Partial<Record<string, PermissionKey>> = {
   front_desk_command: "view_my_shift",
   yard_command: "view_my_shift",
   driver_mode: "view_my_shift",
-  overnight_command: "view_my_shift",
   trainer_ops: "view_my_shift",
   ops_system_health: "system_health.view",
   shift_handoff: "view_my_shift",

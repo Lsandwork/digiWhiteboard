@@ -6,8 +6,8 @@
  *   npm run dev                    # terminal 1, unless using RECORD_BASE_URL
  *   npm run record:role-tour       # terminal 2
  *
- * Record against production instead of localhost:
- *   RECORD_BASE_URL=https://fitdog-gingr-status-board.vercel.app npm run record:role-tour
+ * Record against a non-production server with demo mode enabled. Production rejects demo login.
+ *   RUFFOPS_DEMO_PASSWORD='…' RECORD_BASE_URL=http://localhost:3000 npm run record:role-tour
  *
  * Output:
  *   videos/fitdog-role-panel-tour.webm  (and .mp4 when ffmpeg is installed)
@@ -19,7 +19,6 @@ import { chromium, type Page } from "playwright";
 import {
   DEMO_ACCOUNTS,
   DEMO_EMAIL,
-  DEMO_PASSWORD,
   type DemoAccount
 } from "../lib/demo/constants";
 import { canAccessAdminTab, accessFromLegacyRole } from "../lib/admin/permissions";
@@ -86,14 +85,23 @@ async function waitForDashboard(page: Page) {
   await page.waitForTimeout(500);
 }
 
+function demoPassword() {
+  const value = process.env.RUFFOPS_DEMO_PASSWORD;
+  if (!value?.trim()) {
+    throw new Error("Set RUFFOPS_DEMO_PASSWORD before recording. No demo password is stored in the repo.");
+  }
+  return value;
+}
+
 async function loginDemoAccount(page: Page, account: DemoAccount) {
+  const password = demoPassword();
   await page.goto(`${BASE_URL}/admin/login`, { waitUntil: "domcontentloaded" });
   await page.fill("#username", account.email);
-  await page.fill("#password", DEMO_PASSWORD);
+  await page.fill("#password", password);
   await showTitleCard(page, "Signing In", `${account.label} · ${account.email}`);
 
   const loginResponse = await page.request.post(`${BASE_URL}/api/admin/login`, {
-    data: { username: account.email, password: DEMO_PASSWORD }
+    data: { username: account.email, password }
   });
   if (!loginResponse.ok()) {
     throw new Error(`Login failed for ${account.label}: ${await loginResponse.text()}`);

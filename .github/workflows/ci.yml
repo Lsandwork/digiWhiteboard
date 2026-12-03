@@ -33,11 +33,19 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Live transition public-column privacy
+        run: npm run test:live-transition-privacy
+
       - name: Route Generator and SMS guard tests
         run: npm run test:route-generator-all
 
       - name: Team Engagement authorization tests
         run: npm run test:team-engagement
+
+      - name: Demo auth gates and Sentry redaction
+        run: |
+          npm run test:security-auth-gates
+          npm run test:sentry-scrub
 
       - name: Brecken assessment and authorization tests
         run: npm run test:brecken && npm run test:brecken-access
@@ -48,6 +56,18 @@ jobs:
           npm run test:cast-tv-production
           node --import tsx scripts/test-board-realtime-config.ts
           npm run typecheck:cloudflare
+
+      - name: Live board public response allowlist
+        run: |
+          npm run test:public-board-feed
+          npm run test:staff-live-board-allowlist
+
+      - name: Whiteboard announcement expiry
+        run: |
+          npm run test:announcement-expiry
+          npm run test:whiteboard-sync-signal
+          npm run test:checkin-display
+          npm run test:checkout-display
 
       # The check that actually matters for deploys — this is what failed on Vercel.
       - name: Production build

@@ -1,0 +1,31 @@
+/* Lobby board finish. Existing light-v2 brand only: navy #102E66, orange #F46A27, teal #1BAFC8, sand #F3EBDD.
+   Idle panels stay teal. Temporary checkout notices keep the orange mark. No layout geometry changes. */
+
+.lobby-header__brand-link:focus-visible {
+  outline: 3px solid #f46a27;
+  outline-offset: 4px;
+  border-radius: 0.75rem;
+}
+
+.lobby-shell--light .lobby-header--light {
+  border-bottom: 1px solid rgba(16, 46, 102, 0.08);
+}
+
+.lobby-shell--light.lobby-idle-state .lobby-panel {
+  border-color: rgba(27, 175, 200, 0.38);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(251, 250, 246, 0.94));
+}
+
+.lobby-shell--light.lobby-has-checkout .lobby-checkout-dog {
+  box-shadow:
+    inset 0 4px 0 #f46a27,
+    0 16px 36px rgba(16, 46, 102, 0.1);
+}
+
+.lobby-shell--light.lobby-has-checkout .lobby-checkout-dog--featured {
+  box-shadow:
+    inset 0 4px 0 #f46a27,
+    0 0 0 3px rgba(244, 106, 39, 0.12),
+    0 18px 42px rgba(16, 46, 102, 0.14);
+}

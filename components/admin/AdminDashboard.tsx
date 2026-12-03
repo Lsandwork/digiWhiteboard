@@ -37,7 +37,6 @@ import { OpsLiveCommandCenter } from "@/components/admin/ops-command-center/OpsL
 import {
   DriverModePanel,
   FrontDeskCommandPanel,
-  OvernightCommandPanel,
   ShiftHandoffPanel,
   TrainerOpsPanel,
   YardCommandPanel
@@ -503,6 +502,11 @@ export function AdminDashboard() {
   }
 
   function setActiveTab(nextTab: AdminTab, extraParams?: Record<string, string>) {
+    if ((nextTab as string) === "overnight_command") {
+      const fallbackTab = firstAccessibleAdminTab(userAccess, currentRole, board, { isDemo }) as AdminTab;
+      goToBoardTab(board, fallbackTab, extraParams);
+      return;
+    }
     if (nextTab === "users") {
       goToBoardTab("lobby", "users", extraParams);
       return;
@@ -1018,7 +1022,6 @@ export function AdminDashboard() {
           <YardCommandPanel onNavigate={(nextTab) => setActiveTab(nextTab as AdminTab)} />
         ) : null}
         {tab === "driver_mode" ? <DriverModePanel /> : null}
-        {tab === "overnight_command" ? <OvernightCommandPanel /> : null}
         {tab === "trainer_ops" ? (
           <TrainerOpsPanel onNavigate={(nextTab) => setActiveTab(nextTab as AdminTab)} />
         ) : null}

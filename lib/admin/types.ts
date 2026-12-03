@@ -111,7 +111,6 @@ export type AdminTab =
   | "front_desk_command"
   | "yard_command"
   | "driver_mode"
-  | "overnight_command"
   | "trainer_ops"
   | "ops_system_health"
   | "shift_handoff"
@@ -193,7 +192,6 @@ export const ADMIN_TABS: AdminTab[] = [
   "front_desk_command",
   "yard_command",
   "driver_mode",
-  "overnight_command",
   "trainer_ops",
   "ops_system_health",
   "shift_handoff",

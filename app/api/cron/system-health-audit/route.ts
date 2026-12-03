@@ -17,7 +17,8 @@ export async function GET(request: Request) {
 
   try {
     const supabase = getServiceSupabase({ timeoutMs: SERVICE_SUPABASE_CRON_TIMEOUT_MS });
-    const state = await runSystemHealthAudit(supabase, { trigger: "cron", autoFix: true });
+    // Unattended calls must not hide dogs. The admin route keeps auto-fix.
+    const state = await runSystemHealthAudit(supabase, { trigger: "cron", autoFix: false });
     return NextResponse.json({
       ok: true,
       overall_status: state.overall_status,

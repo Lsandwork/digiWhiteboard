@@ -238,6 +238,14 @@ export function areCheckoutListsEquivalent(previous: LiveDog[], next: LiveDog[])
   return true;
 }
 
+function earlierTimestamp(left: string | null | undefined, right: string | null | undefined) {
+  const leftMs = left ? new Date(left).getTime() : NaN;
+  const rightMs = right ? new Date(right).getTime() : NaN;
+  if (!Number.isFinite(leftMs)) return Number.isFinite(rightMs) ? right ?? null : left ?? null;
+  if (!Number.isFinite(rightMs)) return left ?? null;
+  return leftMs <= rightMs ? left ?? null : right ?? null;
+}
+
 export function mergeCheckoutDogs(primary: LiveDog[], secondary: LiveDog[]) {
   const dogsByKey = new Map<string, LiveDog>();
 
@@ -252,7 +260,9 @@ export function mergeCheckoutDogs(primary: LiveDog[], secondary: LiveDog[]) {
     dogsByKey.set(key, {
       ...existing,
       ...dog,
-      photo_url: dog.photo_url ?? existing.photo_url
+      photo_url: dog.photo_url ?? existing.photo_url,
+      status_started_at: earlierTimestamp(existing.status_started_at, dog.status_started_at),
+      display_until: earlierTimestamp(existing.display_until, dog.display_until)
     });
   }
 
@@ -297,11 +307,9 @@ export function isWebhookCheckoutWithinAddGrace(dog: LiveDog, nowMs = Date.now()
   return Number.isFinite(startedMs) && nowMs - startedMs <= WEBHOOK_BASKET_ADD_GRACE_MS;
 }
 
-/** Show when in basket, or for the full checkout display window while basket cache catches up. */
-export function shouldShowCheckoutAgainstBasket(dog: LiveDog, gingrCheckoutKeys: Set<string>, nowMs = Date.now()) {
-  if (isDogInGingrCheckoutBasket(dog, gingrCheckoutKeys)) return true;
-  if (!shouldExpireCheckoutDog(dog, new Date(nowMs))) return true;
-  return isWebhookCheckoutWithinAddGrace(dog, nowMs);
+/** Occupancy in the Gingr basket does not extend a checkout notice past its window. */
+export function shouldShowCheckoutAgainstBasket(dog: LiveDog, _gingrCheckoutKeys: Set<string>, nowMs = Date.now()) {
+  return !shouldExpireCheckoutDog(dog, new Date(nowMs));
 }
 
 /** Webhook rows appear immediately on prompt; drop once cleared from basket. */

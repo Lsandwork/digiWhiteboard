@@ -1,6 +1,8 @@
 export type LobbyCheckoutDog = {
   id: string;
+  /** Public lobby responses leave this null. The card uses dog_photo_url. */
   gingr_animal_id: string | null;
+  status_started_at?: string | null;
   dog_name: string;
   breed: string | null;
   dog_photo_url: string | null;

@@ -10,7 +10,7 @@ export const ON_NAVIGATION = `Your sidebar section is labeled Overnight. The tab
 
 You do not get Ops Command Center, Owner Follow Up, Active Issues, or Walks Board on this role. If My Shift suggests a shortcut you cannot open, note it in Team Log and tell the opening manager—do not create a second account.
 
-Overnight Command and structured Shift Handoff screens are used by management and front desk roles, not the overnight login. When you receive a notification about rounds, follow your site's written procedure—often that means logging what you did in Team Log until leadership confirms your role can complete rounds in the UI.`;
+Shift Handoff is a management screen, not part of the overnight login. Document feeding, medication, and the morning handoff in Team Log. Body Checks stays on your panel for dogs in care.`;
 
 export const ON_MY_SHIFT = `Start every shift in My Shift. Open it first.
 
@@ -48,7 +48,7 @@ Coordinators may see the same report later; write clearly and professionally.`;
 
 export const ON_NOTIFICATIONS = `Notifications is your inbox. Open it at shift start and every few hours.
 
-Respond or clear items assigned to you. Some alerts come from missed overnight rounds targeted to overnight staff—your site should tell you whether to complete an action in Team Log or wait for management.
+Respond or clear items assigned to you. If an alert needs a floor note, add it in Team Log.
 
 Do not share notification contents outside RuffOps—they may include owner or dog details.`;
 
