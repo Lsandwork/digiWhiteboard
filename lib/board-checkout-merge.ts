@@ -220,6 +220,18 @@ export function mergeBoardResponse(
   };
 }
 
+function handlingSignature(dog: LiveDog) {
+  const handling = dog.handling;
+  if (!handling || (!handling.fighter && !handling.rotation)) return "";
+  return [
+    handling.fighter ? "1" : "0",
+    handling.rotation ? "1" : "0",
+    handling.instruction ?? "",
+    handling.fighterIconClass ?? "",
+    handling.rotationIconClass ?? ""
+  ].join("\u0001");
+}
+
 export function areCheckoutListsEquivalent(previous: LiveDog[], next: LiveDog[]) {
   if (previous.length !== next.length) return false;
 
@@ -233,6 +245,9 @@ export function areCheckoutListsEquivalent(previous: LiveDog[], next: LiveDog[])
     if ((existing.photo_url ?? null) !== (dog.photo_url ?? null)) return false;
     if ((existing.display_until ?? null) !== (dog.display_until ?? null)) return false;
     if ((existing.status_started_at ?? null) !== (dog.status_started_at ?? null)) return false;
+    // Staff-TV enroll can land after the first paint; do not treat newly attached
+    // Fighter/Rotation handling as an unchanged board.
+    if (handlingSignature(existing) !== handlingSignature(dog)) return false;
   }
 
   return true;
@@ -262,7 +277,9 @@ export function mergeCheckoutDogs(primary: LiveDog[], secondary: LiveDog[]) {
       ...dog,
       photo_url: dog.photo_url ?? existing.photo_url,
       status_started_at: earlierTimestamp(existing.status_started_at, dog.status_started_at),
-      display_until: earlierTimestamp(existing.display_until, dog.display_until)
+      display_until: earlierTimestamp(existing.display_until, dog.display_until),
+      // Prefer the side that already carries staff-only handling notes.
+      handling: dog.handling ?? existing.handling ?? null
     });
   }
 

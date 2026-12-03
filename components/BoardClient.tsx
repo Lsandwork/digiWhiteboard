@@ -185,6 +185,7 @@ export function BoardClient({
   const debugBoard = searchParams.get("debugBoard") === "1";
   const castMode = castKeeperMode || tvMode || searchParams.get("castMode") === "1" || searchParams.get("chromecast") === "1";
   const staffDisplayEnrollment = useStaffDisplayEnrollment(castMode);
+  const wasStaffDisplayEnrolledRef = useRef(false);
   const displayToken = searchParams.get("token")?.trim() ?? "";
   const displayDepartment = searchParams.get("dept")?.trim() || "staff_whiteboard";
 
@@ -642,6 +643,21 @@ export function BoardClient({
   useEffect(() => {
     loadBoardRef.current = loadBoard;
   }, [loadBoard]);
+
+  // Enroll issues the HttpOnly cookie after the first board/overlay paint. Force one
+  // fresh pull so Fighter/Rotation handling and FRNOTICE are not stuck on the
+  // pre-cookie empty projection.
+  useEffect(() => {
+    if (!staffDisplayEnrollment.enrolled) {
+      wasStaffDisplayEnrolledRef.current = false;
+      return;
+    }
+    if (wasStaffDisplayEnrolledRef.current) return;
+    wasStaffDisplayEnrolledRef.current = true;
+    void loadBoardRef.current("polling", { silent: true });
+    void loadFastCheckoutsRef.current({ fresh: true });
+    if (overlaysActive) void reloadOverlays({ fresh: true });
+  }, [overlaysActive, reloadOverlays, staffDisplayEnrollment.enrolled]);
 
   const fullPollMsRef = useRef(BOARD_FULL_SYNC_POLL_MS);
   fullPollMsRef.current = castKeeperMode
