@@ -1,6 +1,36 @@
 export const TV_HARD_REFRESH_QUERY = "_r";
-export const TV_HARD_REFRESH_POLL_MS = 1_000;
+/**
+ * Backup cadence before React's page poller is mounted.
+ * Staff/lobby hard refresh still arrives within ~2s via display sync.
+ */
+export const TV_HARD_REFRESH_POLL_MS = 2_000;
+/** Once a display page owns refresh, the boot script only backstops a dead page. */
+export const TV_HARD_REFRESH_OWNED_POLL_MS = 30_000;
+export const DISPLAY_SYNC_OWNED_FLAG = "__fitdogDisplaySyncOwned";
 export const TV_HARD_REFRESH_ENDPOINT = "/api/display/hard-refresh";
+
+let hardRefreshOwners = 0;
+
+export function hardRefreshPollDelayMs(reactOwnsRefresh: boolean) {
+  return reactOwnsRefresh ? TV_HARD_REFRESH_OWNED_POLL_MS : TV_HARD_REFRESH_POLL_MS;
+}
+
+/**
+ * Tell the boot script that this document already refreshes itself.
+ * Refcounted so display sync and the TL board can share one flag.
+ */
+export function retainSlowHardRefresh(): () => void {
+  hardRefreshOwners += 1;
+  if (typeof window !== "undefined") {
+    (window as unknown as Record<string, boolean>)[DISPLAY_SYNC_OWNED_FLAG] = true;
+  }
+  return () => {
+    hardRefreshOwners = Math.max(0, hardRefreshOwners - 1);
+    if (hardRefreshOwners === 0 && typeof window !== "undefined") {
+      (window as unknown as Record<string, boolean>)[DISPLAY_SYNC_OWNED_FLAG] = false;
+    }
+  };
+}
 
 const TV_WHITEBOARD_PREFIXES = [
   "/lobby",

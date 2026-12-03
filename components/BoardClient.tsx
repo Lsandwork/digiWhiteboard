@@ -38,6 +38,8 @@ import { useStaffTvCast } from "@/hooks/useStaffTvCast";
 import { useTvDisplayBrowser } from "@/hooks/useTvDisplayBrowser";
 import { useCastKeeperContext } from "@/hooks/useCastKeeper";
 import { useDisplaySync } from "@/hooks/useDisplaySync";
+import { runDisplaySyncTick } from "@/lib/display-sync-poller";
+import { bindPagePoller, requestWhiteboardRefresh } from "@/lib/page-poller";
 import { fetchBoardJson } from "@/lib/board-fetch";
 import {
   BOARD_CHECKOUT_POLL_EMPTY_MS,
@@ -63,7 +65,6 @@ import {
   type StickyCheckoutState
 } from "@/lib/board-sticky-checkout";
 import { useInFlightPoll } from "@/hooks/useInFlightPoll";
-import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
 import { formatBoardDateTime, resolveDogPhotoUrl } from "@/lib/board-utils";
 import { isDailyReminderPushNotice } from "@/lib/staff/push-notices";
 import type { LiveBoardResponse, LiveDog } from "@/lib/types";
@@ -625,11 +626,25 @@ export function BoardClient({
     [apiEndpoint, castKeeper, castKeeperMode, debugBoard, runFullPoll]
   );
 
+  const loadBoardRef = useRef(loadBoard);
+  useEffect(() => {
+    loadBoardRef.current = loadBoard;
+  }, [loadBoard]);
+
+  const fullPollMsRef = useRef(BOARD_FULL_SYNC_POLL_MS);
+  fullPollMsRef.current = castKeeperMode
+    ? 25_000
+    : connection === "live"
+      ? BOARD_FULL_SYNC_POLL_LIVE_MS
+      : BOARD_FULL_SYNC_POLL_MS;
+
   useEffect(() => {
     if (!castKeeperMode) return;
     const handleRefresh = () => {
+      if (!requestWhiteboardRefresh("staff-board")) {
+        void loadFastCheckouts();
+      }
       void loadBoard("polling", { silent: true });
-      void loadFastCheckouts();
     };
     window.addEventListener("fitdog-cast-keeper-refresh", handleRefresh);
     return () => window.removeEventListener("fitdog-cast-keeper-refresh", handleRefresh);
@@ -687,16 +702,29 @@ export function BoardClient({
     const clockTimer = window.setInterval(() => setClock(new Date()), clockIntervalMs);
     const nowTimer = window.setInterval(() => setNowMs(Date.now()), nowIntervalMs);
     let busyTicks = 0;
-    const fastPollTimer = startVisibilityAwareInterval(() => {
+    let fullElapsed = 0;
+    const stopPoller = bindPagePoller("staff-board", BOARD_CHECKOUT_POLL_EMPTY_MS, (mode) => {
+      void runDisplaySyncTick();
+      if (mode === "now") {
+        void loadFastCheckoutsRef.current({ fresh: true });
+        return;
+      }
       const empty = waitingForDogRef.current;
       if (!empty) {
         busyTicks += 1;
-        if (busyTicks % Math.round(BOARD_CHECKOUT_POLL_MS / BOARD_CHECKOUT_POLL_EMPTY_MS) !== 0) return;
+        if (busyTicks % Math.round(BOARD_CHECKOUT_POLL_MS / BOARD_CHECKOUT_POLL_EMPTY_MS) === 0) {
+          void loadFastCheckoutsRef.current({ fresh: false });
+        }
       } else {
         busyTicks = 0;
+        void loadFastCheckoutsRef.current({ fresh: empty });
       }
-      void loadFastCheckouts({ fresh: empty });
-    }, BOARD_CHECKOUT_POLL_EMPTY_MS);
+      fullElapsed += BOARD_CHECKOUT_POLL_EMPTY_MS;
+      if (fullElapsed >= fullPollMsRef.current) {
+        fullElapsed = 0;
+        void loadBoardRef.current("polling", { silent: true });
+      }
+    });
 
     return () => {
       window.clearTimeout(initialFast);
@@ -704,23 +732,9 @@ export function BoardClient({
       window.clearTimeout(initialClock);
       window.clearInterval(clockTimer);
       window.clearInterval(nowTimer);
-      fastPollTimer();
+      stopPoller();
     };
   }, [castKeeperMode, loadBoard, loadFastCheckouts]);
-
-  // Full sync interval only — safe to retune when connection mode changes.
-  useEffect(() => {
-    const fullPollIntervalMs = castKeeperMode
-      ? 25_000
-      : connection === "live"
-        ? BOARD_FULL_SYNC_POLL_LIVE_MS
-        : BOARD_FULL_SYNC_POLL_MS;
-    const fullPollTimer = startVisibilityAwareInterval(
-      () => void loadBoard("polling", { silent: true }),
-      fullPollIntervalMs
-    );
-    return () => fullPollTimer();
-  }, [castKeeperMode, connection, loadBoard]);
 
   useEffect(() => {
     // live_transition_dogs is unpublished and anon may read only the six display
