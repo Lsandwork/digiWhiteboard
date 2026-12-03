@@ -14,12 +14,14 @@ import {
   listOpenAlertKeys,
   listSyncRuns,
   markRawEventProcessed,
+  reapStaleFitdogSyncRuns,
   updateFitdogIntegrationSettings,
   updateOperationsAlert,
   upsertPaymentTransactions,
   upsertProposedAlert,
   upsertServices
 } from "@/lib/fitdog-ops/store";
+import { shouldBackoffFitdogSync } from "@/lib/fitdog-ops/sync-guard";
 import type { FitdogSyncMode, FitdogSyncRun, FitdogSyncTrigger } from "@/lib/fitdog-ops/types";
 
 function sleep(ms: number) {
@@ -51,6 +53,22 @@ export async function runFitdogSync(
     force?: boolean;
   }
 ): Promise<FitdogSyncRun> {
+  await reapStaleFitdogSyncRuns(supabase);
+  const latestRuns = await listSyncRuns(supabase, 1);
+  const latest = latestRuns[0];
+  if (
+    latest &&
+    !options.force &&
+    shouldBackoffFitdogSync({
+      status: latest.status,
+      message: latest.message,
+      finishedAt: latest.finished_at,
+      now: Date.now()
+    })
+  ) {
+    return latest;
+  }
+
   const settings = await getFitdogIntegrationSettings(supabase);
   if (!settings.sync_enabled && !options.force && options.trigger !== "manual") {
     const skipped = await createSyncRun(supabase, {
