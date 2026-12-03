@@ -57,7 +57,8 @@ export async function POST(request: Request) {
       file: media,
       dogExternalId: String(form.get("dogExternalId") ?? ""),
       submissionId: String(form.get("submissionId") ?? ""),
-      preferences
+      preferences,
+      abortSignal: request.signal
     });
     return NextResponse.json(result.assessment, { status: result.created ? 201 : 200, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

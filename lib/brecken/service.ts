@@ -99,6 +99,8 @@ function mapAssessment(
     dogName: row.dog_name_snapshot ? String(row.dog_name_snapshot) : null, analysisMode: String(row.analysis_mode) as BreckenAnalysisMode,
     status: reviewed && row.status === "analyzed" ? "reviewed" : String(row.status) as BreckenAssessmentSummary["status"],
     createdAt: String(row.created_at),
+    routeTier: row.route_tier ? String(row.route_tier) as NonNullable<BreckenAssessmentSummary["routeTier"]> : null,
+    orchestration: row.orchestration && typeof row.orchestration === "object" ? row.orchestration as Record<string, unknown> : null,
     media: media.map((item, index) => ({ id: String(item.id), mimeType: String(item.mime_type), originalFilename: item.original_filename ? String(item.original_filename) : null, signedUrl: urls[index] ?? null })),
     messages: messages.map((item): BreckenConversationMessage => ({
       id: String(item.id),
@@ -116,6 +118,7 @@ type CreateAssessment = {
   dogExternalId: string;
   submissionId: string;
   preferences: AssessmentPreferences;
+  abortSignal?: AbortSignal;
 };
 
 async function replayAssessment(db: Db, userId: string, fingerprint: string, session: AdminSession) {
@@ -217,7 +220,8 @@ export async function createBreckenAssessment(input: CreateAssessment) {
       media: media ? { buffer: media.buffer, mimeType: media.mimeType } : null,
       compareMode: Boolean(dog?.id),
       emergencyUrgency: urgency,
-      assessmentId
+      assessmentId,
+      abortSignal: input.abortSignal
     });
     model = orchestrated.model;
     const result = orchestrated.result;

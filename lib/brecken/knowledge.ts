@@ -1,4 +1,5 @@
 import type { getServiceSupabase } from "@/lib/supabase/server";
+import { BreckenRequestError } from "@/lib/brecken/assessment-input";
 
 type Db = ReturnType<typeof getServiceSupabase>;
 
@@ -13,6 +14,41 @@ export async function listApprovedKnowledge(db: Db, limit = 20) {
     .limit(limit);
   if (error) throw new Error(error.message || "Unable to load approved knowledge.");
   return data ?? [];
+}
+
+export async function listProposedKnowledge(db: Db, limit = 50) {
+  const { data, error } = await db
+    .from("brecken_knowledge_versions")
+    .select("id, slug, version, title, body, status, proposed_by, evidence, created_at")
+    .eq("status", "proposed")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(error.message || "Unable to load proposed knowledge.");
+  return data ?? [];
+}
+
+export async function reviewKnowledge(
+  db: Db,
+  input: {
+    knowledgeId: string;
+    reviewerUserId: string;
+    decision: "approved" | "rejected";
+  }
+) {
+  const { data, error } = await db
+    .from("brecken_knowledge_versions")
+    .update({
+      status: input.decision,
+      reviewed_by_user_id: input.reviewerUserId,
+      reviewed_at: new Date().toISOString()
+    })
+    .eq("id", input.knowledgeId)
+    .eq("status", "proposed")
+    .select("id, slug, version, status, reviewed_at")
+    .maybeSingle();
+  if (error) throw new Error(error.message || "Unable to review knowledge.");
+  if (!data) throw new BreckenRequestError("Knowledge proposal not found or already reviewed.", 404);
+  return data;
 }
 
 export async function proposeKnowledge(

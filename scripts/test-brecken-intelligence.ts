@@ -9,7 +9,7 @@ import {
   recordBudgetUse
 } from "../lib/brecken/budgets";
 import { BRECKEN_FEEDBACK_KINDS } from "../lib/brecken/feedback";
-import { formatApprovedKnowledgeForPrompt } from "../lib/brecken/knowledge";
+import { formatApprovedKnowledgeForPrompt, listProposedKnowledge } from "../lib/brecken/knowledge";
 import { formatMemoryForPrompt, type BreckenMemoryEntry } from "../lib/brecken/memory";
 import { listDiscoverableBreckenModels, selectBreckenRoute } from "../lib/brecken/model-routing";
 import { BRECKEN_ORCHESTRATION_PROMPT_VERSION } from "../lib/brecken/orchestration";
@@ -59,6 +59,7 @@ async function main() {
     formatApprovedKnowledgeForPrompt([{ title: "T", slug: "t", version: 1, body: "Body" }]),
     /t@v1/
   );
+  assert.equal(typeof listProposedKnowledge, "function");
   assert.ok(BRECKEN_FEEDBACK_KINDS.includes("missed_emergency"));
 
   // Emergency lexical path stays ahead of orchestration callers.
