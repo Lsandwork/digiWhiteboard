@@ -1,3 +1,4 @@
+import { loadAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { estimateSmsSegments } from "@/lib/integrations/sms/estimate-segments";
 
@@ -225,12 +226,12 @@ const DEFAULT_THRESHOLDS: SmsCostThresholds = {
 export async function loadSmsCostThresholds(): Promise<SmsCostThresholds> {
   try {
     const supabase = getServiceSupabase();
-    const { data } = await supabase
-      .from("admin_settings")
-      .select("settings->sms_cost_thresholds")
-      .eq("id", "default")
-      .maybeSingle();
-    const raw = (data as { sms_cost_thresholds?: Partial<SmsCostThresholds> } | null)?.sms_cost_thresholds;
+    const raw = await loadAdminSettingsJsonKey(
+      supabase,
+      "sms_cost_thresholds",
+      (value) => (value && typeof value === "object" ? (value as Partial<SmsCostThresholds>) : null),
+      null
+    );
     return {
       dailySegmentWarning: Number(raw?.dailySegmentWarning) || DEFAULT_THRESHOLDS.dailySegmentWarning,
       dailySegmentCritical: Number(raw?.dailySegmentCritical) || DEFAULT_THRESHOLDS.dailySegmentCritical,

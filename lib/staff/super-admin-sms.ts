@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { loadAdminSettingsJsonPointers } from "@/lib/admin/settings-json-store";
 import { SUPER_ADMIN_EMAIL } from "@/lib/admin/auth";
 import { getSmsProvider, normalizeSmsToE164 } from "@/lib/integrations/sms/provider";
 import type { SmsCostCategory } from "@/lib/integrations/sms/cost-events";
@@ -200,12 +201,10 @@ function parsePhoneList(raw: string | undefined): string[] {
 }
 
 async function loadSuperAdminPhonesFromSupabase(supabase: SupabaseClient): Promise<string[]> {
-  const { data } = await supabase
-    .from("admin_settings")
-    .select("settings->staff_admin_ops->staff_directory")
-    .eq("id", "default")
-    .maybeSingle();
-  const directoryRaw = (data as Record<string, unknown> | null)?.staff_directory;
+  const row = await loadAdminSettingsJsonPointers(supabase, [
+    { alias: "staff_directory", path: "staff_admin_ops->staff_directory" }
+  ]);
+  const directoryRaw = row?.staff_directory;
   const directory = Array.isArray(directoryRaw)
     ? (directoryRaw as Array<{ name?: string; email?: string; phone?: string | null; status?: string }>)
     : [];

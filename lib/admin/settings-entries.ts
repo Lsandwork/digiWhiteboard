@@ -120,15 +120,16 @@ function pathPayload(pointers: AdminSettingPathPointer[]) {
  * fall back to the 4 MB row on a per-key miss.
  */
 export async function readAdminSettingEntries(
-  supabase: SettingsReader,
+  supabase: unknown,
   keys: string[]
 ): Promise<AdminSettingEntryRead> {
+  const client = supabase as SettingsReader;
   if (isHungTableInCooldown(HUNG_TABLES.adminSettings)) return { status: "cooldown" };
   if (entriesProbeSkipped()) return { status: "unavailable" };
   if (!keys.length) return { status: "ready", values: {} };
 
   try {
-    const { data, error } = await supabase.from("admin_setting_entries").select("setting_key, value").in("setting_key", keys);
+    const { data, error } = await client.from("admin_setting_entries").select("setting_key, value").in("setting_key", keys);
     if (error) {
       if (isHungQueryError(error)) {
         markHungTableTimeout(HUNG_TABLES.adminSettings);
@@ -165,15 +166,16 @@ export async function readAdminSettingEntries(
  * available and the caller should use the legacy settings extract.
  */
 export async function readAdminSettingPathMap(
-  supabase: SettingsReader,
+  supabase: unknown,
   pointers: AdminSettingPathPointer[]
 ): Promise<AdminSettingEntryRead> {
+  const client = supabase as SettingsReader;
   if (!pointers.length) return { status: "ready", values: {} };
   if (isHungTableInCooldown(HUNG_TABLES.adminSettings)) return { status: "cooldown" };
   if (entriesProbeSkipped()) return { status: "unavailable" };
 
   try {
-    const { data, error } = await supabase.rpc("read_admin_setting_paths", { p_paths: pathPayload(pointers) });
+    const { data, error } = await client.rpc("read_admin_setting_paths", { p_paths: pathPayload(pointers) });
     if (!error) {
       entriesMissingUntil = 0;
       return { status: "ready", values: asRecord(data) };
