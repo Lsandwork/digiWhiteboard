@@ -12,7 +12,7 @@ import { fillAndPersistMissingAnimalPhotos, collectMissingPhotoAnimalIds } from 
 import { refreshGingrBoardCache } from "@/lib/gingr-board-refresh";
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { liveBoardAudienceFromSession } from "@/lib/board-audience";
-import { projectLiveBoardResponse } from "@/lib/board-public-dog";
+import { projectLiveBoardResponse, toPublicBoardError } from "@/lib/board-public-dog";
 import { debugBoardLog, getTtlCache, setTtlCache } from "@/lib/server-ttl-cache";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { LiveBoardResponse } from "@/lib/types";
@@ -23,9 +23,9 @@ const LAST_GOOD_KEY = "board-checkouts:last-good";
 
 export async function GET(request: Request) {
   const searchParams = new URL(request.url).searchParams;
-  const debugBoard = searchParams.get("debugBoard") === "1";
-  const fresh = searchParams.get("fresh") === "1";
   const audience = liveBoardAudienceFromSession(getAdminSessionFromRequest(request));
+  const debugBoard = audience === "staff" && searchParams.get("debugBoard") === "1";
+  const fresh = searchParams.get("fresh") === "1";
   const startedAt = Date.now();
   const now = new Date();
 
@@ -111,7 +111,7 @@ export async function GET(request: Request) {
     after(async () => {
       await refreshGingrBoardCache().catch(() => null);
     });
-    const message = error instanceof Error ? error.message : "Unable to load fast checkout board.";
+    const message = toPublicBoardError(error instanceof Error ? error.message : "Unable to load fast checkout board.");
     const lastGood = getTtlCache<LiveBoardResponse>(LAST_GOOD_KEY);
     debugBoardLog(debugBoard, "fast checkouts failed", { error: message, hasLastGood: Boolean(lastGood) });
     if (lastGood) {

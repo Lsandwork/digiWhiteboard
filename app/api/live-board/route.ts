@@ -189,8 +189,8 @@ async function loadSupabaseBoardRows(supabase: ReturnType<typeof getServiceSupab
 
 export async function GET(request: Request) {
   const searchParams = new URL(request.url).searchParams;
-  const debugBoard = searchParams.get("debugBoard") === "1";
   const audience = liveBoardAudienceFromSession(getAdminSessionFromRequest(request));
+  const debugBoard = audience === "staff" && searchParams.get("debugBoard") === "1";
   const now = new Date();
 
   const envCheck = getBoardEnvCheck();

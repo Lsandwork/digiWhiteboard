@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { photoKeys } from "@/lib/board-utils";
 import type { LiveBoardResponse, LiveDog } from "@/lib/types";
 
@@ -134,6 +135,21 @@ function looksLikeContact(value: string) {
 
 export function toPublicBoardError(message: string) {
   return looksLikeContact(message) ? "Unable to load live board." : message;
+}
+
+/** Notice text a public screen may show. Emails and phone numbers are removed. */
+export function toPublicNoticeText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const stripped = value
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "")
+    .replace(/\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b/g, "")
+    .replace(/\b\d{3}[-.\s]\d{4}\b/g, "")
+    .replace(/\b(?:visa|mastercard|amex|discover)[-\s]?\d{4}\b/gi, "")
+    .replace(/\bcus_[A-Za-z0-9]+\b/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (!stripped || looksLikeContact(stripped)) return null;
+  return stripped;
 }
 
 function displayOwnerName(value: string | null | undefined) {
@@ -278,12 +294,24 @@ function copyDogFields(dog: LiveDog, keys: readonly string[]) {
   return projected;
 }
 
+/** Stable card key that does not reveal the database id or a Gingr id. */
+export function toDisplayDogId(parts: Array<string | null | undefined>) {
+  const material = parts
+    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .filter(Boolean)
+    .join("|");
+  return `d_${createHash("sha256").update(`ruffops-display-dog:${material || "dog"}`).digest("hex").slice(0, 24)}`;
+}
+
 /**
  * Lobby and unsigned callers. Dog name, photo, reservation type, status, and
- * announcement timing only. No owner name, notes, flags, ids, or Gingr payload.
+ * announcement timing, plus an opaque display id. No owner name, room, notes,
+ * flags, Gingr ids, or raw payload.
  */
 export function toPublicBoardDog<T extends LiveDog>(dog: T): T {
-  return copyDogFields(dog, PUBLIC_DOG_KEYS) as T;
+  const projected = copyDogFields(dog, PUBLIC_DOG_KEYS);
+  projected.id = toDisplayDogId([dog.id, dog.gingr_reservation_id, dog.gingr_animal_id, dog.animal_name]);
+  return projected as T;
 }
 
 export function toPublicBoardDogs<T extends LiveDog>(dogs: T[]): T[] {
@@ -323,7 +351,7 @@ export function projectLiveBoardResponse(
     ...(response.error ? { error: toPublicBoardError(response.error) } : {}),
     ...(typeof response.basket_filtered === "boolean" ? { basket_filtered: response.basket_filtered } : {}),
     ...(typeof response.stale === "boolean" ? { stale: response.stale } : {}),
-    ...(response.debug ? { debug: allowlistDebug(response.debug, audience) } : {})
+    ...(audience === "staff" && response.debug ? { debug: allowlistDebug(response.debug, audience) } : {})
   };
 }
 
