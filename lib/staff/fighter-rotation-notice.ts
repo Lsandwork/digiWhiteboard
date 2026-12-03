@@ -1,4 +1,5 @@
 import { isGingrHostedPhotoUrl } from "@/lib/gingr-photo-display";
+import { gingrIconFontClass, gingrIconTitle } from "@/lib/staff/gingr-animal-icon";
 
 /** Staff push-notice source. Instructional comments stay on this notice only. */
 export const FIGHTER_ROTATION_NOTICE_SOURCE = "fighter_rotation";
@@ -24,11 +25,26 @@ export type FighterRotationDogNotice = {
   photoUrl: string | null;
   fighter: boolean;
   rotation: boolean;
+  /** Font Awesome class from the Gingr custom_animal_icons row, e.g. "fa fa-paw". */
+  fighterIconClass?: string | null;
+  fighterIconTitle?: string | null;
+  rotationIconClass?: string | null;
+  rotationIconTitle?: string | null;
   comments: FighterRotationComment[];
   /** Absolute ISO timestamp. Reloads, photo loads, and duplicate events must not move this. */
   expiresAt: string;
   /** Check-in time for this dog. A corrupted expiresAt cannot run past this plus 120 seconds. */
   startedAt?: string;
+};
+
+export type HandlingInstructions = {
+  fighter: boolean;
+  rotation: boolean;
+  comments: FighterRotationComment[];
+  fighterIconClass: string | null;
+  fighterIconTitle: string | null;
+  rotationIconClass: string | null;
+  rotationIconTitle: string | null;
 };
 
 export type HandlingIconKind = "fighter" | "rotation" | "both";
@@ -89,10 +105,14 @@ type IconRow = {
   isDeleted?: boolean;
 };
 
-export function collectHandlingInstructions(icons: IconRow[], animalId: string) {
+export function collectHandlingInstructions(icons: IconRow[], animalId: string): HandlingInstructions | null {
   const id = String(animalId ?? "").trim();
   let fighter = false;
   let rotation = false;
+  let fighterIconClass: string | null = null;
+  let fighterIconTitle: string | null = null;
+  let rotationIconClass: string | null = null;
+  let rotationIconTitle: string | null = null;
   const comments: FighterRotationComment[] = [];
   const seen = new Set<string>();
 
@@ -101,8 +121,22 @@ export function collectHandlingInstructions(icons: IconRow[], animalId: string) 
     if (icon.animalId && id && icon.animalId !== id) continue;
     const kind = classifyHandlingIcon(icon);
     if (!kind) continue;
-    if (kind === "fighter" || kind === "both") fighter = true;
-    if (kind === "rotation" || kind === "both") rotation = true;
+    const fontClass = gingrIconFontClass(icon.className);
+    const title = gingrIconTitle(icon.title);
+    if (kind === "fighter" || kind === "both") {
+      fighter = true;
+      if (!fighterIconClass && fontClass) {
+        fighterIconClass = fontClass;
+        fighterIconTitle = title;
+      }
+    }
+    if (kind === "rotation" || kind === "both") {
+      rotation = true;
+      if (!rotationIconClass && fontClass) {
+        rotationIconClass = fontClass;
+        rotationIconTitle = title;
+      }
+    }
     const text = cleanIconComment(icon.comment);
     if (!text) continue;
     const commentKind: FighterRotationCommentKind = kind === "both" ? "combined" : kind;
@@ -115,7 +149,15 @@ export function collectHandlingInstructions(icons: IconRow[], animalId: string) 
   // Assigned Fighter and/or Rotation icon alone is enough. Comments are optional
   // and must not require a second dog, name match, or conflict scan.
   if (!fighter && !rotation) return null;
-  return { fighter, rotation, comments };
+  return {
+    fighter,
+    rotation,
+    comments,
+    fighterIconClass,
+    fighterIconTitle,
+    rotationIconClass,
+    rotationIconTitle
+  };
 }
 
 export function serializeFighterRotationNotice(dogs: FighterRotationDogNotice[]) {
@@ -158,6 +200,10 @@ function parseDog(value: unknown): FighterRotationDogNotice | null {
     photoUrl: safeFighterPhotoUrl(typeof row.photoUrl === "string" ? row.photoUrl : null),
     fighter,
     rotation,
+    fighterIconClass: fighter ? gingrIconFontClass(typeof row.fighterIconClass === "string" ? row.fighterIconClass : null) : null,
+    fighterIconTitle: fighter ? gingrIconTitle(typeof row.fighterIconTitle === "string" ? row.fighterIconTitle : null) : null,
+    rotationIconClass: rotation ? gingrIconFontClass(typeof row.rotationIconClass === "string" ? row.rotationIconClass : null) : null,
+    rotationIconTitle: rotation ? gingrIconTitle(typeof row.rotationIconTitle === "string" ? row.rotationIconTitle : null) : null,
     comments,
     expiresAt: new Date(expiresMs).toISOString(),
     startedAt: Number.isFinite(startedMs) ? new Date(startedMs).toISOString() : undefined
@@ -219,6 +265,8 @@ export function mergeFighterRotationDogs(
     previous.photoUrl === next.photoUrl &&
     previous.fighter === next.fighter &&
     previous.rotation === next.rotation &&
+    (previous.fighterIconClass ?? null) === (next.fighterIconClass ?? null) &&
+    (previous.rotationIconClass ?? null) === (next.rotationIconClass ?? null) &&
     JSON.stringify(previous.comments) === JSON.stringify(next.comments);
   const dogs = live.slice();
   dogs[index] = next;

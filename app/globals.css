@@ -1,3 +1,4 @@
+@import "./gingr-animal-icons.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -12058,11 +12059,11 @@ html.chromecast-receiver img {
 }
 
 .cast-lite-panel__header h2 {
-  font-size: 0.85rem;
-  font-weight: 700;
+  font-size: clamp(1.15rem, 1.8vw, 2rem);
+  font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(255, 255, 255, 0.88);
 }
 
 .cast-lite-panel__header span {
@@ -12091,8 +12092,8 @@ html.chromecast-receiver img {
 }
 
 .cast-lite-dog-card__avatar {
-  width: 3.5rem;
-  height: 3.5rem;
+  width: clamp(3.5rem, 5vw, 6.5rem);
+  height: clamp(3.5rem, 5vw, 6.5rem);
   border-radius: 0.5rem;
   overflow: hidden;
   flex-shrink: 0;
@@ -12115,9 +12116,9 @@ html.chromecast-receiver img {
 }
 
 .cast-lite-dog-card__room {
-  font-size: 0.75rem;
-  color: rgba(255, 255, 255, 0.45);
-  margin-top: 0.15rem;
+  font-size: clamp(0.95rem, 1.2vw, 1.35rem);
+  color: rgba(255, 255, 255, 0.78);
+  margin-top: 0.2rem;
 }
 
 .cast-lite-push {
@@ -12259,13 +12260,17 @@ html.chromecast-receiver img {
 .cast-lite-dog-card {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 0.75rem;
+  gap: clamp(0.75rem, 1.2vw, 1.25rem);
+  padding: clamp(0.7rem, 1vw, 1.1rem) clamp(0.75rem, 1.2vw, 1.25rem);
+  border-radius: 0.85rem;
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   contain: layout paint;
   min-height: 4.5rem;
+}
+
+.cast-lite-dog-card:has(.board-handling) {
+  align-items: flex-start;
 }
 
 .cast-lite-dog-card__photo {
@@ -12289,20 +12294,23 @@ html.chromecast-receiver img {
 }
 
 .cast-lite-dog-card__name {
-  font-weight: 700;
-  font-size: 1rem;
+  font-weight: 800;
+  font-size: clamp(1.45rem, 2.3vw, 2.65rem);
+  line-height: 1.08;
+  color: #fff;
 }
 
 .cast-lite-dog-card__meta {
-  font-size: 0.8rem;
-  color: rgba(255, 255, 255, 0.55);
+  font-size: clamp(1rem, 1.4vw, 1.5rem);
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .cast-lite-dog-card__time {
-  margin: 0.15rem 0 0;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: #93c5fd;
+  margin: 0.2rem 0 0;
+  font-size: clamp(1rem, 1.35vw, 1.45rem);
+  font-weight: 800;
+  color: #bfdbfe;
 }
 
 .cast-lite-dog-card--out .cast-lite-dog-card__time {
@@ -12310,8 +12318,8 @@ html.chromecast-receiver img {
 }
 
 .cast-lite-dog-card__checkout-cue {
-  margin: 0.15rem 0 0;
-  font-size: 0.72rem;
+  margin: 0.2rem 0 0;
+  font-size: clamp(0.95rem, 1.2vw, 1.3rem);
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -14891,3 +14899,82 @@ html.lobby-tv-display .lobby-main-grid {
 :is(html[data-theme="light"], html[data-theme="clear"]) .bulk-entry-mode-toggle button[aria-pressed="true"] {
   color: #1a120d;
 }
+
+/* staff-handling-marks:start */
+.board-handling {
+  display: flex;
+  max-width: 100%;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+}
+
+.board-handling__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.board-handling-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  border-radius: 999px;
+  padding: 0.28em 0.72em;
+  color: #fff;
+  font-size: clamp(0.95rem, 1.35vw, 1.45rem);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.board-handling-badge .gingr-animal-icon {
+  font-size: 1.05em;
+}
+
+.board-handling-badge--fighter {
+  background: #ff3142;
+}
+
+.board-handling-badge--rotation {
+  background: #ff8a1d;
+}
+
+.board-handling-instruction {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(1.05rem, 1.55vw, 1.7rem);
+  font-weight: 700;
+  line-height: 1.28;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+html.staff-tv-display .board-handling-badge,
+html.chromecast-receiver .board-handling-badge {
+  font-size: clamp(1.35rem, 1.9vw, 2.15rem);
+  padding: 0.34em 0.78em;
+}
+
+html.staff-tv-display .board-card--solo .board-handling-badge {
+  font-size: clamp(1.8rem, 2.5vw, 2.8rem);
+}
+
+html.staff-tv-display .board-handling-instruction,
+html.chromecast-receiver .board-handling-instruction {
+  font-size: clamp(1.4rem, 1.9vw, 2.15rem);
+}
+
+html.staff-tv-display .board-card--solo .board-handling-instruction {
+  font-size: clamp(1.85rem, 2.4vw, 2.65rem);
+}
+
+.board-handling--cast .board-handling-badge {
+  font-size: clamp(1.15rem, 1.7vw, 1.9rem);
+}
+
+.board-handling--cast .board-handling-instruction {
+  font-size: clamp(1.15rem, 1.7vw, 1.95rem);
+}
+/* staff-handling-marks:end */

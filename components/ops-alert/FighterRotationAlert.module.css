@@ -376,9 +376,9 @@
   line-height: 1;
 }
 
-.badge svg {
-  width: calc(var(--s) * 26);
-  height: calc(var(--s) * 26);
+.badge .gingr-animal-icon {
+  font-size: calc(var(--s) * 30);
+  line-height: 1;
 }
 
 .badgeFighter {
@@ -412,6 +412,8 @@
 .commentBody {
   min-width: 0;
   flex: 1;
+  max-height: calc(var(--s) * 340);
+  overflow: auto;
 }
 
 .continued {

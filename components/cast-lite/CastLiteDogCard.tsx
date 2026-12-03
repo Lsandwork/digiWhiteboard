@@ -3,6 +3,7 @@
 import { memo, useState } from "react";
 import { Dog } from "lucide-react";
 import { formatBoardCheckinClockLabel, formatBoardCheckoutClockLabel } from "@/lib/board-utils";
+import { StaffHandlingMarks } from "@/components/board/StaffHandlingMarks";
 import { toDisplayPhotoUrl } from "@/lib/gingr-photo-display";
 import type { CastLiteDog } from "@/lib/whiteboard/state";
 
@@ -51,6 +52,7 @@ export const CastLiteDogCard = memo(function CastLiteDogCard({ dog, mode, lowMot
           {personLabel}: {dog.owner_name ?? "—"}
         </p>
         {eventClock ? <p className="cast-lite-dog-card__time">{eventClock}</p> : null}
+        <StaffHandlingMarks handling={dog.handling} variant="cast" />
         {mode === "out" ? <p className="cast-lite-dog-card__checkout-cue">Put in checkout box</p> : null}
         {dog.room ? <p className="cast-lite-dog-card__room">{dog.room}</p> : null}
       </div>

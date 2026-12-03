@@ -24,8 +24,11 @@ export type LiveDog = {
   handling?: {
     fighter: boolean;
     rotation: boolean;
-    summary: string | null;
-    detail: string | null;
+    instruction: string | null;
+    fighterIconClass: string | null;
+    fighterIconTitle: string | null;
+    rotationIconClass: string | null;
+    rotationIconTitle: string | null;
   } | null;
 };
 

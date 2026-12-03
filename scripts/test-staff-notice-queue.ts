@@ -64,8 +64,12 @@ const profile: StaffHandlingProfile = {
 const card = toStaffHandlingCard(profile);
 assert.equal(card?.fighter, true);
 assert.equal(card?.rotation, true);
-assert.ok((card?.summary?.length ?? 0) <= 96);
-assert.ok(card?.detail);
+assert.equal(
+  card?.instruction,
+  "Keep separate from the other large dog in yard two for the whole visit, and use two handlers at the gate."
+);
+assert.equal(card?.instruction?.includes("Keep separate"), true);
+assert.equal((card?.instruction?.match(/Keep separate/g) ?? []).length, 1);
 
 const source = [{ gingr_animal_id: "animal-1", notes: "private medication note" }];
 const projected = [{ id: "dog-1", name: "Sample" }];

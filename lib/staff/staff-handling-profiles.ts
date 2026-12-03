@@ -1,15 +1,14 @@
 import { loadAdminSettingsJsonKey, saveAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
-import type { LiveBoardResponse } from "@/lib/types";
+import { gingrIconFontClass, gingrIconTitle } from "@/lib/staff/gingr-animal-icon";
 import type { FighterRotationComment } from "@/lib/staff/fighter-rotation-notice";
 import { canRevealFighterRotationNotice } from "@/lib/staff/fighter-rotation-privacy";
+import type { LiveBoardResponse } from "@/lib/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServiceSupabase>;
 
 export const STAFF_HANDLING_PROFILES_KEY = "staff_handling_profiles";
 const PROFILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const SUMMARY_MAX = 96;
-const DETAIL_MAX = 500;
 /** Background roster backfill for dogs checked in before profile writes existed. */
 const ROSTER_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
 let rosterReconcileInFlight: Promise<RosterReconcileResult> | null = null;
@@ -20,14 +19,22 @@ export type StaffHandlingProfile = {
   fighter: boolean;
   rotation: boolean;
   comments: FighterRotationComment[];
+  fighterIconClass?: string | null;
+  fighterIconTitle?: string | null;
+  rotationIconClass?: string | null;
+  rotationIconTitle?: string | null;
   updatedAt: string;
 };
 
 export type StaffDogHandling = {
   fighter: boolean;
   rotation: boolean;
-  summary: string | null;
-  detail: string | null;
+  /** Complete handling instruction, once. No preview copy and no silent cut. */
+  instruction: string | null;
+  fighterIconClass: string | null;
+  fighterIconTitle: string | null;
+  rotationIconClass: string | null;
+  rotationIconTitle: string | null;
 };
 
 type ProfileState = { profiles: StaffHandlingProfile[] };
@@ -45,19 +52,27 @@ function parseProfiles(value: unknown): ProfileState {
   };
 }
 
+function storedComments(comments: FighterRotationComment[]) {
+  return comments.flatMap((comment) => {
+    const text = comment.text.trim();
+    if (!text) return [];
+    return [{ kind: comment.kind, text }];
+  });
+}
+
 export function toStaffHandlingCard(profile: StaffHandlingProfile | null | undefined): StaffDogHandling | null {
   if (!profile || (!profile.fighter && !profile.rotation)) return null;
-  const text = profile.comments
-    .map((comment) => comment.text.trim())
-    .filter(Boolean)
-    .join(" ")
-    .slice(0, DETAIL_MAX);
-  const summary = text ? text.slice(0, SUMMARY_MAX) : null;
+  const instruction = storedComments(profile.comments)
+    .map((comment) => comment.text)
+    .join("\n\n");
   return {
     fighter: profile.fighter,
     rotation: profile.rotation,
-    summary,
-    detail: text.length > SUMMARY_MAX ? text : null
+    instruction: instruction || null,
+    fighterIconClass: profile.fighter ? gingrIconFontClass(profile.fighterIconClass) : null,
+    fighterIconTitle: profile.fighter ? gingrIconTitle(profile.fighterIconTitle) : null,
+    rotationIconClass: profile.rotation ? gingrIconFontClass(profile.rotationIconClass) : null,
+    rotationIconTitle: profile.rotation ? gingrIconTitle(profile.rotationIconTitle) : null
   };
 }
 
@@ -92,10 +107,11 @@ export async function saveStaffHandlingProfile(
     animalId,
     fighter: profile.fighter,
     rotation: profile.rotation,
-    comments: profile.comments.slice(0, 4).map((comment) => ({
-      kind: comment.kind,
-      text: comment.text.trim().slice(0, 400)
-    })),
+    comments: storedComments(profile.comments),
+    fighterIconClass: profile.fighter ? gingrIconFontClass(profile.fighterIconClass) : null,
+    fighterIconTitle: profile.fighter ? gingrIconTitle(profile.fighterIconTitle) : null,
+    rotationIconClass: profile.rotation ? gingrIconFontClass(profile.rotationIconClass) : null,
+    rotationIconTitle: profile.rotation ? gingrIconTitle(profile.rotationIconTitle) : null,
     updatedAt: new Date(nowMs).toISOString()
   };
   const profiles = [
@@ -164,10 +180,11 @@ export async function reconcilePresentStaffHandlingProfiles(
         animalId,
         fighter: instructions.fighter,
         rotation: instructions.rotation,
-        comments: instructions.comments.slice(0, 4).map((comment) => ({
-          kind: comment.kind,
-          text: comment.text.trim().slice(0, 400)
-        })),
+        comments: storedComments(instructions.comments),
+        fighterIconClass: instructions.fighter ? instructions.fighterIconClass : null,
+        fighterIconTitle: instructions.fighter ? instructions.fighterIconTitle : null,
+        rotationIconClass: instructions.rotation ? instructions.rotationIconClass : null,
+        rotationIconTitle: instructions.rotation ? instructions.rotationIconTitle : null,
         updatedAt: new Date(nowMs).toISOString()
       });
       upserted += 1;
