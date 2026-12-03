@@ -1,0 +1,22 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "digiwhiteboard-scheduler",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["nodejs_compat"],
+  // This script is the only cron. The app Worker wrangler config keeps crons empty.
+  // The trigger is inert until CLOUDFLARE_CRONS_ENABLED is exactly "true".
+  "workers_dev": false,
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 1 }
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": {
+    "CLOUDFLARE_CRONS_ENABLED": "false",
+    "APP_DISPATCH_URL": "https://staff.ruffops.com/api/internal/scheduler/dispatch"
+  },
+  "services": [{ "binding": "APP", "service": "digiwhiteboard" }],
+  "secrets": { "required": ["SCHEDULER_DISPATCH_SECRET"] }
+}

@@ -97,6 +97,7 @@ const notice = buildFighterRotationNoticeInput(namedConflict!);
 assert.equal(notice.title, FIGHTER_ROTATION_NOTICE_TITLE);
 assert.equal(notice.priority, "urgent");
 assert.equal(notice.display_mode, "urgent");
+assert.equal(notice.display_duration_minutes, 2);
 assert.match(notice.message, /Fighter\/Rotations:/);
 assert.match(notice.message, /Rex is checking in/);
 

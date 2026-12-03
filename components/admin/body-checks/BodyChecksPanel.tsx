@@ -36,6 +36,7 @@ type RosterPayload = {
   warning: string | null;
   statsError: string | null;
   coverageNote: string;
+  droppedMissingIdentity?: number;
   error?: string;
 };
 
@@ -454,7 +455,11 @@ export function BodyChecksPanel() {
           {rosterError ? <div className="body-checks__banner body-checks__banner--error">{rosterError}</div> : null}
           {loading && !roster ? <p>Loading today’s roster…</p> : null}
           {!loading && roster && (roster.rows?.length ?? 0) === 0 && !rosterError ? (
-            <div className="body-checks__card">No dogs match this date and filter. An empty list here means Gingr returned no matching reservations.</div>
+            <div className="body-checks__card">
+              {(roster.droppedMissingIdentity ?? 0) > 0
+                ? `Gingr returned ${roster.droppedMissingIdentity} reservation${roster.droppedMissingIdentity === 1 ? "" : "s"} without a dog id and name, so they are not listed.`
+                : "No dogs match this date and filter. An empty list here means Gingr returned no matching reservations."}
+            </div>
           ) : null}
           <div className="body-checks__list">
             {(roster?.rows ?? []).map((row) => {

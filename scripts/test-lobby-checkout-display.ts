@@ -30,15 +30,22 @@ const dog: LiveDog = {
   updated_at: anchor
 };
 
-assert.equal(getLobbyCheckoutDisplayMs(), 10 * 60 * 1000);
+assert.equal(getLobbyCheckoutDisplayMs(), 180_000);
 
 const untilIso = getLobbyCheckoutDisplayUntilIso(dog);
-assert.equal(untilIso, "2026-07-01T16:10:00.000Z");
+assert.equal(untilIso, "2026-07-01T16:03:00.000Z");
 
-assert.equal(shouldExpireLobbyCheckoutDog(dog, new Date("2026-07-01T16:09:59.000Z")), false);
-assert.equal(shouldExpireLobbyCheckoutDog(dog, new Date("2026-07-01T16:10:00.000Z")), true);
+assert.equal(shouldExpireLobbyCheckoutDog(dog, new Date("2026-07-01T16:02:59.000Z")), false);
+assert.equal(shouldExpireLobbyCheckoutDog(dog, new Date("2026-07-01T16:03:00.000Z")), true);
 
-assert.equal(isLobbyCheckoutDogExpired({ display_until: untilIso }, Date.parse("2026-07-01T16:09:59.000Z")), false);
-assert.equal(isLobbyCheckoutDogExpired({ display_until: untilIso }, Date.parse("2026-07-01T16:10:00.000Z")), true);
+assert.equal(isLobbyCheckoutDogExpired({ display_until: untilIso }, Date.parse("2026-07-01T16:02:59.000Z")), false);
+assert.equal(isLobbyCheckoutDogExpired({ display_until: untilIso }, Date.parse("2026-07-01T16:03:00.000Z")), true);
+assert.equal(
+  isLobbyCheckoutDogExpired(
+    { status_started_at: anchor, display_until: "2026-07-01T16:10:00.000Z" },
+    Date.parse("2026-07-01T16:03:00.000Z")
+  ),
+  true
+);
 
 console.log("lobby checkout display tests passed");

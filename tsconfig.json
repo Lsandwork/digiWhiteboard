@@ -42,6 +42,7 @@
     "tmp",
     "cloudflare-env.d.ts",
     "browser-budget-do.ts",
-    "custom-worker.ts"
+    "custom-worker.ts",
+    "workers"
   ]
 }

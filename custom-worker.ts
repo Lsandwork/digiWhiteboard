@@ -6,22 +6,16 @@ import { scrubSentryBreadcrumb, scrubSentryEvent } from "./lib/sentry-scrub";
 export { FitdogBrowserBudget } from "./browser-budget-do";
 
 type WorkerEnv = {
-  CRON_SECRET?: string;
-  CLOUDFLARE_CRONS_ENABLED?: string;
   SENTRY_DSN?: string;
   ENVIRONMENT?: string;
 };
 
+// No scheduled handler. A cron on this OpenNext script blows the startup CPU
+// limit, and the handler was measured in the 494–862ms startup path. Cron
+// lives only on workers/scheduler, which stays off until CLOUDFLARE_CRONS_ENABLED
+// is the exact string "true".
 const workerHandler = {
-  fetch: handler.fetch,
-  async scheduled(controller: ScheduledController, env: WorkerEnv): Promise<void> {
-    // Vercel remains the scheduler until an explicitly enabled Cloudflare cron
-    // migration. Keep the Worker trigger-free and observable in the meantime.
-    console.info("Cloudflare scheduled execution is disabled", {
-      environment: env.ENVIRONMENT,
-      cron: controller.cron
-    });
-  }
+  fetch: handler.fetch
 };
 
 export default Sentry.withSentry(

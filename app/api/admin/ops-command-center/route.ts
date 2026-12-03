@@ -30,10 +30,7 @@ import {
 } from "@/lib/ops-command-center/work-item-actions";
 import {
   acknowledgeShiftHandoff,
-  completeOvernightRound,
   createShiftHandoff,
-  ensureOvernightRoundsForDate,
-  escalateMissedOvernightRounds,
   listRecentShiftHandoffs
 } from "@/lib/ops-command-center/overnight-handoff";
 
@@ -82,9 +79,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unable to load system health." }, { status: 503 });
   }
   if (view === "overnight") {
-    await escalateMissedOvernightRounds().catch(() => 0);
-    const rounds = await withTimeoutFallback(ensureOvernightRoundsForDate(), OPS_SNAPSHOT_TIMEOUT_MS, []);
-    return NextResponse.json({ rounds });
+    return NextResponse.json({ error: "Overnight Rounds has been discontinued." }, { status: 410 });
   }
   if (view === "live_floor") {
     try {
@@ -250,12 +245,7 @@ export async function POST(request: Request) {
   }
 
   if (action === "complete_overnight_round") {
-    const round = await completeOvernightRound({
-      roundId: String(body.roundId || ""),
-      notes: body.notes ? String(body.notes) : null,
-      actor
-    });
-    return NextResponse.json({ round });
+    return NextResponse.json({ error: "Overnight Rounds has been discontinued." }, { status: 410 });
   }
 
   if (action === "create_shift_handoff") {

@@ -360,7 +360,6 @@ export const HELP_ARTICLES: HelpArticle[] = [
       "system health",
       "front desk command",
       "yard command",
-      "overnight",
       "trainer ops"
     ],
     steps: [
@@ -370,7 +369,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       "Coordinator My Shift Needs Attention keeps desk alerts/issues/follow-ups and also shows today’s Gingr facility-calendar services (Free Daily Walk excluded) plus birthday dogs from Gingr date of birth. Previous Front Desk Notes replace Live board. Ops Command Center is on the Front Desk sidebar. Facility feed refreshes hourly 6am–7pm Pacific, 7 days a week.",
       "Groomer dashboard: Needs Attention shows Open Log + Active Issues assigned to you. My Shift shows today’s Gingr facility-calendar additional services (walks, taxi, club food, enrichment, and private training add-ons excluded) instead of Live board. Fitdog / sports-app payment alerts stay off this login.",
       "Check the Gingr pill — Connected means recent webhook or live dog sync activity; Disconnected means no fresh Gingr activity.",
-      "Use role tools (Front Desk Command, Yard Command, Driver Mode, Overnight, Trainer Ops, System Health, Shift Handoff) when your login includes them.",
+      "Use role tools (Front Desk Command, Yard Command, Driver Mode, Trainer Ops, System Health, Shift Handoff) when your login includes them.",
       "Find a Dog searches Digi-Board ops records — open Gingr for reservations, packages, and billing."
     ],
     tips: [

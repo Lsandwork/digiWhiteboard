@@ -62,6 +62,13 @@ jobs:
           npm run test:public-board-feed
           npm run test:staff-live-board-allowlist
 
+      - name: Whiteboard announcement expiry
+        run: |
+          npm run test:announcement-expiry
+          npm run test:whiteboard-sync-signal
+          npm run test:checkin-display
+          npm run test:checkout-display
+
       # The check that actually matters for deploys — this is what failed on Vercel.
       - name: Production build
         run: npm run build

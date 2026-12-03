@@ -40,6 +40,7 @@ import { useCastKeeperContext } from "@/hooks/useCastKeeper";
 import { useDisplaySync } from "@/hooks/useDisplaySync";
 import { runDisplaySyncTick } from "@/lib/display-sync-poller";
 import { bindPagePoller, requestWhiteboardRefresh } from "@/lib/page-poller";
+import { useWhiteboardSyncSignal } from "@/hooks/useWhiteboardSyncSignal";
 import { fetchBoardJson } from "@/lib/board-fetch";
 import {
   BOARD_CHECKOUT_POLL_EMPTY_MS,
@@ -174,6 +175,7 @@ export function BoardClient({
 }) {
   const searchParams = useSearchParams();
   const castKeeper = useCastKeeperContext();
+  useWhiteboardSyncSignal("staff-board");
   const overlaysActive = overlaysEnabled ?? !castKeeperMode;
   const staffMode = !castKeeperMode && searchParams.get("staff") === "1";
   const tvBrowser = useTvDisplayBrowser();

@@ -136,7 +136,6 @@ export const FITDOG_TAB_ICONS: Partial<Record<AdminTab, string>> = {
   front_desk_command: FITDOG_UI.frontDeskLog,
   yard_command: FITDOG_UI.videoLinks,
   driver_mode: FITDOG_UI_PACK.browserWorld,
-  overnight_command: FITDOG_UI.urgent,
   trainer_ops: FITDOG_UI.groomingPush,
   shift_handoff: FITDOG_UI.frontDeskLog,
   vip_auto_book: FITDOG_UI_PACK.ownerFollowUp,

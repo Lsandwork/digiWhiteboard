@@ -1,4 +1,5 @@
 type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServiceSupabase>;
+import { loadAdminSettingsJsonKey, saveAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
 import { detectServiceLocation, trainerRateBpsForPackage } from "./location-rate";
 import { calculatePercentCommissionCents, parseMoneyToCents } from "./money";
 import { parseCommissionDate } from "./dates";
@@ -79,16 +80,18 @@ export async function ensureCommissionLedgerBackfill(supabase: SupabaseClient) {
     throw new Error(countError.message);
   }
 
-  const { data: settingsRow, error: settingsError } = await supabase
-    .from("admin_settings")
-    .select("settings")
-    .eq("id", "default")
-    .maybeSingle();
-  if (settingsError) throw new Error(settingsError.message);
-
-  const settings = (settingsRow?.settings ?? {}) as Record<string, unknown>;
-  const store = settings[LEGACY_KEY] as { rows?: unknown[] } | undefined;
-  const legacyRows = Array.isArray(store?.rows) ? store!.rows! : [];
+  const store = await loadAdminSettingsJsonKey(
+    supabase,
+    LEGACY_KEY,
+    (value) => {
+      if (!value || typeof value !== "object") return { rows: [] as unknown[] };
+      const rows = (value as { rows?: unknown }).rows;
+      return { rows: Array.isArray(rows) ? rows : [] };
+    },
+    { rows: [] as unknown[] }
+  );
+  if (store == null) throw new Error("admin_settings is not available.");
+  const legacyRows = store.rows;
   if (!legacyRows.length) return { inserted: 0, skipped: 0 };
 
   const { data: existing } = await supabase.from("package_commission_records").select("legacy_id");
@@ -265,14 +268,17 @@ export async function ensureCommissionSaleDatesRepaired(supabase: SupabaseClient
   const legacyIds = missing.map((row) => String((row as { legacy_id?: string }).legacy_id ?? "")).filter(Boolean);
   let legacyById = new Map<string, string | null>();
   if (legacyIds.length) {
-    const { data: settingsRow } = await supabase
-      .from("admin_settings")
-      .select("settings")
-      .eq("id", "default")
-      .maybeSingle();
-    const settings = (settingsRow?.settings ?? {}) as Record<string, unknown>;
-    const store = settings[LEGACY_KEY] as { rows?: LegacyCommissionRow[] } | undefined;
-    legacyById = legacySoldAtById(Array.isArray(store?.rows) ? store!.rows! : []);
+    const store = await loadAdminSettingsJsonKey(
+      supabase,
+      LEGACY_KEY,
+      (value) => {
+        if (!value || typeof value !== "object") return [] as LegacyCommissionRow[];
+        const rows = (value as { rows?: unknown }).rows;
+        return Array.isArray(rows) ? (rows as LegacyCommissionRow[]) : [];
+      },
+      [] as LegacyCommissionRow[]
+    );
+    legacyById = legacySoldAtById(store ?? []);
   }
 
   let repaired = 0;
@@ -311,13 +317,13 @@ const STRICT_DUP_PURGE_KEY = "strict_name_date_class_dups_purged_v1";
  * Triggered on ledger list until the settings flag is set.
  */
 export async function ensureIvonneRejectedDuplicatesPurged(supabase: SupabaseClient) {
-  const { data: adminSettings } = await supabase
-    .from("admin_settings")
-    .select("settings")
-    .eq("id", "default")
-    .maybeSingle();
-  const settings = (adminSettings?.settings ?? {}) as Record<string, unknown>;
-  if (settings[STRICT_DUP_PURGE_KEY]) {
+  const alreadyPurged = await loadAdminSettingsJsonKey(
+    supabase,
+    STRICT_DUP_PURGE_KEY,
+    (value) => value ?? null,
+    null
+  );
+  if (alreadyPurged) {
     return { archived: 0, skipped: true as const };
   }
 
@@ -334,10 +340,11 @@ export async function ensureIvonneRejectedDuplicatesPurged(supabase: SupabaseCli
     { allTrainers: true }
   );
 
-  const nextSettings = { ...settings, [STRICT_DUP_PURGE_KEY]: { at: new Date().toISOString(), ...result } };
-  await supabase
-    .from("admin_settings")
-    .upsert({ id: "default", settings: nextSettings, updated_at: new Date().toISOString() }, { onConflict: "id" });
+  const saved = await saveAdminSettingsJsonKey(supabase, STRICT_DUP_PURGE_KEY, {
+    at: new Date().toISOString(),
+    ...result
+  });
+  if (!saved) throw new Error("Could not record the duplicate-purge flag.");
 
   return { ...result, skipped: false as const };
 }
