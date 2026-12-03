@@ -172,7 +172,6 @@
     "@sentry/nextjs": "10.75.2",
     "@sparticuz/chromium": "^147.0.0",
     "@supabase/supabase-js": "^2.45.4",
-    "@vercel/analytics": "^2.0.1",
     "bcryptjs": "^3.0.3",
     "bwip-js": "^4.11.4",
     "clsx": "^2.1.1",
