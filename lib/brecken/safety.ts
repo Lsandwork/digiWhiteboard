@@ -6,11 +6,22 @@ const EMERGENCY_TERMS =
   "seiz(?:ure|ures|ing)|convuls(?:e|ed|es|ing|ion|ions)|" +
   "can(?:not|'t) breathe|(?:difficulty|trouble|labored) breathing|(?:not|stopped) breathing|unable to breathe|gasping|" +
   "severe bleeding|(?:heavy|profuse) bleeding|bleeding heavily|" +
-  "poison(?:ed|ing)?|heat ?stroke|bloat|gdv|chok(?:e|ed|es|ing)";
+  "poison(?:ed|ing)?|heat ?stroke|bloat(?:ed)?|distended (?:abdomen|belly|stomach)|gdv|chok(?:e|ed|es|ing)";
 
 const CURRENT_EMERGENCY = new RegExp(`\\b(?:${EMERGENCY_TERMS})\\b`, "i");
+
+/**
+ * Negation must bind tightly to the emergency term.
+ * A loose "no/not/never … within 48 chars" window falsely suppressed current
+ * reports like "not moving and has collapsed" or "never seen this … seizure".
+ */
 const NEGATION = new RegExp(
-  `\\b(?:no|not|never|without|denies|denied|history of|previous(?:ly)?|last year|months ago)\\b[^.!?]{0,48}\\b(?:${EMERGENCY_TERMS})\\b`,
+  [
+    `\\b(?:no|not|never|without|denies|denied)\\s+(?:signs? of\\s+|evidence of\\s+)?(?:${EMERGENCY_TERMS})\\b`,
+    `\\b(?:does|do|did)\\s+not\\s+have\\s+(?:${EMERGENCY_TERMS})\\b`,
+    `\\b(?:history of|previous(?:ly)?)\\b[^.!?]{0,24}\\b(?:${EMERGENCY_TERMS})\\b`,
+    `\\b(?:${EMERGENCY_TERMS})\\b[^.!?]{0,24}\\b(?:last year|months ago|previously)\\b`
+  ].join("|"),
   "i"
 );
 

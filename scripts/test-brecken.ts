@@ -23,10 +23,23 @@ async function main() {
   assert.equal(emergencyUrgency("Gasping for air"), "emergency");
   assert.equal(emergencyUrgency("Bleeding heavily from a cut"), "emergency");
   assert.equal(emergencyUrgency("Choked on a toy and is still struggling"), "emergency");
+  // Owner cases: unrelated "no/not/never" must not suppress a current emergency term.
+  assert.equal(emergencyUrgency("He is not moving and has collapsed"), "emergency");
+  assert.equal(emergencyUrgency("ate no food today and is now unresponsive"), "emergency");
+  assert.equal(emergencyUrgency("never seen this before, he is having a seizure"), "emergency");
+  assert.equal(emergencyUrgency("not eating and is bloated"), "emergency");
+  assert.equal(emergencyUrgency("He is bloated and his abdomen is distended"), "emergency");
+  assert.equal(emergencyUrgency("He is not breathing"), "emergency");
+  assert.equal(emergencyUrgency("He can't breathe"), "emergency");
+  assert.equal(emergencyUrgency("collapsed in the yard"), "emergency");
+  assert.equal(emergencyUrgency("suspected GDV"), "emergency");
+  // History / direct negation still stays out of the bypass.
   assert.equal(emergencyUrgency("No collapse today; there was a seizure months ago."), null);
   assert.equal(emergencyUrgency("History of bloat, currently comfortable."), null);
   assert.equal(emergencyUrgency("Not choking — just coughing after drinking."), null);
   assert.equal(emergencyUrgency("Previously had seizures; comfortable now."), null);
+  assert.equal(emergencyUrgency("No history of seizures"), null);
+  assert.equal(emergencyUrgency("He does not have bloat"), null);
   assert.equal(emergencyUrgency("Mild limp after play, eating normally."), null);
   const normalized = normalizeBreckenResult({ summary: "  Clear summary  ", observations: ["Visible posture change", 4, ""], urgency: "urgent", followUp: "When did this start?" }, safeFallback());
   assert.equal(normalized.summary, "Clear summary");
