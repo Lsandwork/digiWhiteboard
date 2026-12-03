@@ -4,6 +4,7 @@
  * Never returns secret values — only whether they are configured.
  */
 import { Client } from "pg";
+import { loadAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { canListCommissionsViaPostgres, buildLedgerDatabaseUrl } from "./list-via-postgres";
 import { listCommissionRecordsViaRest } from "./list-via-rest";
@@ -96,15 +97,14 @@ export async function runLedgerDiagnostics(viewer: CommissionViewer) {
 
     timed("legacy_settings_rows", async () => {
       const supabase = getServiceSupabase({ timeoutMs: PROBE_TIMEOUT_MS });
-      const { data, error } = await supabase
-        .from("admin_settings")
-        .select("settings->package_commissions")
-        .eq("id", "default")
-        .maybeSingle();
-      if (error) throw new Error(error.message);
-      const record = (data ?? {}) as Record<string, unknown>;
-      const value = record.package_commissions as { rows?: unknown[] } | undefined;
-      return `${Array.isArray(value?.rows) ? value.rows.length : 0} legacy JSON rows`;
+      const value = await loadAdminSettingsJsonKey(
+        supabase,
+        "package_commissions",
+        (raw) => (raw && typeof raw === "object" ? (raw as { rows?: unknown[] }) : null),
+        null
+      );
+      if (value == null) throw new Error("admin_settings is not available.");
+      return `${Array.isArray(value.rows) ? value.rows.length : 0} legacy JSON rows`;
     }),
 
     configured.directPostgresUsable
