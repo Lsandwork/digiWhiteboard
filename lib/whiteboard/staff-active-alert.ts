@@ -1,3 +1,4 @@
+import { fighterRotationStillVisible, isFighterRotationNotice } from "@/lib/staff/fighter-rotation-notice";
 import {
   getOwnerComplaintCategoryLabel,
   isDailyReminderPushNotice,
@@ -185,7 +186,11 @@ export function resolveStaffCastDisplay(
       Boolean(notice.complaint_category) ||
       Boolean(notice.image_url?.trim());
     if (isUrgent) {
-      return { mode: "push_takeover", alert: castPushToActiveAlert(notice) };
+      if (isFighterRotationNotice(notice) && !fighterRotationStillVisible(notice.message, Date.now())) {
+        // The instructional window already ended. Leave the floor board in place.
+      } else {
+        return { mode: "push_takeover", alert: castPushToActiveAlert(notice) };
+      }
     }
   }
 

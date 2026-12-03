@@ -33,6 +33,7 @@ import {
 } from "@/lib/staff/whiteboard-themes";
 import { useCastModeRuntime } from "@/hooks/useCastModeRuntime";
 import { useDogPhotoPreloader } from "@/hooks/useDogPhotoPreloader";
+import { fighterRotationStillVisible, isFighterRotationNotice } from "@/lib/staff/fighter-rotation-notice";
 import { unlockStaffPushNoticeAudio } from "@/lib/staff/push-notice-alarm";
 import { useStaffTvCast } from "@/hooks/useStaffTvCast";
 import { useTvDisplayBrowser } from "@/hooks/useTvDisplayBrowser";
@@ -215,7 +216,7 @@ export function BoardClient({
     ? ((castKeeper?.wakeLockStatus ?? "idle") as typeof localWakeLockStatus)
     : localWakeLockStatus;
   const {
-    activePushNotice,
+    activePushNotice: rawPushNotice,
     emergencyCastVideo,
     emergencyCastQueue,
     activeCastVideo,
@@ -234,6 +235,10 @@ export function BoardClient({
     // legacy Chromecast cast-lite path leaves them off (whiteboard-state driven).
     enabled: overlaysActive
   });
+  const activePushNotice =
+    rawPushNotice && isFighterRotationNotice(rawPushNotice) && !fighterRotationStillVisible(rawPushNotice.message, nowMs)
+      ? null
+      : rawPushNotice;
   const santaMonicaWeather = useSantaMonicaWeather({ enabled: overlaysActive || tvMode || castKeeperMode });
   const reloadEmergencyCast = reloadOverlays;
   const reloadCastVideo = reloadOverlays;

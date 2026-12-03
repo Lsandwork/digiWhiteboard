@@ -8,6 +8,7 @@ import { StaffPushNoticeFullscreen } from "@/components/board/StaffPushNotice";
 import { TrainerPushNoticeOverlay } from "@/components/board/TrainerPushNoticeOverlay";
 import { useLaBoardNow } from "@/components/boards/TlBoardClock";
 import { useFitdogAlertSound } from "@/hooks/useFitdogAlertSound";
+import { fighterRotationStillVisible, isFighterRotationNotice } from "@/lib/staff/fighter-rotation-notice";
 import { useStaffBoardOverlays } from "@/hooks/useStaffBoardOverlays";
 import { formatLaBoardDate, formatLaBoardLiveClock } from "@/lib/tl-digi-board/medication-windows";
 
@@ -56,7 +57,10 @@ export function TlBoardPushTakeover() {
     emergencyCastVideo && isTimedPushStillActive(emergencyCastVideo.expires_at, nowMs)
       ? emergencyCastVideo
       : null;
-  const effectivePushNotice = activePushNotice ?? null;
+  const effectivePushNotice =
+    activePushNotice && isFighterRotationNotice(activePushNotice) && !fighterRotationStillVisible(activePushNotice.message, nowMs)
+      ? null
+      : activePushNotice;
 
   const activeNoticeAlertKey = useMemo(() => {
     if (effectiveEmergencyCastVideo) return `emergency-video:${effectiveEmergencyCastVideo.id}`;

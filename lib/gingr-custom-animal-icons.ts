@@ -1,4 +1,5 @@
 import { unwrapGingrData } from "@/lib/integrations/gingr/client";
+import { classifyHandlingIcon } from "@/lib/staff/fighter-rotation-notice";
 
 export type GingrCustomAnimalIcon = {
   id: string | null;
@@ -112,10 +113,7 @@ function collectIconsFromOwnerPayload(payload: unknown, animalId: string): Gingr
 }
 
 export function isFighterRotationIcon(icon: Pick<GingrCustomAnimalIcon, "title" | "className">) {
-  const title = icon.title.toLowerCase();
-  const className = (icon.className ?? "").toLowerCase();
-  if (title.includes("fighter") || title.includes("rotation")) return true;
-  return className.includes("fighter-jet") || className.includes("fighter");
+  return classifyHandlingIcon(icon) !== null;
 }
 
 export function pickFighterRotationIcon(

@@ -1,7 +1,9 @@
 "use client";
 
+import { FighterRotationAlertBoard } from "@/components/ops-alert/FighterRotationAlertBoard";
 import { OpsAlertBoard } from "@/components/ops-alert/OpsAlertBoard";
 import { opsAlertFromStaffPushNotice } from "@/lib/ops-alert";
+import { isFighterRotationNotice } from "@/lib/staff/fighter-rotation-notice";
 import { isDailyReminderPushNotice, type StaffPushNotice } from "@/lib/staff/push-notices";
 
 export function StaffPushNoticeTvOverlay({ active, notice }: { active: boolean; notice?: StaffPushNotice | null }) {
@@ -11,6 +13,13 @@ export function StaffPushNoticeTvOverlay({ active, notice }: { active: boolean; 
 }
 
 export function StaffPushNoticePanel({ notice }: { notice: StaffPushNotice }) {
+  if (isFighterRotationNotice(notice)) {
+    return (
+      <aside className="ops-alert-panel" aria-label="Fighter and rotation alert" style={{ display: "flex", minHeight: 0, height: "100%" }}>
+        <FighterRotationAlertBoard message={notice.message} layout="card" />
+      </aside>
+    );
+  }
   const alert = opsAlertFromStaffPushNotice(notice);
   const isDailyReminder = isDailyReminderPushNotice(notice);
   return (
@@ -44,6 +53,17 @@ export function StaffPushNoticeFullscreen({
   lastUpdated?: string;
   connection?: "connecting" | "live" | "polling" | "offline";
 }) {
+  if (isFighterRotationNotice(notice)) {
+    return (
+      <FighterRotationAlertBoard
+        message={notice.message}
+        clockTime={clockTime}
+        clockDate={clockDate}
+        connection={connection ?? "polling"}
+        layout="full"
+      />
+    );
+  }
   const alert = opsAlertFromStaffPushNotice(notice);
   return (
     <OpsAlertBoard
