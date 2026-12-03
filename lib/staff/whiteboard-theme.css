@@ -246,3 +246,135 @@
   border-color: #ff9f1c;
   color: #111827;
 }
+
+/* Themed boards: light operational surfaces on the existing shell tokens.
+   Check-in stays Fitdog blue. Checkout stays the orange temporary notice.
+   The content grid is not a second card, so the All Clear art is not framed twice. */
+
+.board-shell[data-staff-wb-theme] .staff-board-content {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.board-shell[data-staff-wb-theme] .board-panel {
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-border);
+  color: var(--wb-text-primary);
+  box-shadow: var(--wb-card-shadow);
+}
+
+.board-shell[data-staff-wb-theme] .board-panel h2,
+.board-shell[data-staff-wb-theme] .staff-wb-clock__time {
+  color: var(--wb-text-primary);
+}
+
+.board-shell[data-staff-wb-theme] .board-panel .text-slate-400,
+.board-shell[data-staff-wb-theme] .staff-wb-clock__date,
+.board-shell[data-staff-wb-theme="clear-white"] .staff-wb-live__detail {
+  color: var(--wb-text-secondary);
+}
+
+.board-shell[data-staff-wb-theme] .board-panel-in {
+  box-shadow: inset 4px 0 0 #4da3ff, var(--wb-card-shadow);
+}
+
+.board-shell[data-staff-wb-theme] .board-panel-out {
+  box-shadow: inset 4px 0 0 var(--wb-accent), var(--wb-card-shadow);
+}
+
+.board-shell[data-staff-wb-theme] .board-panel-out-active {
+  border-color: color-mix(in srgb, var(--wb-accent) 55%, var(--wb-border));
+  box-shadow:
+    inset 4px 0 0 var(--wb-accent),
+    0 0 0 1px var(--wb-accent-soft),
+    var(--wb-card-shadow);
+}
+
+.board-shell[data-staff-wb-theme] .board-card {
+  background: var(--wb-surface-elevated);
+  border: 1px solid var(--wb-border);
+  color: var(--wb-text-primary);
+  box-shadow: none;
+}
+
+.board-shell[data-staff-wb-theme] .board-card-in {
+  box-shadow: inset 3px 0 0 #4da3ff;
+}
+
+.board-shell[data-staff-wb-theme] .board-card-out {
+  background: linear-gradient(145deg, var(--wb-accent-soft), var(--wb-surface-elevated));
+  border-color: color-mix(in srgb, var(--wb-accent) 42%, var(--wb-border));
+  box-shadow: inset 3px 0 0 var(--wb-accent);
+}
+
+.board-shell[data-staff-wb-theme] .board-card-out.checkout-alert-active {
+  border-color: var(--wb-accent);
+  box-shadow:
+    inset 3px 0 0 var(--wb-accent),
+    0 0 0 2px var(--wb-accent-soft),
+    var(--wb-card-shadow);
+}
+
+.board-shell[data-staff-wb-theme] .board-dog-name,
+.board-shell[data-staff-wb-theme] .board-dog-meta span {
+  color: var(--wb-text-primary);
+}
+
+.board-shell[data-staff-wb-theme] .board-dog-meta {
+  color: var(--wb-text-secondary);
+}
+
+.board-shell[data-staff-wb-theme] .board-card-in .board-dog-event-time {
+  color: color-mix(in srgb, #4da3ff 42%, var(--wb-text-primary));
+}
+
+.board-shell[data-staff-wb-theme] .board-card-out .board-dog-event-time,
+.board-shell[data-staff-wb-theme] .board-card-out .board-dog-details > p.uppercase,
+.board-shell[data-staff-wb-theme] .board-card-out .mt-4,
+.board-shell[data-staff-wb-theme] .board-card-out .mt-6 {
+  color: color-mix(in srgb, var(--wb-accent) 72%, var(--wb-text-primary));
+}
+
+.board-shell[data-staff-wb-theme] .checkout-ready-badge {
+  color: color-mix(in srgb, var(--wb-accent) 70%, var(--wb-text-primary));
+  background: var(--wb-accent-soft);
+  border-color: var(--wb-accent);
+}
+
+.board-shell[data-staff-wb-theme] .board-panel .border-dashed {
+  border-color: var(--wb-border);
+  background: color-mix(in srgb, var(--wb-surface) 86%, var(--wb-background));
+}
+
+.board-shell[data-staff-wb-theme] .board-panel .border-dashed p {
+  color: var(--wb-text-secondary);
+}
+
+.board-shell[data-staff-wb-theme] .board-panel .border-dashed svg {
+  color: var(--wb-muted);
+}
+
+.board-shell[data-staff-wb-theme="clear-white"] .staff-wb-header .board-weather-chip:not(.board-weather-chip--heat) {
+  background: var(--wb-surface);
+  border-color: var(--wb-border);
+  color: var(--wb-text-primary);
+}
+
+.board-shell[data-staff-wb-theme="clear-white"] .staff-wb-header .board-weather-chip:not(.board-weather-chip--heat) .board-weather-chip__temp {
+  color: var(--wb-text-primary);
+}
+
+.board-shell[data-staff-wb-theme="clear-white"] .staff-wb-header .board-weather-chip:not(.board-weather-chip--heat) .board-weather-chip__place {
+  color: var(--wb-text-secondary);
+}
+
+.board-shell[data-staff-wb-theme="city"] .staff-wb-header .staff-wb-clock__time {
+  color: #fff;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+}
+
+.board-shell[data-staff-wb-theme="city"] .staff-wb-header .staff-wb-clock__date,
+.board-shell[data-staff-wb-theme="city"] .staff-wb-header .staff-wb-live__detail {
+  color: rgba(255, 255, 255, 0.86);
+}

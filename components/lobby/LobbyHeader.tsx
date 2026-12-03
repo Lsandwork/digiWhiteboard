@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { LobbyStatusClock } from "@/components/lobby/LobbyStatusClock";
 import { lobbyLightAssets } from "@/lib/lobby/assets";
+import "@/components/lobby/lobby-board-finish.css";
 
 type LobbyHeaderProps = {
   healthy: boolean;
