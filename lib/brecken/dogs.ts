@@ -2,13 +2,14 @@ import type { AdminSession } from "@/lib/admin/session";
 import { accessFromLegacyRole, hasPermission } from "@/lib/admin/permissions";
 import { getUserAccess } from "@/lib/admin/user-access";
 import { BreckenRequestError, breckenUuid } from "@/lib/brecken/assessment-input";
+import { BRECKEN_UNLINKED_DOG_MESSAGE, resolveBreckenStaffId } from "@/lib/brecken/staff-identity";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 type Db = ReturnType<typeof getServiceSupabase>;
 
 async function requireDogDirectoryAccess(db: Db, session: AdminSession) {
-  if (!session.adminUserId) throw new BreckenRequestError("Dog search requires a linked staff account.", 403);
-  const access = (await getUserAccess(db, session.adminUserId, session.role, session.email)) ??
+  const userId = await resolveBreckenStaffId(db, session, BRECKEN_UNLINKED_DOG_MESSAGE);
+  const access = (await getUserAccess(db, userId, session.role, session.email)) ??
     accessFromLegacyRole(null, session.email, session.role);
   if (!hasPermission(access, "view_ops_dog_profile")) {
     throw new BreckenRequestError("Your role cannot access the dog directory.", 403);
