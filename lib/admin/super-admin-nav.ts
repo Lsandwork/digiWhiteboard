@@ -273,7 +273,12 @@ export const SUPER_ADMIN_HUBS: Record<(typeof SUPER_ADMIN_HUB_TABS)[number], Sup
           tabLink("settings", "Global Settings", "Global admin and whiteboard behavior."),
           tabLink("logs", "Activity Logs", "Audit trail of admin and system actions."),
           tabLink("integrations", "Integrations", "Gingr sync, webhooks, and connection status."),
-          tabLink("tl_digi_board", "TL Digi Board", "Configure the Team Lead Alerts + Reminders display.")
+          tabLink("tl_digi_board", "TL Digi Board", "Configure the Team Lead Alerts + Reminders display."),
+          tabLink(
+            "remote_cast",
+            "Remote Cast",
+            "Manage, securely pair, monitor, and control digital whiteboard displays."
+          )
         ]
       },
       {

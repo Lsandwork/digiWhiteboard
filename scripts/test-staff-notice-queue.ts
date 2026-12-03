@@ -7,8 +7,8 @@ import {
 } from "../lib/staff/push-notices";
 import { attachStaffHandling, toStaffHandlingCard, type StaffHandlingProfile } from "../lib/staff/staff-handling-profiles";
 
-const now = "2026-12-03T18:00:00.000Z";
-const nowMs = Date.parse(now);
+const nowMs = Date.now();
+const now = new Date(nowMs).toISOString();
 
 function notice(partial: Partial<StaffPushNotice> & Pick<StaffPushNotice, "id" | "message">): StaffPushNotice {
   return {
