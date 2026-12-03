@@ -1,7 +1,6 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect } from "react";
 import { BoardClient } from "@/components/BoardClient";
 import { CastKeeperProvider } from "@/hooks/useCastKeeper";
 import { useDisplaySync } from "@/hooks/useDisplaySync";
@@ -21,15 +20,6 @@ export function StaffBoardPageClient() {
   const tvDisplay = searchParams.get("display") === "tv";
   const castMode = searchParams.get("castMode") === "1";
   const castDisplayMode = chromecastReceiver || tvDisplay || castMode || tvBrowser;
-
-  useEffect(() => {
-    if (!castDisplayMode) return;
-    const params = new URLSearchParams();
-    if (tvDisplay) params.set("display", "tv");
-    if (castMode) params.set("castMode", "1");
-    if (chromecastReceiver) params.set("chromecast", "1");
-    void fetch(`/api/staff/display-credential?${params.toString()}`, { method: "POST", cache: "no-store" });
-  }, [castDisplayMode, castMode, chromecastReceiver, tvDisplay]);
 
   useDisplaySync({ enabled: castDisplayMode ? false : true });
 

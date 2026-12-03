@@ -62,6 +62,13 @@ jobs:
           npm run test:public-board-feed
           npm run test:staff-live-board-allowlist
 
+      - name: Staff display enrollment and Fighter/Rotation privacy
+        run: |
+          npx tsx scripts/test-fighter-rotation-privacy.ts
+          npx tsx scripts/test-staff-display-enrollment.ts
+          npx tsx scripts/test-staff-notice-queue.ts
+          npx tsx scripts/test-fighter-rotation-alerts.ts
+
       - name: Whiteboard announcement expiry
         run: |
           npm run test:announcement-expiry

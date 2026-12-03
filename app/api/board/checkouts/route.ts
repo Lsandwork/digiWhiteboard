@@ -13,6 +13,7 @@ import { refreshGingrBoardCache } from "@/lib/gingr-board-refresh";
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { liveBoardAudienceFromSession } from "@/lib/board-audience";
 import { projectLiveBoardResponse, toPublicBoardError } from "@/lib/board-public-dog";
+import { projectBoardWithStaffHandling } from "@/lib/staff/staff-handling-profiles";
 import { debugBoardLog, getTtlCache, setTtlCache } from "@/lib/server-ttl-cache";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { LiveBoardResponse } from "@/lib/types";
@@ -102,7 +103,7 @@ export async function GET(request: Request) {
       checkingIn: result.checking_in.length,
       checkingOut: result.checking_out.length
     });
-    return NextResponse.json(projectLiveBoardResponse(full, audience), {
+    return NextResponse.json(await projectBoardWithStaffHandling(request, full, projectLiveBoardResponse(full, audience)), {
       headers: {
         "cache-control": "private, no-store, max-age=0"
       }
@@ -116,7 +117,11 @@ export async function GET(request: Request) {
     debugBoardLog(debugBoard, "fast checkouts failed", { error: message, hasLastGood: Boolean(lastGood) });
     if (lastGood) {
       return NextResponse.json(
-        projectLiveBoardResponse({ ...lastGood, stale: true, error: message }, audience),
+        await projectBoardWithStaffHandling(
+          request,
+          lastGood,
+          projectLiveBoardResponse({ ...lastGood, stale: true, error: message }, audience)
+        ),
         { status: 200, headers: { "cache-control": "private, max-age=1" } }
       );
     }

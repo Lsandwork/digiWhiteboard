@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   const fresh = url.searchParams.get("fresh") === "1";
   const department = url.searchParams.get("department")?.trim() || "staff_whiteboard";
   const startedAt = Date.now();
-  const revealFighter = canRevealFighterRotationNotice(request);
+  const revealFighter = await canRevealFighterRotationNotice(request);
 
   try {
     // Event-driven fetch: drop this instance's overlay caches so a change

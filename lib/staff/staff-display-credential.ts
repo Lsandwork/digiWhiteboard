@@ -1,17 +1,18 @@
 import { createHmac, timingSafeEqual } from "crypto";
-import type { NextResponse } from "next/server";
 import { getAdminSessionCookieOptions } from "@/lib/admin/session";
 import { getSessionSecret } from "@/lib/admin/session-constants";
 
 /** HttpOnly device cookie. It is not a lobby token and it is never written into HTML or JS. */
 export const STAFF_DISPLAY_COOKIE = "staff_display";
 export const STAFF_DISPLAY_SCOPE = "staff-display";
-export const STAFF_DISPLAY_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+/** Short-lived. Refresh requires the device secret, and revocation is checked on every read. */
+export const STAFF_DISPLAY_TTL_MS = 12 * 60 * 60 * 1000;
 
 type StaffDisplayPayload = {
-  v: 1;
+  v: 2;
   scope: typeof STAFF_DISPLAY_SCOPE;
   exp: number;
+  eid: string;
 };
 
 function signPayload(payload: string) {
@@ -20,37 +21,44 @@ function signPayload(payload: string) {
   return createHmac("sha256", secret).update(`staff-display.${payload}`).digest("base64url");
 }
 
-export function createStaffDisplayCredential(nowMs = Date.now()) {
+export function createStaffDisplayCredential(enrollmentId: string, nowMs = Date.now()) {
+  if (typeof enrollmentId !== "string") return null;
+  const eid = enrollmentId.trim();
+  if (!eid) return null;
   const payload = Buffer.from(
-    JSON.stringify({ v: 1, scope: STAFF_DISPLAY_SCOPE, exp: nowMs + STAFF_DISPLAY_TTL_MS } satisfies StaffDisplayPayload)
+    JSON.stringify({ v: 2, scope: STAFF_DISPLAY_SCOPE, exp: nowMs + STAFF_DISPLAY_TTL_MS, eid } satisfies StaffDisplayPayload)
   ).toString("base64url");
   const signature = signPayload(payload);
   if (!signature) return null;
   return `${payload}.${signature}`;
 }
 
-export function verifyStaffDisplayCredential(token: string | null | undefined, nowMs = Date.now()) {
-  if (!token) return false;
+export function readStaffDisplayCredential(token: string | null | undefined, nowMs = Date.now()): StaffDisplayPayload | null {
+  if (!token) return null;
   const dot = token.indexOf(".");
-  if (dot <= 0 || dot !== token.lastIndexOf(".")) return false;
+  if (dot <= 0 || dot !== token.lastIndexOf(".")) return null;
   const payload = token.slice(0, dot);
   const signature = token.slice(dot + 1);
   const expected = signPayload(payload);
-  if (!expected) return false;
+  if (!expected) return null;
   const actualBuf = Buffer.from(signature);
   const expectedBuf = Buffer.from(expected);
-  if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) return false;
+  if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) return null;
 
   try {
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Partial<StaffDisplayPayload>;
-    return parsed.v === 1 && parsed.scope === STAFF_DISPLAY_SCOPE && typeof parsed.exp === "number" && parsed.exp > nowMs;
+    if (parsed.v !== 2 || parsed.scope !== STAFF_DISPLAY_SCOPE) return null;
+    if (typeof parsed.exp !== "number" || parsed.exp <= nowMs) return null;
+    if (typeof parsed.eid !== "string" || !parsed.eid.trim()) return null;
+    return { v: 2, scope: STAFF_DISPLAY_SCOPE, exp: parsed.exp, eid: parsed.eid.trim() };
   } catch {
-    return false;
+    return null;
   }
 }
 
-/** Installed staff TVs only. A row created by this request does not qualify. */
-export const STAFF_DISPLAY_INSTALL_MIN_AGE_MS = 24 * 60 * 60 * 1000;
+export function verifyStaffDisplayCredential(token: string | null | undefined, nowMs = Date.now()) {
+  return readStaffDisplayCredential(token, nowMs) !== null;
+}
 
 /**
  * Host-only. The admin session uses the same shape because a Domain=.ruffops.com
@@ -67,34 +75,6 @@ export function staffDisplayCookieOptions(requestHost?: string | null) {
   };
 }
 
-/**
- * The display row must already be a staff whiteboard, and it must have been
- * created at least a day ago. Lobby rows, new rows, and this request's
- * display type do not qualify. The device id is not accepted from the query string.
- */
-export function isEstablishedStaffDisplayDevice(
-  device: { displayType?: string | null; createdAt?: string | null } | null | undefined,
-  nowMs = Date.now()
-) {
-  if (!device || device.displayType !== "staff_whiteboard") return false;
-  const createdAt = Date.parse(String(device.createdAt ?? ""));
-  if (!Number.isFinite(createdAt)) return false;
-  return nowMs - createdAt >= STAFF_DISPLAY_INSTALL_MIN_AGE_MS;
-}
-
-export function shouldIssueInstalledStaffDisplayCookie(
-  input: {
-    displayType?: string | null;
-    route?: string | null;
-    installed?: { displayType?: string | null; createdAt?: string | null } | null;
-  },
-  nowMs = Date.now()
-) {
-  const path = String(input.route ?? "").split("?")[0] || "/";
-  if (input.displayType !== "staff_whiteboard" || path !== "/") return false;
-  return isEstablishedStaffDisplayDevice(input.installed, nowMs);
-}
-
 function readCookie(cookieHeader: string, name: string) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]*)`));
@@ -106,9 +86,9 @@ function readCookie(cookieHeader: string, name: string) {
   }
 }
 
-/** The credential is accepted only from its HttpOnly cookie. */
-export function hasStaffDisplayCredential(request: Request, nowMs = Date.now()) {
-  return verifyStaffDisplayCredential(readCookie(request.headers.get("cookie") ?? "", STAFF_DISPLAY_COOKIE), nowMs);
+/** Cookie signature only. Revocation is a separate enrollment lookup. */
+export function readStaffDisplayCookie(request: Request, nowMs = Date.now()) {
+  return readStaffDisplayCredential(readCookie(request.headers.get("cookie") ?? "", STAFF_DISPLAY_COOKIE), nowMs);
 }
 
 export function isStaffTvUserAgent(userAgent: string | null | undefined) {
@@ -135,19 +115,14 @@ export function isStaffTvDocument(
   );
 }
 
-/** A paired remote-cast receiver on the staff screen. Lobby screens and unpaired receivers are not staff displays. */
-export function shouldIssueStaffDisplayCookie(state: { paired?: boolean; activeScreen?: string | null }) {
-  return state.paired === true && state.activeScreen === "staff";
+/**
+ * Remote-cast pairing is not staff-display authorization. The cookie is issued
+ * only after a staff member confirms the device secret.
+ */
+export function shouldIssueStaffDisplayCookie(_state?: { paired?: boolean; activeScreen?: string | null }) {
+  return false;
 }
 
-export function applyStaffDisplayCookie(
-  response: NextResponse,
-  request: Request,
-  state: { paired?: boolean; activeScreen?: string | null }
-) {
-  if (!shouldIssueStaffDisplayCookie(state)) return response;
-  const token = createStaffDisplayCredential();
-  if (!token) return response;
-  response.cookies.set(STAFF_DISPLAY_COOKIE, token, staffDisplayCookieOptions(request.headers.get("host")));
+export function applyStaffDisplayCookie<T>(response: T, _request?: Request, _state?: { paired?: boolean; activeScreen?: string | null }) {
   return response;
 }

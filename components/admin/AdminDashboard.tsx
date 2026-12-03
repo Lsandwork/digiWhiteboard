@@ -111,6 +111,7 @@ import { getEffectiveDemoRole } from "@/lib/demo/session";
 import { BulkPhotoUploadPanel, HandlerChecklistPanel, HandlerShiftEntryPanel, HandlerWriteUpsPanel } from "@/components/admin/HandlerBasicPanels";
 import { MediaLibraryPanel } from "@/components/admin/media-library/MediaLibrary";
 import { RemoteCastPanel } from "@/components/admin/RemoteCastPanel";
+import { StaffDisplayEnrollmentPanel } from "@/components/admin/StaffDisplayEnrollmentPanel";
 import { WalksBoardPanel } from "@/components/admin/WalksBoardPanel";
 import { PackageGroupWalksPanel } from "@/components/admin/PackageGroupWalksPanel";
 import { RuffopsChecklistPanel } from "@/components/admin/RuffopsChecklistPanel";
@@ -1034,7 +1035,12 @@ export function AdminDashboard() {
         ) : null}
 
         {tab === "hr_consult" ? (canAccessHrPanels ? <HrConsultPanel initialRecordId={hrConsultRecordId} /> : null) : null}
-        {tab === "remote_cast" ? <RemoteCastPanel /> : null}
+        {tab === "remote_cast" ? (
+          <>
+            <StaffDisplayEnrollmentPanel />
+            <RemoteCastPanel />
+          </>
+        ) : null}
         {tab === "bulk_photo_upload" ? <BulkPhotoUploadPanel onOpenMediaLibrary={() => setActiveTab("media_library")} /> : null}
         {tab === "media_library" ? <MediaLibraryPanel /> : null}
         {tab === "write_ups" ? (

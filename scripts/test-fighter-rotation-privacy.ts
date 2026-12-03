@@ -6,17 +6,17 @@ import { canRevealFighterRotationNotice, gateFighterRotationNotice, noticeCarrie
 import { serializeFighterRotationNotice, type FighterRotationDogNotice } from "../lib/staff/fighter-rotation-notice";
 import {
   createStaffDisplayCredential,
-  isEstablishedStaffDisplayDevice,
   isStaffTvDocument,
-  shouldIssueInstalledStaffDisplayCookie,
   shouldIssueStaffDisplayCookie,
   STAFF_DISPLAY_COOKIE,
   staffDisplayCookieOptions,
   verifyStaffDisplayCredential
 } from "../lib/staff/staff-display-credential";
+import { setStaffDisplayEnrollmentCheckForTests } from "../lib/staff/staff-display-enrollment";
 import { projectWhiteboardStateResponse, projectWhiteboardStateResponseForRequest } from "../lib/whiteboard/public-state";
 import type { WhiteboardStateResponse } from "../lib/whiteboard/state";
 
+async function main() {
 const fixedNow = Date.parse("2026-12-03T04:00:00.000Z");
 const root = new URL("..", import.meta.url);
 
@@ -70,7 +70,7 @@ const forgedHeaders = [
 for (const headers of forgedHeaders) {
   for (const path of ["/api/whiteboard/state?board=staff", "/api/staff/board-overlays", "/api/staff/push-notices"]) {
     assert.equal(
-      canRevealFighterRotationNotice(new Request(`https://staff.ruffops.com${path}`, { headers })),
+      await canRevealFighterRotationNotice(new Request(`https://staff.ruffops.com${path}`, { headers })),
       false,
       `${path} must ignore ${Object.keys(headers).join(",")}`
     );
@@ -78,25 +78,26 @@ for (const headers of forgedHeaders) {
 }
 
 assert.equal(
-  canRevealFighterRotationNotice(new Request("https://staff.ruffops.com/api/staff/board-overlays?token=lobby-shared-secret")),
+  await canRevealFighterRotationNotice(new Request("https://staff.ruffops.com/api/staff/board-overlays?token=lobby-shared-secret")),
   false
 );
 assert.equal(
-  canRevealFighterRotationNotice(new Request("https://lobby.ruffops.com/api/whiteboard/state?board=staff")),
+  await canRevealFighterRotationNotice(new Request("https://lobby.ruffops.com/api/whiteboard/state?board=staff")),
   false
 );
 
-const credential = createStaffDisplayCredential(fixedNow);
+const credential = createStaffDisplayCredential("enr-live", Date.now());
+setStaffDisplayEnrollmentCheckForTests((id) => id === "enr-live");
 assert.ok(credential);
 assert.equal(
-  canRevealFighterRotationNotice(
+  await canRevealFighterRotationNotice(
     new Request(`https://staff.ruffops.com/api/staff/push-notices?token=${encodeURIComponent(credential)}`)
   ),
   false,
   "a query param is not the staff-display credential"
 );
 assert.equal(
-  canRevealFighterRotationNotice(
+  await canRevealFighterRotationNotice(
     new Request("https://staff.ruffops.com/api/staff/board-overlays", {
       headers: { "x-staff-display-token": credential }
     })
@@ -107,7 +108,7 @@ assert.equal(
 
 for (const path of ["/api/whiteboard/state?board=staff", "/api/staff/board-overlays", "/api/staff/push-notices"]) {
   assert.equal(
-    canRevealFighterRotationNotice(
+    await canRevealFighterRotationNotice(
       new Request(`https://staff.ruffops.com${path}`, {
         headers: {
           cookie: `${STAFF_DISPLAY_COOKIE}=${credential}`,
@@ -129,7 +130,7 @@ assert.equal(payload.includes("lobby"), false);
 
 const staffSession = createAdminSessionToken({ email: "floor@fitdog.test", role: "owner_admin" });
 assert.equal(
-  canRevealFighterRotationNotice(
+  await canRevealFighterRotationNotice(
     new Request("https://staff.ruffops.com/api/whiteboard/state?board=staff", {
       headers: { cookie: `${ADMIN_SESSION_COOKIE}=${staffSession}` }
     })
@@ -139,7 +140,7 @@ assert.equal(
 
 const demoSession = createAdminSessionToken({ email: "demo@fitdog.test", role: "owner_admin", isDemo: true });
 assert.equal(
-  canRevealFighterRotationNotice(
+  await canRevealFighterRotationNotice(
     new Request("https://staff.ruffops.com/api/whiteboard/state?board=staff", {
       headers: { cookie: `${ADMIN_SESSION_COOKIE}=${demoSession}` }
     })
@@ -153,7 +154,7 @@ const passwordChange = createAdminSessionToken({
   mustChangePassword: true
 });
 assert.equal(
-  canRevealFighterRotationNotice(
+  await canRevealFighterRotationNotice(
     new Request("https://staff.ruffops.com/api/staff/push-notices", {
       headers: { cookie: `${ADMIN_SESSION_COOKIE}=${passwordChange}` }
     })
@@ -161,38 +162,29 @@ assert.equal(
   false
 );
 
-assert.equal(shouldIssueStaffDisplayCookie({ paired: true, activeScreen: "staff" }), true);
+assert.equal(shouldIssueStaffDisplayCookie({ paired: true, activeScreen: "staff" }), false);
 assert.equal(shouldIssueStaffDisplayCookie({ paired: true, activeScreen: "lobby" }), false);
 assert.equal(shouldIssueStaffDisplayCookie({ paired: false, activeScreen: "staff" }), false);
-
-const dayMs = 24 * 60 * 60 * 1000;
-const established = { displayType: "staff_whiteboard", createdAt: new Date(fixedNow - dayMs).toISOString() };
-assert.equal(isEstablishedStaffDisplayDevice(established, fixedNow), true);
+setStaffDisplayEnrollmentCheckForTests(() => false);
 assert.equal(
-  isEstablishedStaffDisplayDevice(
-    { displayType: "staff_whiteboard", createdAt: new Date(fixedNow - dayMs + 1000).toISOString() },
-    fixedNow
+  await canRevealFighterRotationNotice(
+    new Request("https://staff.ruffops.com/api/staff/push-notices", {
+      headers: { cookie: `${STAFF_DISPLAY_COOKIE}=${credential}` }
+    })
   ),
-  false
+  false,
+  "a revoked enrollment does not keep the cookie"
 );
+setStaffDisplayEnrollmentCheckForTests((id) => id === "enr-live");
 assert.equal(
-  isEstablishedStaffDisplayDevice(
-    { displayType: "lobby_whiteboard", createdAt: new Date(fixedNow - 30 * dayMs).toISOString() },
-    fixedNow
+  await canRevealFighterRotationNotice(
+    new Request("https://staff.ruffops.com/api/staff/push-notices", {
+      headers: { "x-staff-display-proof": "a".repeat(43), "x-device-id": "display-1" }
+    })
   ),
-  false
+  false,
+  "the device secret and device id do not reveal handling"
 );
-assert.equal(isEstablishedStaffDisplayDevice(null, fixedNow), false);
-assert.equal(shouldIssueInstalledStaffDisplayCookie({ displayType: "staff_whiteboard", route: "/", installed: established }, fixedNow), true);
-assert.equal(
-  shouldIssueInstalledStaffDisplayCookie({ displayType: "staff_whiteboard", route: "/lobby/checkouts", installed: established }, fixedNow),
-  false
-);
-assert.equal(
-  shouldIssueInstalledStaffDisplayCookie({ displayType: "lobby_whiteboard", route: "/", installed: established }, fixedNow),
-  false
-);
-assert.equal(shouldIssueInstalledStaffDisplayCookie({ displayType: "staff_whiteboard", route: "/", installed: null }, fixedNow), false);
 const hostCookie = staffDisplayCookieOptions("staff.ruffops.com");
 assert.equal(hostCookie.httpOnly, true);
 assert.equal(hostCookie.path, "/");
@@ -200,7 +192,7 @@ assert.equal(Object.hasOwn(hostCookie, "domain"), false);
 assert.equal(isStaffTvDocument({ display: "tv" }), true);
 assert.equal(isStaffTvDocument({}), false);
 assert.equal(isStaffTvDocument({}, "Mozilla/5.0 (Linux; Android 14; Google TV Streamer)"), true);
-assert.equal(canRevealFighterRotationNotice(new Request("https://staff.ruffops.com/api/staff/board-overlays", {
+assert.equal(await canRevealFighterRotationNotice(new Request("https://staff.ruffops.com/api/staff/board-overlays", {
   headers: { "user-agent": "Google TV Streamer" }
 })), false);
 
@@ -271,8 +263,8 @@ const staffPage = source("app/page.tsx");
 assert.equal(staffPage.includes("getLobbyEmbeddedDisplayToken"), false);
 assert.equal(staffPage.includes("LOBBY_DISPLAY_TOKEN"), false);
 assert.equal(staffPage.includes("STAFF_DISPLAY_COOKIE"), false);
-assert.match(source("app/api/staff/display-credential/route.ts"), /STAFF_DISPLAY_COOKIE/);
-assert.equal(source("app/api/staff/display-credential/route.ts").includes("token:"), false);
+assert.match(source("app/api/staff/display-credential/route.ts"), /device enrollment/);
+assert.equal(source("app/api/staff/display-credential/route.ts").includes("STAFF_DISPLAY_COOKIE"), false);
 
 for (const path of [
   "app/api/whiteboard/state/route.ts",
@@ -289,10 +281,12 @@ assert.equal(source("components/StaffBoardPageClient.tsx").includes("embeddedDis
 assert.match(source("app/api/remote-cast/state/route.ts"), /applyStaffDisplayCookie/);
 assert.match(source("app/api/remote-cast/heartbeat/route.ts"), /applyStaffDisplayCookie/);
 const displayHeartbeat = source("app/api/displays/heartbeat/route.ts");
-assert.match(displayHeartbeat, /shouldIssueInstalledStaffDisplayCookie/);
-assert.match(displayHeartbeat, /readDisplayDeviceInstall/);
+assert.equal(displayHeartbeat.includes("staff_display"), false);
+assert.equal(displayHeartbeat.includes("createStaffDisplayCredential"), false);
 assert.doesNotMatch(displayHeartbeat, /sec-fetch|Sec-Fetch|referer|origin/i);
-assert.doesNotMatch(displayHeartbeat, /JSON\.stringify\(\s*token/);
+const enrollRoute = source("app/api/staff/display-enroll/route.ts");
+assert.match(enrollRoute, /readStaffDisplayProof/);
+assert.equal(enrollRoute.includes("deviceId"), false);
 
 function walk(dir: string, found: string[] = []) {
   for (const entry of readdirSync(dir)) {
@@ -322,3 +316,6 @@ if (previousLobbyToken == null) delete process.env.LOBBY_DISPLAY_TOKEN;
 else process.env.LOBBY_DISPLAY_TOKEN = previousLobbyToken;
 
 console.log("fighter-rotation-privacy: ok");
+}
+
+void main();

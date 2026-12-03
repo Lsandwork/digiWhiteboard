@@ -35,6 +35,7 @@ import { useCastModeRuntime } from "@/hooks/useCastModeRuntime";
 import { useDogPhotoPreloader } from "@/hooks/useDogPhotoPreloader";
 import { fighterRotationStillVisible } from "@/lib/staff/fighter-rotation-notice";
 import { unlockStaffPushNoticeAudio } from "@/lib/staff/push-notice-alarm";
+import { useStaffDisplayEnrollment } from "@/hooks/useStaffDisplayEnrollment";
 import { useStaffTvCast } from "@/hooks/useStaffTvCast";
 import { useTvDisplayBrowser } from "@/hooks/useTvDisplayBrowser";
 import { useCastKeeperContext } from "@/hooks/useCastKeeper";
@@ -183,6 +184,7 @@ export function BoardClient({
   const tvMode = castKeeperMode || searchParams.get("display") === "tv" || tvBrowser;
   const debugBoard = searchParams.get("debugBoard") === "1";
   const castMode = castKeeperMode || tvMode || searchParams.get("castMode") === "1" || searchParams.get("chromecast") === "1";
+  const staffDisplayEnrollment = useStaffDisplayEnrollment(castMode);
   const displayToken = searchParams.get("token")?.trim() ?? "";
   const displayDepartment = searchParams.get("dept")?.trim() || "staff_whiteboard";
 
@@ -850,6 +852,13 @@ export function BoardClient({
         />
       ) : null}
 
+      {staffDisplayEnrollment.pairingCode ? (
+        <div className="z-40 mx-auto mt-4 max-w-5xl rounded-3xl border border-sky-400/50 bg-[#07152d] px-8 py-6 text-center text-white shadow-2xl">
+          <p className="text-sm font-black uppercase tracking-[0.2em] text-sky-300">Staff TV enrollment</p>
+          <p className="mt-3 font-mono text-6xl font-black tracking-[0.3em] sm:text-7xl">{staffDisplayEnrollment.pairingCode}</p>
+          <p className="mt-3 text-lg text-slate-200">Enter this code in Admin → Remote Cast. Fighter and Rotation alerts stay hidden until then.</p>
+        </div>
+      ) : null}
       <TvLayoutCanvas enabled={tvMode} className="fitdog-tv-stage--staff kennel-lines" surface="staff">
         <div
           className={`mx-auto flex h-full w-full flex-1 flex-col px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-6 ${tvMode ? "fitdog-board-canvas-inner" : "max-w-[1920px]"}`}

@@ -327,11 +327,11 @@ const whiteboard = source("app/api/whiteboard/state/route.ts");
 assert.match(whiteboard, /getAdminSessionFromRequest/);
 assert.match(
   whiteboard,
-  /projectWhiteboardStateResponseForRequest\(\s*state,\s*audience,\s*canRevealFighterRotationNotice\(request\)\s*\)/
+  /projectWhiteboardStateResponseForRequest\(\s*state,\s*audience,\s*(?:await\s+)?canRevealFighterRotationNotice\(request\)\s*\)/
 );
 assert.match(
   whiteboard,
-  /projectWhiteboardStateResponseForRequest\(\s*lastGood,\s*audience,\s*canRevealFighterRotationNotice\(request\)\s*\)/
+  /projectWhiteboardStateResponseForRequest\(\s*lastGood,\s*audience,\s*(?:await\s+)?canRevealFighterRotationNotice\(request\)\s*\)/
 );
 assert.match(source("lib/whiteboard/public-state.ts"), /projectWhiteboardStateResponse\(state, audience\)/);
 assert.match(whiteboard, /toPublicBoardError\(/);

@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { MapPin, X } from "lucide-react";
+import { MapPin, PawPrint, RefreshCw, X } from "lucide-react";
 import type { LiveDog } from "@/lib/types";
 import {
   formatBoardCheckinClockLabel,
@@ -108,6 +108,30 @@ export function DogStatusCard({
             <p className={clsx("board-dog-event-time mt-1 font-bold", isSolo && "text-lg sm:text-xl")}>
               {eventClock}
             </p>
+          ) : null}
+          {dog.handling && (dog.handling.fighter || dog.handling.rotation) ? (
+            <div className="mt-2 flex max-w-full flex-col gap-2" data-staff-handling="row">
+              <div className="flex flex-wrap gap-2">
+                {dog.handling.fighter ? (
+                  <span className={clsx("inline-flex items-center gap-1.5 rounded-full bg-[#ff3142] font-black uppercase tracking-wide text-white", isSolo ? "px-4 py-2 text-lg" : "px-3 py-1.5 text-sm")}>
+                    <PawPrint className={isSolo ? "h-5 w-5" : "h-4 w-4"} aria-hidden />
+                    Fighter
+                  </span>
+                ) : null}
+                {dog.handling.rotation ? (
+                  <span className={clsx("inline-flex items-center gap-1.5 rounded-full bg-[#ff8a1d] font-black uppercase tracking-wide text-white", isSolo ? "px-4 py-2 text-lg" : "px-3 py-1.5 text-sm")}>
+                    <RefreshCw className={isSolo ? "h-5 w-5" : "h-4 w-4"} aria-hidden />
+                    Rotation
+                  </span>
+                ) : null}
+              </div>
+              {dog.handling.summary ? (
+                <p className={clsx("font-semibold leading-snug text-white", isSolo ? "text-2xl" : "text-base sm:text-lg")}>{dog.handling.summary}</p>
+              ) : null}
+              {dog.handling.detail ? (
+                <p className={clsx("line-clamp-3 font-medium leading-snug text-slate-100", isSolo ? "text-xl" : "text-sm sm:text-base")}>{dog.handling.detail}</p>
+              ) : null}
+            </div>
           ) : null}
           {mode === "out" ? (
             <p className={clsx("mt-1 font-black uppercase tracking-wide text-amber-200", isSolo ? "text-sm sm:text-base" : "text-[11px] sm:text-xs")}>

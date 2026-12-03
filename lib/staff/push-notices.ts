@@ -79,6 +79,8 @@ export type StaffPushNotice = {
   daily_reminder_footer?: string | null;
   source?: string | null;
   source_id?: string | null;
+  /** Held while a Fighter/Rotation alert is showing. Not a permanent clear. */
+  suspended_for_fighter_rotation?: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -541,14 +543,52 @@ function triggerShellyAlertFireAndForget(notice: StaffPushNotice) {
     });
 }
 
+function noticeIsExpired(notice: StaffPushNotice, nowMs: number) {
+  const expiresAt = getEffectiveExpiresAt(notice);
+  return Boolean(expiresAt && new Date(expiresAt).getTime() <= nowMs);
+}
+
+function isFighterNotice(notice: StaffPushNotice) {
+  return notice.source === "fighter_rotation" || Boolean(notice.message?.startsWith("FRNOTICE1\n"));
+}
+
+/** Active notice, or the important notice a Fighter/Rotation alert only suspended. */
+export function selectVisibleStaffNotice(notices: StaffPushNotice[], nowMs = Date.now()) {
+  const ordered = sortNotices(notices);
+  const active = ordered.find((notice) => notice.is_active && !notice.cleared_at && !noticeIsExpired(notice, nowMs));
+  if (active) return active;
+  const suspended = ordered.find(
+    (notice) =>
+      notice.suspended_for_fighter_rotation &&
+      !notice.cleared_at &&
+      !notice.is_active &&
+      !isFighterNotice(notice) &&
+      !noticeIsExpired(notice, nowMs)
+  );
+  if (!suspended) return null;
+  return { ...suspended, is_active: true };
+}
+
+export function suspendNoticesForFighterRotation(
+  notices: StaffPushNotice[],
+  actor: string | null,
+  nowIso = new Date().toISOString()
+) {
+  return notices.map((notice) => {
+    if (!notice.is_active || notice.cleared_at || isFighterNotice(notice)) return notice;
+    return {
+      ...notice,
+      is_active: false,
+      suspended_for_fighter_rotation: true,
+      cleared_at: null,
+      updated_at: nowIso,
+      updated_by: actor
+    };
+  });
+}
+
 function getActiveNoticeFromState(state: StaffPushNoticeState) {
-  const now = Date.now();
-  return sortNotices(state.notices).find((notice) => {
-    if (!notice.is_active || notice.cleared_at) return false;
-    const expiresAt = getEffectiveExpiresAt(notice);
-    if (expiresAt && new Date(expiresAt).getTime() <= now) return false;
-    return true;
-  }) ?? null;
+  return selectVisibleStaffNotice(state.notices);
 }
 
 function clearExpiredActiveNoticesInState(state: StaffPushNoticeState, actor: string | null) {
@@ -623,11 +663,13 @@ function clearActiveNoticesInState(state: StaffPushNoticeState, actor: string | 
   const now = new Date().toISOString();
   return {
     notices: state.notices.map((notice) => {
-      if (!notice.is_active || notice.id === exceptId) return notice;
+      const suspended = Boolean(notice.suspended_for_fighter_rotation) && !notice.cleared_at;
+      if ((!notice.is_active && !suspended) || notice.id === exceptId) return notice;
       const recurrence = notice.recurrence ?? "none";
       return {
         ...notice,
         is_active: false,
+        suspended_for_fighter_rotation: false,
         cleared_at: now,
         updated_at: now,
         updated_by: actor,
@@ -840,7 +882,9 @@ export async function upsertFighterRotationNoticeState(
     return { notice: updated, outcome: merged.outcome };
   }
 
-  const cleared = clearActiveNoticesInState(state, actor);
+  const now = new Date().toISOString();
+  const suspended = suspendNoticesForFighterRotation(state.notices, actor, now);
+  const cleared = { notices: suspended };
   const normalized = normalizeNoticeInput({
     title: FIGHTER_ROTATION_NOTICE_TITLE,
     message: serializeFighterRotationNotice([incoming]),
@@ -853,7 +897,6 @@ export async function upsertFighterRotationNoticeState(
     source: FIGHTER_ROTATION_NOTICE_SOURCE,
     source_id: incoming.animalId.slice(0, 80)
   });
-  const now = new Date().toISOString();
   const notice: StaffPushNotice = {
     id: newNoticeId(),
     ...normalized,
@@ -875,8 +918,42 @@ export async function upsertFighterRotationNoticeState(
   return { notice, outcome: "created" };
 }
 
+export function dismissStaffNoticesInState(state: StaffPushNoticeState, actor: string | null) {
+  const now = new Date().toISOString();
+  const visible = selectVisibleStaffNotice(state.notices);
+  const dismissingFighter = Boolean(visible && isFighterNotice(visible));
+  return {
+    notices: state.notices.map((notice) => {
+      if (dismissingFighter && notice.suspended_for_fighter_rotation && !notice.cleared_at && !isFighterNotice(notice)) {
+        return {
+          ...notice,
+          is_active: true,
+          suspended_for_fighter_rotation: false,
+          updated_at: now,
+          updated_by: actor
+        };
+      }
+      if (!notice.is_active || notice.cleared_at) return notice;
+      if (dismissingFighter && !isFighterNotice(notice)) return notice;
+      const recurrence = notice.recurrence ?? "none";
+      return {
+        ...notice,
+        is_active: false,
+        suspended_for_fighter_rotation: false,
+        cleared_at: now,
+        updated_at: now,
+        updated_by: actor,
+        schedule_enabled: recurrence !== "none" ? true : notice.schedule_enabled,
+        next_scheduled_at: recurrence !== "none"
+          ? notice.next_scheduled_at ?? addRecurrenceDate(notice.pushed_at ?? now, recurrence)
+          : notice.next_scheduled_at
+      };
+    })
+  };
+}
+
 export async function clearActiveStaffPushNotice(supabase: SupabaseClient, actor: string | null) {
-  await saveNoticeState(supabase, clearActiveNoticesInState(await loadNoticeState(supabase), actor));
+  await saveNoticeState(supabase, dismissStaffNoticesInState(await loadNoticeState(supabase), actor));
   await publishOverlayChangeAfterSave("staff_push_notice_cleared");
   const { clearShellyAlert } = await import("@/lib/shelly-alert");
   await clearShellyAlert("push_notice_clear");

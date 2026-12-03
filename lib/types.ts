@@ -20,6 +20,13 @@ export type LiveDog = {
   raw_payload?: Record<string, unknown> | null;
   hidden: boolean;
   updated_at: string;
+  /** Staff-only Fighter/Rotation row. Omitted for lobby and unsigned callers. */
+  handling?: {
+    fighter: boolean;
+    rotation: boolean;
+    summary: string | null;
+    detail: string | null;
+  } | null;
 };
 
 export type LiveBoardResponse = {
