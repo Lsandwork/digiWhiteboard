@@ -179,6 +179,15 @@ export function evaluateFighterRotationConflicts(input: {
   };
 }
 
+/**
+ * A check-in of a dog that already has a board row often reuses that row
+ * without writing a new display window. The icon alert still has to run.
+ * Duplicate webhook retries stay suppressed by the caller.
+ */
+export function shouldEvaluateFighterOnCheckIn(boardWebhookType: string, duplicateEvent: boolean) {
+  return boardWebhookType === "checking_in" && !duplicateEvent;
+}
+
 export async function evaluateFighterRotationAlertForCheckIn(
   supabase: SupabaseClient,
   dog: Pick<LiveDog, "gingr_animal_id" | "animal_name" | "id"> & { photo_url?: string | null },

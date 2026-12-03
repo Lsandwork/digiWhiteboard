@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   isFighterRotationIcon,
   pickFighterRotationIcon
@@ -6,6 +7,7 @@ import {
 import {
   buildFighterRotationDogNotice,
   buildFighterRotationNoticeInput,
+  shouldEvaluateFighterOnCheckIn,
   commentMentionsDogName,
   evaluateFighterRotationConflicts,
   findDogsMentionedInComment,
@@ -110,6 +112,13 @@ assert.equal(notice.title, FIGHTER_ROTATION_NOTICE_TITLE);
 assert.equal(notice.priority, "urgent");
 assert.equal(notice.display_mode, "urgent");
 assert.equal(notice.display_duration_minutes, 2);
+assert.equal(shouldEvaluateFighterOnCheckIn("checking_in", false), true);
+assert.equal(shouldEvaluateFighterOnCheckIn("checking_in", true), false);
+assert.equal(shouldEvaluateFighterOnCheckIn("checking_out", false), false);
+const webhookRoute = readFileSync(new URL("../app/api/gingr/webhook/route.ts", import.meta.url), "utf8");
+const fighterCall = webhookRoute.indexOf("shouldEvaluateFighterOnCheckIn(boardWebhookType, duplicateEvent)");
+const displayWindowGuard = webhookRoute.indexOf('!("display_until" in row)');
+assert.ok(fighterCall > 0 && displayWindowGuard > fighterCall, "fighter alert must run when the reused row omits display_until");
 assert.equal(FIGHTER_ROTATION_DURATION_MS, 120_000);
 assert.equal(Date.parse(String(notice.expires_at)) - fixedNow, 120_000);
 const parsedNotice = parseFighterRotationNotice(String(notice.message));
