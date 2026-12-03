@@ -1,5 +1,7 @@
 import type { AdminBoardType } from "@/lib/admin/types";
+import { readAdminSettingEntries } from "@/lib/admin/settings-entries";
 import { HUNG_TABLES, isHungQueryError, isHungTableInCooldown, markHungTableTimeout } from "@/lib/hung-table-guard";
+import { getOrLoadTtlCache } from "@/lib/server-ttl-cache";
 
 export type AdminGlobalSettings = {
   default_board: AdminBoardType;
@@ -71,6 +73,10 @@ type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServi
 
 const ADMIN_SETTING_KEYS = Object.keys(DEFAULT_ADMIN_SETTINGS) as (keyof AdminGlobalSettings)[];
 
+/** Same window as SETTINGS_CACHE_TTL_MS. Kept here to avoid a cache import cycle. */
+const ADMIN_SETTINGS_BUNDLE_TTL_MS = 30_000;
+const ADMIN_SETTINGS_BUNDLE_CACHE_KEY = "settings:admin";
+
 function adminSettingsSelectList() {
   return ADMIN_SETTING_KEYS.map((key) => `settings->${key}`).join(",");
 }
@@ -88,23 +94,37 @@ function readAdminSettingsRow(data: Record<string, unknown> | null | undefined):
   return stored;
 }
 
+async function queryAdminSettings(supabase: SupabaseClient): Promise<AdminGlobalSettings> {
+  const read = await readAdminSettingEntries(supabase, ADMIN_SETTING_KEYS);
+  if (read.status === "cooldown") {
+    throw Object.assign(new Error("admin_settings timed out"), { name: "AbortError" });
+  }
+  if (read.status === "ready") {
+    return { ...DEFAULT_ADMIN_SETTINGS, ...readAdminSettingsRow(read.values) };
+  }
+
+  const { data, error } = await supabase
+    .from("admin_settings")
+    .select(adminSettingsSelectList())
+    .eq("id", "default")
+    .maybeSingle();
+  if (error) {
+    if (isHungQueryError(error)) {
+      markHungTableTimeout(HUNG_TABLES.adminSettings);
+      throw error;
+    }
+    if (error.code === "42P01") return DEFAULT_ADMIN_SETTINGS;
+    throw error;
+  }
+  return { ...DEFAULT_ADMIN_SETTINGS, ...readAdminSettingsRow(data as Record<string, unknown> | null) };
+}
+
 export async function loadAdminSettings(supabase: SupabaseClient): Promise<AdminGlobalSettings> {
   if (isHungTableInCooldown(HUNG_TABLES.adminSettings)) return DEFAULT_ADMIN_SETTINGS;
   try {
-    const { data, error } = await supabase
-      .from("admin_settings")
-      .select(adminSettingsSelectList())
-      .eq("id", "default")
-      .maybeSingle();
-    if (error) {
-      if (isHungQueryError(error)) {
-        markHungTableTimeout(HUNG_TABLES.adminSettings);
-        return DEFAULT_ADMIN_SETTINGS;
-      }
-      if (error.code === "42P01") return DEFAULT_ADMIN_SETTINGS;
-      throw error;
-    }
-    return { ...DEFAULT_ADMIN_SETTINGS, ...readAdminSettingsRow(data as Record<string, unknown> | null) };
+    return await getOrLoadTtlCache(ADMIN_SETTINGS_BUNDLE_CACHE_KEY, ADMIN_SETTINGS_BUNDLE_TTL_MS, () =>
+      queryAdminSettings(supabase)
+    );
   } catch (error) {
     if (isHungQueryError(error)) markHungTableTimeout(HUNG_TABLES.adminSettings);
     return DEFAULT_ADMIN_SETTINGS;

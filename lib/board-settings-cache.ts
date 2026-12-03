@@ -68,7 +68,8 @@ export async function getOrLoadLobbyCheckoutCache<T extends { activeCount: numbe
 }
 
 export function cachedLoadAdminSettings(supabase: SupabaseClient) {
-  return getOrLoadTtlCache("settings:admin", SETTINGS_CACHE_TTL_MS, () => loadAdminSettings(supabase));
+  // loadAdminSettings already dedupes this key. Wrapping it again deadlocks the in-flight map.
+  return loadAdminSettings(supabase);
 }
 
 export function cachedLoadLobbySettings(supabase: SupabaseClient) {
