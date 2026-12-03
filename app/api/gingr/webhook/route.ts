@@ -210,6 +210,23 @@ export async function POST(request: Request) {
         processed: true
       }).catch(() => null);
 
+      const sameTransition = isContinuingSameTransition(reusableExisting, boardWebhookType);
+      const duplicateEvent = await hasRecentDuplicateEvent(supabase, webhookType, entityId, eventId);
+      // Fighter/Rotation eligibility is only the check-in type and a same-event
+      // duplicate. It does not look at display_until, hidden rows, crons, or
+      // whether any other dog is on the board. Run it before the response so a
+      // dropped after() cannot skip the instructional alert.
+      try {
+        const { shouldEvaluateFighterOnCheckIn, evaluateFighterRotationAlertForCheckIn } = await import(
+          "@/lib/staff/fighter-rotation-alerts"
+        );
+        if (shouldEvaluateFighterOnCheckIn(boardWebhookType, duplicateEvent)) {
+          await evaluateFighterRotationAlertForCheckIn(supabase, savedDog);
+        }
+      } catch (error) {
+        console.error("fighter-rotation: check-in alert failed", error);
+      }
+
       after(async () => {
         void publishWhiteboardSyncSignal(boardWebhookType === "checking_out" ? "check_out" : "check_in");
         await supabase.from("board_activity_log").insert({
@@ -242,23 +259,7 @@ export async function POST(request: Request) {
           // Ops Command Center sync must never block Gingr board ingestion.
         }
 
-        const sameTransition = isContinuingSameTransition(reusableExisting, boardWebhookType);
-        const duplicateEvent = await hasRecentDuplicateEvent(supabase, webhookType, entityId, eventId);
-        const { shouldEvaluateFighterOnCheckIn, evaluateFighterRotationAlertForCheckIn } = await import(
-          "@/lib/staff/fighter-rotation-alerts"
-        );
-        // Fighter/Rotation instructional alerts must fire on every authentic
-        // checking_in, including re-check-ins of hidden or expired board rows.
-        // Board display_until / sameTransition gates only control card + Shelly.
-        if (shouldEvaluateFighterOnCheckIn(boardWebhookType, duplicateEvent)) {
-          try {
-            await evaluateFighterRotationAlertForCheckIn(supabase, savedDog);
-          } catch (error) {
-            console.error("fighter-rotation: check-in alert failed", error);
-          }
-        }
-        // Shelly stays tied to a new display window. The fighter alert does not:
-        // a hidden or already-expired row omits display_until and would otherwise drop it.
+        // Shelly stays tied to a new display window. The fighter alert does not.
         if (sameTransition || !("display_until" in row) || duplicateEvent) return;
 
         if (boardWebhookType === "checking_in") {

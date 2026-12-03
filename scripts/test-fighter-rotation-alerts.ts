@@ -117,8 +117,10 @@ assert.equal(shouldEvaluateFighterOnCheckIn("checking_in", true), false);
 assert.equal(shouldEvaluateFighterOnCheckIn("checking_out", false), false);
 const webhookRoute = readFileSync(new URL("../app/api/gingr/webhook/route.ts", import.meta.url), "utf8");
 const fighterCall = webhookRoute.indexOf("shouldEvaluateFighterOnCheckIn(boardWebhookType, duplicateEvent)");
+const deferredWork = webhookRoute.indexOf("after(async () => {");
 const displayWindowGuard = webhookRoute.indexOf('!("display_until" in row)');
-assert.ok(fighterCall > 0 && displayWindowGuard > fighterCall, "fighter alert must run when the reused row omits display_until");
+assert.ok(fighterCall > 0 && fighterCall < deferredWork, "fighter alert must finish in the request, before after()");
+assert.ok(displayWindowGuard > deferredWork, "display_until only gates the deferred Shelly path");
 assert.equal(FIGHTER_ROTATION_DURATION_MS, 120_000);
 assert.equal(Date.parse(String(notice.expires_at)) - fixedNow, 120_000);
 const parsedNotice = parseFighterRotationNotice(String(notice.message));
@@ -217,6 +219,19 @@ assert.equal(queued.dogs[1]?.animalId, "11");
 const duplicate = mergeFighterRotationDogs(queued.dogs, { ...second, expiresAt: new Date(fixedNow + 999_999).toISOString() }, fixedNow + 40_000);
 assert.equal(duplicate.outcome, "duplicate");
 assert.equal(duplicate.dogs[1]?.expiresAt, second.expiresAt);
+const recheck = buildFighterRotationDogNotice({
+  animalId: "10",
+  dogName: "Shiva",
+  fighter: true,
+  rotation: true,
+  comments: [{ kind: "combined", text: "DEMO – DEMO – TEST – disregard" }],
+  nowMs: fixedNow + 180_000
+});
+const renewed = mergeFighterRotationDogs([first], recheck, fixedNow + 180_000);
+assert.equal(renewed.outcome, "queued", "an expired dog's later check-in starts a new 120s window");
+assert.equal(renewed.dogs.length, 1);
+assert.equal(renewed.dogs[0]?.expiresAt, recheck.expiresAt);
+assert.notEqual(renewed.dogs[0]?.expiresAt, first.expiresAt);
 assert.equal(fighterRotationStillVisible(parseNotice(queued.dogs), fixedNow + 121_000), true);
 assert.equal(fighterRotationStillVisible(parseNotice([first]), fixedNow + 120_000), false);
 
