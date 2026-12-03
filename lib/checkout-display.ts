@@ -1,27 +1,31 @@
 import type { LiveDog } from "@/lib/types";
 import { getCheckoutPromptKey } from "@/lib/checkout-prompt";
+import { ANNOUNCEMENT_MAX_MS, cappedDurationMs, isPermanentOccupancy } from "@/lib/whiteboard/announcement-expiry";
 
 export const CHECKOUT_ALERT_MS = 20 * 1000;
 export const CHECKOUT_REMINDER_INTERVAL_MS = 60 * 1000;
 export const CHECKOUT_REMINDER_DURATION_MS = 2500;
 export const EXPIRED_CHECKOUT_STORAGE_KEY = "fitdog-checkout-expired-events";
 
-export function getCheckoutDisplayMinutes() {
+export function getCheckoutDisplayMs() {
   const raw =
     process.env.CHECKOUT_DISPLAY_MINUTES ??
-    process.env.NEXT_PUBLIC_CHECKOUT_DISPLAY_MINUTES ??
-    "10";
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 15) : 10;
+    process.env.NEXT_PUBLIC_CHECKOUT_DISPLAY_MINUTES;
+  const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+  const requested = Number.isFinite(parsed) ? parsed * 60_000 : null;
+  return cappedDurationMs(requested, ANNOUNCEMENT_MAX_MS.check_out);
 }
 
-export function getCheckoutDisplayMs() {
-  return getCheckoutDisplayMinutes() * 60 * 1000;
+export function getCheckoutDisplayMinutes() {
+  return getCheckoutDisplayMs() / 60_000;
 }
 
+/** Server start only. Later `updated_at` values must not extend the card. */
 export function getCheckoutAnchorAt(dog: LiveDog) {
-  const anchor = dog.status_started_at ?? dog.updated_at ?? null;
-  return anchor ? new Date(anchor) : null;
+  const anchor = dog.status_started_at ?? null;
+  if (!anchor) return null;
+  const date = new Date(anchor);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 export function getStableCheckoutKey(dog: LiveDog) {
@@ -34,23 +38,31 @@ export function getStableCheckoutKey(dog: LiveDog) {
   return `${reservation}::${animal}::${anchor}`;
 }
 
-export function getCheckoutDisplayUntilAt(dog: LiveDog, firstSeenAt?: number, now = new Date()) {
-  const nowMs = now.getTime();
-  const candidates: number[] = [];
-  const windowMs = getCheckoutDisplayMs();
+/**
+ * Expiry is anchor + at most 180s. A stored `display_until` may shorten that
+ * window. A client `firstSeenAt` cannot extend it.
+ */
+export function getCheckoutDisplayUntilAt(dog: LiveDog, _firstSeenAt?: number, _now = new Date()) {
+  if (isPermanentOccupancy({ currentStatus: dog.current_status, displayStatus: dog.display_status })) {
+    return null;
+  }
   const anchor = getCheckoutAnchorAt(dog);
-  if (anchor) candidates.push(anchor.getTime() + windowMs);
+  if (!anchor) return null;
+  const capMs = anchor.getTime() + getCheckoutDisplayMs();
   if (dog.display_until && dog.display_status === "checking_out") {
     const untilMs = new Date(dog.display_until).getTime();
-    if (untilMs > nowMs) candidates.push(untilMs);
+    if (Number.isFinite(untilMs) && untilMs >= anchor.getTime() && untilMs < capMs) {
+      return new Date(untilMs);
+    }
   }
-  if (firstSeenAt) candidates.push(firstSeenAt + windowMs);
-  if (!candidates.length) return null;
-  return new Date(Math.max(...candidates));
+  return new Date(capMs);
 }
 
 export function shouldExpireCheckoutDog(dog: LiveDog, now = new Date(), firstSeenAt?: number) {
   if (dog.display_status !== "checking_out") return false;
+  if (isPermanentOccupancy({ currentStatus: dog.current_status, displayStatus: dog.display_status })) {
+    return false;
+  }
   const until = getCheckoutDisplayUntilAt(dog, firstSeenAt, now);
   if (!until) return false;
   return now.getTime() >= until.getTime();
@@ -63,20 +75,16 @@ export function computeCheckoutDisplayUntilIso(anchorIso: string) {
 export function resolveActiveCheckoutDisplayUntil(
   statusStartedAt: string,
   existingUntil: string | null | undefined,
-  now = new Date()
+  _now = new Date()
 ) {
   const computed = computeCheckoutDisplayUntilIso(statusStartedAt);
-  if (
-    existingUntil &&
-    new Date(existingUntil).getTime() > now.getTime() &&
-    new Date(existingUntil).getTime() <= new Date(computed).getTime()
-  ) {
-    return existingUntil;
+  const computedMs = new Date(computed).getTime();
+  const anchorMs = new Date(statusStartedAt).getTime();
+  if (existingUntil) {
+    const existingMs = new Date(existingUntil).getTime();
+    if (Number.isFinite(existingMs) && existingMs >= anchorMs && existingMs < computedMs) {
+      return existingUntil;
+    }
   }
-
-  if (new Date(computed).getTime() > now.getTime()) {
-    return computed;
-  }
-
-  return computeCheckoutDisplayUntilIso(now.toISOString());
+  return computed;
 }

@@ -10,12 +10,13 @@ import {
   type StaffPushNoticeInput
 } from "@/lib/staff/push-notices";
 import type { LiveDog } from "@/lib/types";
+import { ANNOUNCEMENT_MAX_MS } from "@/lib/whiteboard/announcement-expiry";
 
 type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServiceSupabase>;
 
 export const FIGHTER_ROTATION_NOTICE_SOURCE = "fighter_rotation";
 export const FIGHTER_ROTATION_NOTICE_TITLE = "FIGHTER / ROTATIONS";
-const FIGHTER_ROTATION_DURATION_MINUTES = 8;
+const FIGHTER_ROTATION_DURATION_MINUTES = ANNOUNCEMENT_MAX_MS.dog_rotation / 60_000;
 
 export type FighterRotationConflict = {
   arrivingAnimalId: string;

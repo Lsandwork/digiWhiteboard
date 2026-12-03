@@ -13,6 +13,8 @@
     "test:checkout-display": "tsx scripts/test-checkout-display.ts",
     "test:checkout-prompt": "tsx scripts/test-checkout-prompt.ts",
     "test:checkin-display": "tsx scripts/test-checkin-display.ts",
+    "test:announcement-expiry": "tsx scripts/test-announcement-expiry.ts",
+    "test:whiteboard-sync-signal": "tsx scripts/test-whiteboard-sync-signal.ts",
     "test:board-dog": "tsx scripts/test-board-dog.ts",
     "test:webhook": "tsx scripts/test-webhook.ts",
     "test:bad-signature": "tsx scripts/test-bad-signature.ts",

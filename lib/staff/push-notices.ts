@@ -739,8 +739,24 @@ export async function createAndPushStaffNotice(
     created_at: now,
     updated_at: now
   };
+  const { capNoticeWindow } = await import("@/lib/whiteboard/announcement-expiry");
+  const capped = capNoticeWindow({
+    source: notice.source,
+    title: notice.title,
+    startedAt: now,
+    expiresAt: notice.expires_at
+  });
+  if (capped) {
+    notice.expires_at = capped.expiresAt;
+    notice.display_duration_minutes = capped.durationMinutes;
+  }
   await saveNoticeState(supabase, { notices: sortNotices([notice, ...state.notices]) });
   await publishOverlayChangeAfterSave("staff_push_notice");
+  if (capped) {
+    void import("@/lib/whiteboard/sync-signal")
+      .then(({ publishWhiteboardSyncSignal }) => publishWhiteboardSyncSignal(capped.kind))
+      .catch(() => undefined);
+  }
   triggerShellyAlertFireAndForget(notice);
   await notifyUrgentPushSideChannel(notice, supabase);
   return notice;
