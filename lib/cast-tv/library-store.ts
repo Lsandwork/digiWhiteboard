@@ -406,21 +406,31 @@ async function downloadJsonObject(supabase: SupabaseClient, path: string): Promi
   return null;
 }
 
+function isTransientStorageError(error: { message?: string; statusCode?: string | number }) {
+  const status = Number(error.statusCode);
+  if (status === 544 || (Number.isFinite(status) && status >= 500)) return true;
+  return /timeout|upstream|544|502|503|500/i.test(error.message || "");
+}
+
 async function uploadJsonObject(supabase: SupabaseClient, path: string, value: unknown) {
   const bytes = Buffer.from(JSON.stringify(value), "utf8");
   let lastMessage = "Unable to save CAST-TV library.";
   for (const bucket of CAST_TV_LIBRARY_BUCKETS) {
+    let tryNextBucket = false;
     for (const mime of JSON_UPLOAD_MIME) {
-      const { error } = await supabase.storage.from(bucket).upload(path, bytes, {
-        contentType: mime,
-        upsert: true,
-        cacheControl: "0"
-      });
-      if (!error) return;
-      lastMessage = error.message || lastMessage;
-      if (!/mime|not supported|allowed|invalid type/i.test(error.message || "")) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const { error } = await supabase.storage.from(bucket).upload(path, bytes, {
+          contentType: mime,
+          upsert: true,
+          cacheControl: "0"
+        });
+        if (!error) return;
+        lastMessage = error.message || lastMessage;
+        if (attempt === 0 && isTransientStorageError(error)) continue;
+        tryNextBucket = !/mime|not supported|allowed|invalid type/i.test(error.message || "");
         break;
       }
+      if (tryNextBucket) break;
     }
   }
   throw new Error(lastMessage);

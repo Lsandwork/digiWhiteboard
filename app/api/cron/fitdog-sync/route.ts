@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { runFitdogSync } from "@/lib/fitdog-ops/sync";
-import { getFitdogIntegrationSettings } from "@/lib/fitdog-ops/store";
+import { selectFitdogCronMode } from "@/lib/fitdog-ops/sync-guard";
 import { getServiceSupabase, SERVICE_SUPABASE_CRON_TIMEOUT_MS } from "@/lib/supabase/server";
 import { isAuthorizedCron } from "@/lib/cron-auth";
 
@@ -14,19 +14,8 @@ export async function GET(request: Request) {
   }
 
   const supabase = getServiceSupabase({ timeoutMs: SERVICE_SUPABASE_CRON_TIMEOUT_MS });
-  const settings = await getFitdogIntegrationSettings(supabase);
   const url = new URL(request.url);
-  const modeParam = url.searchParams.get("mode");
-
-  let mode: "incremental" | "backfill" | "reconciliation" = "incremental";
-  if (modeParam === "backfill" || modeParam === "reconciliation") {
-    mode = modeParam;
-  } else {
-    // Nightly window (approx 2–4 AM Pacific ≈ 9–12 UTC): reconciliation.
-    const hourUtc = new Date().getUTCHours();
-    if (hourUtc === 10) mode = "reconciliation";
-    if (!settings.last_backfill_at) mode = "backfill";
-  }
+  const mode = selectFitdogCronMode(url.searchParams.get("mode"), new Date().getUTCHours());
 
   const run = await runFitdogSync(supabase, {
     trigger: mode === "backfill" ? "backfill" : mode === "reconciliation" ? "reconciliation" : "cron",

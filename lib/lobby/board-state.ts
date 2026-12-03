@@ -84,7 +84,7 @@ export async function buildLobbyBoardState(
   const now = new Date();
   const nowIso = now.toISOString();
 
-  const settings = await withTimeoutFallback(
+  const settingsPromise = withTimeoutFallback(
     cachedLoadLobbySettings(supabase).then((value) => sanitizeLobbySettings(value, debugBoard)).catch((error) => {
       debugBoardLog(debugBoard, "board-state settings failed", {
         error: error instanceof Error ? error.message : String(error)
@@ -98,17 +98,25 @@ export async function buildLobbyBoardState(
   let checkoutError: string | undefined;
   let stale = false;
 
-  const checkoutResult = await getOrLoadLobbyCheckoutCache(
-    options.fast ? "lobby-board-state:fast" : "lobby-board-state:full",
-    async () => {
-      if (options.fast) return loadLobbyCheckoutDogsFast(supabase, now);
-      return loadLobbyCheckoutDogs(supabase, settings.max_queue_count, now);
-    }
+  const checkoutPromise = (
+    options.fast
+      ? getOrLoadLobbyCheckoutCache("lobby-board-state:fast", () => loadLobbyCheckoutDogsFast(supabase, now))
+      : settingsPromise.then((settings) =>
+          getOrLoadLobbyCheckoutCache("lobby-board-state:full", () =>
+            loadLobbyCheckoutDogs(supabase, settings.max_queue_count, now)
+          )
+        )
   ).catch((error) => {
     checkoutError = error instanceof Error ? error.message : "Unable to load lobby checkouts.";
     stale = true;
     return null;
   });
+
+  const [settings, checkoutResult, serviceSlides] = await Promise.all([
+    settingsPromise,
+    checkoutPromise,
+    loadServiceSlides(supabase, debugBoard)
+  ]);
 
   const sanitizedCheckouts = sanitizeLobbyCheckouts({
     featured: checkoutResult?.featured ?? null,
@@ -124,8 +132,6 @@ export async function buildLobbyBoardState(
   });
 
   const healthy = !checkoutError && sanitizedCheckouts.counts.active >= 0;
-
-  const serviceSlides = await loadServiceSlides(supabase, debugBoard);
 
   return {
     board: "lobby",
