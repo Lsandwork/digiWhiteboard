@@ -11,6 +11,9 @@ import { GET as getHistory } from "../app/api/brecken/assessments/route";
 import { GET as getAssessment } from "../app/api/brecken/assessments/[id]/route";
 import { POST as review } from "../app/api/brecken/assessments/[id]/review/route";
 import { POST as followUp } from "../app/api/brecken/assessments/[id]/messages/route";
+import { POST as feedback } from "../app/api/brecken/assessments/[id]/feedback/route";
+import { GET as getKnowledge, POST as proposeKnowledge } from "../app/api/brecken/knowledge/route";
+import { GET as getModels } from "../app/api/brecken/models/route";
 import { MAX_BRECKEN_REQUEST_BYTES } from "../lib/brecken/media-policy";
 
 const root = "https://ruffops.test";
@@ -267,8 +270,35 @@ async function main() {
     assert.match(saved.media[0].signedUrl, /fixture=1/);
     assert.equal(storageSignDurations[0], 300);
     assert.equal(privateObjects.size, 1);
+    const savedRow = rows("brecken_assessments").find((row) => row.id === saved.id);
+    assert.equal(savedRow?.route_tier, "multimodal");
+    assert.equal(typeof savedRow?.orchestration, "object");
+    assert.ok(rows("brecken_canine_memory").some((row) => row.assessment_id === saved.id));
     assert.equal((await analyze(formRequest(key, file))).status, 200);
     assert.equal(modelCalls.length, 1, "same submission did not make another provider request");
+
+    assert.equal((await getModels(fixtureRequest("/api/brecken/models", {}, null))).status, 401);
+    assert.equal((await getKnowledge(fixtureRequest("/api/brecken/knowledge", {}, null))).status, 401);
+    const models = await getModels(fixtureRequest("/api/brecken/models"));
+    assert.equal(models.status, 200, await models.clone().text());
+    assert.ok((await models.json()).models.length >= 2);
+    assert.equal((await getKnowledge(fixtureRequest("/api/brecken/knowledge"))).status, 200);
+    assert.equal((await proposeKnowledge(fixtureRequest("/api/brecken/knowledge", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "limp-observe", title: "Limp observation notes", body: "Document gait changes with time of day." })
+    }))).status, 201);
+    assert.equal(rows("brecken_knowledge_versions")[0]?.status, "proposed");
+    const feedbackWrite = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "helpful", notes: "Useful for staff follow-up." })
+    };
+    assert.equal((await feedback(fixtureRequest(`/api/brecken/assessments/${saved.id}/feedback`, feedbackWrite, null), { params: Promise.resolve({ id: saved.id }) })).status, 401);
+    assert.equal((await feedback(fixtureRequest(`/api/brecken/assessments/${saved.id}/feedback`, feedbackWrite, otherActor), { params: Promise.resolve({ id: saved.id }) })).status, 404);
+    const feedbackOk = await feedback(fixtureRequest(`/api/brecken/assessments/${saved.id}/feedback`, feedbackWrite), { params: Promise.resolve({ id: saved.id }) });
+    assert.equal(feedbackOk.status, 201, await feedbackOk.clone().text());
+    assert.equal((await feedbackOk.json()).verified, false);
 
     const assessmentParams = { params: Promise.resolve({ id: saved.id }) };
     const path = `/api/brecken/assessments/${saved.id}`;
