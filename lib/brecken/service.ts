@@ -7,6 +7,7 @@ import { parseGeminiJson } from "@/lib/ai/fitdogAiGuards";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { BreckenRequestError, breckenUuid, decodeAssessmentPreferences, encodeAssessmentPreferences, type parseAssessmentPreferences } from "@/lib/brecken/assessment-input";
 import { resolveBreckenDog } from "@/lib/brecken/dogs";
+import { BRECKEN_VIDEO_FILE_WAIT_MS, BRECKEN_VIDEO_TIMEOUT_MESSAGE } from "@/lib/brecken/runtime-budget";
 import { emergencyUrgency, normalizeBreckenResult, safeFallback } from "@/lib/brecken/safety";
 import { removePrivateBreckenMedia, signedBreckenMediaUrl, signedBreckenMediaUrls, uploadPrivateBreckenMedia, validateBreckenMedia } from "@/lib/brecken/storage";
 import type { BreckenAnalysisMode, BreckenAssessmentSummary, BreckenConversationMessage, BreckenResult, BreckenReview } from "@/lib/brecken/types";
@@ -217,14 +218,26 @@ export async function createBreckenAssessment(input: CreateAssessment) {
         `Staff-selected focus areas: ${input.preferences.focusAreas.join(", ") || "None specified"}.`,
         media ? `A ${media.mimeType} file is supplied; inspect the actual bytes.` : "No media was supplied."
       ].join("\n");
-      const generated = media?.mimeType.startsWith("video/")
-        ? await analyzeFitdogVideo({
-            buffer: media.buffer, mimeType: media.mimeType === "video/quicktime" ? "video/mov" : media.mimeType,
-            displayName: "Brecken assessment video", systemInstruction: SYSTEM, userPrompt: prompt
-          })
-        : media
-          ? await analyzeFitdogImage({ buffer: media.buffer, mimeType: media.mimeType, systemInstruction: SYSTEM, userPrompt: prompt })
-          : await generateFitdogText({ systemInstruction: SYSTEM, userMessage: prompt, jsonMode: true, fastChat: true });
+      let generated: { text: string; model: string };
+      try {
+        generated = media?.mimeType.startsWith("video/")
+          ? await analyzeFitdogVideo({
+              buffer: media.buffer,
+              mimeType: media.mimeType === "video/quicktime" ? "video/mov" : media.mimeType,
+              displayName: "Brecken assessment video",
+              systemInstruction: SYSTEM,
+              userPrompt: prompt,
+              processingTimeoutMs: BRECKEN_VIDEO_FILE_WAIT_MS
+            })
+          : media
+            ? await analyzeFitdogImage({ buffer: media.buffer, mimeType: media.mimeType, systemInstruction: SYSTEM, userPrompt: prompt })
+            : await generateFitdogText({ systemInstruction: SYSTEM, userMessage: prompt, jsonMode: true, fastChat: true });
+      } catch (error) {
+        if (error instanceof Error && /timed out/i.test(error.message)) {
+          throw new BreckenRequestError(BRECKEN_VIDEO_TIMEOUT_MESSAGE, 504);
+        }
+        throw error;
+      }
       const raw = parseGeminiJson<Record<string, unknown> | null>(generated.text, null);
       if (typeof raw?.summary !== "string" || !raw.summary.trim()) {
         throw new BreckenRequestError("Brecken received an incomplete result. Retry the assessment.", 503);

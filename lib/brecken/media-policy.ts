@@ -3,7 +3,8 @@ export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 export const MAX_BRECKEN_REQUEST_BYTES = MAX_VIDEO_BYTES + 64 * 1024;
 export const BRECKEN_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime", "video/webm"] as const;
 export const BRECKEN_MEDIA_ACCEPT = BRECKEN_MEDIA_TYPES.join(",");
-export const BRECKEN_MEDIA_LIMIT_LABEL = "JPG, PNG, WebP up to 12 MiB · MP4, MOV, WebM up to 20 MiB";
+export const BRECKEN_MEDIA_LIMIT_LABEL =
+  "JPG, PNG, WebP up to 12 MiB · MP4, MOV, WebM up to 20 MiB (keep video clips short, about 15 seconds)";
 
 export function breckenMediaMime(type: string) {
   const mime = type.toLowerCase().split(";", 1)[0];

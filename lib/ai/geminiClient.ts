@@ -134,6 +134,8 @@ export async function analyzeFitdogVideo(params: {
   systemInstruction: string;
   userPrompt: string;
   modelOverride?: string | null;
+  /** Caps Gemini file ACTIVE wait. Callers on short request budgets must set this. */
+  processingTimeoutMs?: number;
 }): Promise<{ text: string; model: string }> {
   const apiKey = getApiKey();
   const fileManager = new GoogleAIFileManager(apiKey);
@@ -145,7 +147,11 @@ export async function analyzeFitdogVideo(params: {
       displayName: params.displayName
     });
     uploadedName = upload.file.name;
-    const activeFile = await waitForFileActive(fileManager, uploadedName);
+    const activeFile = await waitForFileActive(
+      fileManager,
+      uploadedName,
+      params.processingTimeoutMs ?? 120_000
+    );
 
     const primaryModel = resolveGeminiModel(params.modelOverride);
     const models = geminiModelRetryChain(primaryModel);

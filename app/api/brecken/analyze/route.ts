@@ -4,8 +4,10 @@ import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { BreckenRequestError, parseAssessmentPreferences } from "@/lib/brecken/assessment-input";
 import { MAX_BRECKEN_REQUEST_BYTES } from "@/lib/brecken/media-policy";
 import { createBreckenAssessment } from "@/lib/brecken/service";
+import * as Sentry from "@/lib/sentry-runtime-cloudflare";
 
 export const dynamic = "force-dynamic";
+// Must stay a literal for Next segment config. Keep in sync with BRECKEN_ANALYZE_MAX_DURATION_SECONDS.
 export const maxDuration = 60;
 
 async function readAssessmentForm(request: Request) {
@@ -59,7 +61,15 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(result.assessment, { status: result.created ? 201 : 200, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    if (error instanceof BreckenRequestError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof BreckenRequestError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    Sentry.withScope((scope) => {
+      scope.setTag("product", "brecken");
+      scope.setTag("brecken.route", "analyze");
+      scope.setContext("request", { method: "POST", path: "/api/brecken/analyze" });
+      Sentry.captureException(error);
+    });
     return NextResponse.json({ error: "Brecken could not complete the assessment. Try again." }, { status: 503 });
   }
 }

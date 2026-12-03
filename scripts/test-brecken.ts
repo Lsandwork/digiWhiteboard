@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { emergencyUrgency, normalizeBreckenResult, safeFallback } from "../lib/brecken/safety";
-import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, breckenMediaError } from "../lib/brecken/media-policy";
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, BRECKEN_MEDIA_LIMIT_LABEL, breckenMediaError } from "../lib/brecken/media-policy";
 import { decodeAssessmentPreferences, encodeAssessmentPreferences, parseAssessmentPreferences } from "../lib/brecken/assessment-input";
+import {
+  BRECKEN_ANALYZE_MAX_DURATION_SECONDS,
+  BRECKEN_VIDEO_FILE_WAIT_MS,
+  BRECKEN_VIDEO_TIMEOUT_MESSAGE
+} from "../lib/brecken/runtime-budget";
 import { breckenSubmissionFingerprint } from "../lib/brecken/service";
 import { validateBreckenMedia } from "../lib/brecken/storage";
 
@@ -29,6 +34,11 @@ async function main() {
   assert.equal(breckenMediaError({ type: "image/jpeg", size: MAX_IMAGE_BYTES + 1 }), "Photos must be 12 MiB or smaller.");
   assert.equal(breckenMediaError({ type: "video/mp4", size: MAX_VIDEO_BYTES }), null);
   assert.equal(breckenMediaError({ type: "video/mp4", size: MAX_VIDEO_BYTES + 1 }), "Videos must be 20 MiB or smaller.");
+  assert.equal(BRECKEN_ANALYZE_MAX_DURATION_SECONDS, 60);
+  assert.ok(BRECKEN_VIDEO_FILE_WAIT_MS < BRECKEN_ANALYZE_MAX_DURATION_SECONDS * 1000);
+  assert.ok(BRECKEN_VIDEO_FILE_WAIT_MS >= 10_000);
+  assert.match(BRECKEN_VIDEO_TIMEOUT_MESSAGE, /shorter clip/i);
+  assert.match(BRECKEN_MEDIA_LIMIT_LABEL, /15 seconds/i);
   const prefs = parseAssessmentPreferences("behavior", ["condition", "behavior", "condition"]);
   assert.deepEqual(decodeAssessmentPreferences(encodeAssessmentPreferences(prefs)), { assessmentType: "behavior", focusAreas: ["behavior", "condition"] });
   assert.equal(decodeAssessmentPreferences("observed context"), null);
