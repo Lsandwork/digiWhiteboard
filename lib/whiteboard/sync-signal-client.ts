@@ -1,10 +1,11 @@
 /**
- * Deliver a sanitized signal to the shared per-page poller.
+ * Deliver a sanitized signal to the page poller already mounted by
+ * `oakley/worker-request-optimization`.
  *
  * Do not add an interval, a heartbeat, or a second fetch loop here.
- * After `oakley/worker-request-optimization` lands, subscribe once and call
- * `requestPagePollerRefresh` for each id from `whiteboardRefetchPollerIds`.
- * Those pollers already refetch:
+ * `useWhiteboardSyncSignal` subscribes once per open page and calls
+ * `requestWhiteboardRefresh` from `lib/whiteboard-refresh.ts`.
+ * That poller refetches the allowlisted routes:
  *   - GET /api/board/checkouts  (projectLiveBoardResponse, PR #401)
  *   - GET /api/live-board       (projectLiveBoardResponse, PR #401)
  *   - GET /api/whiteboard/state (projectWhiteboardStateResponse, PR #401)
@@ -13,7 +14,6 @@
  */
 
 import {
-  WHITEBOARD_REFETCH_POLLER_IDS,
   WHITEBOARD_SYNC_EVENT,
   acceptWhiteboardSyncSignal,
   sanitizeWhiteboardSyncPayload,
@@ -27,10 +27,6 @@ export type WhiteboardSyncBroadcastChannel = {
     callback: (message: { payload?: unknown }) => void
   ): void;
 };
-
-export function whiteboardRefetchPollerIds(_signal: WhiteboardSyncSignal) {
-  return WHITEBOARD_REFETCH_POLLER_IDS;
-}
 
 export function bindWhiteboardSyncSignal(
   channel: WhiteboardSyncBroadcastChannel,

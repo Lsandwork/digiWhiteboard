@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  WHITEBOARD_REFETCH_POLLER_IDS,
   WHITEBOARD_SYNC_EVENT,
   WHITEBOARD_SYNC_TOPIC,
   acceptWhiteboardSyncSignal,
@@ -9,7 +8,7 @@ import {
   buildWhiteboardSyncPayload,
   sanitizeWhiteboardSyncPayload
 } from "../lib/whiteboard/sync-signal-shared";
-import { bindWhiteboardSyncSignal, whiteboardRefetchPollerIds } from "../lib/whiteboard/sync-signal-client";
+import { bindWhiteboardSyncSignal } from "../lib/whiteboard/sync-signal-client";
 
 const now = new Date("2026-06-30T12:00:00.000Z");
 const signal = buildWhiteboardSyncPayload("check_in", 4, now);
@@ -58,11 +57,16 @@ bindWhiteboardSyncSignal(
 );
 assert.deepEqual(delivered, ["check_in", "check_out"]);
 
-assert.deepEqual(whiteboardRefetchPollerIds(signal), ["staff-checkouts", "lobby-checkouts"]);
-assert.deepEqual(WHITEBOARD_REFETCH_POLLER_IDS.includes("display-sync" as never), false);
-
 const clientSource = readFileSync("lib/whiteboard/sync-signal-client.ts", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-assert.doesNotMatch(clientSource, /setInterval|live_transition_dogs|pollMs/);
+assert.doesNotMatch(clientSource, /setInterval|live_transition_dogs|pollMs|requestPagePollerRefresh/);
+const hookSource = readFileSync("hooks/useWhiteboardSyncSignal.ts", "utf8");
+assert.match(hookSource, /requestWhiteboardRefresh\(page\)/);
+assert.match(hookSource, /channel\(WHITEBOARD_SYNC_TOPIC\)/);
+assert.doesNotMatch(hookSource, /setInterval|requestPagePollerRefresh/);
+const staffSource = readFileSync("components/BoardClient.tsx", "utf8");
+const lobbySource = readFileSync("components/lobby/LobbyCheckoutBoard.tsx", "utf8");
+assert.equal(staffSource.match(/useWhiteboardSyncSignal\("staff-board"\)/g)?.length, 1);
+assert.equal(lobbySource.match(/useWhiteboardSyncSignal\("lobby-board"\)/g)?.length, 1);
 const serverSource = readFileSync("lib/whiteboard/sync-signal.ts", "utf8");
 assert.doesNotMatch(serverSource, /animal_name|owner_name|console\.(log|info|warn)\([^)]*payload/);
 

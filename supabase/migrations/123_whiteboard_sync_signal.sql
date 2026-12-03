@@ -1,8 +1,10 @@
--- Unrun. Do not apply this file with the PR that adds it, and do not use
--- `supabase db push`: hosted history is missing earlier repo files.
+-- Unrun. Do not apply this file with the PR that adds it.
+-- Apply order, each file alone in the SQL editor, never `supabase db push`:
+-- 121, then 122, then this file (123). Hosted history is missing earlier
+-- repo files, so a push would apply more than these three.
 --
--- Versions 118 and 119 stay unused for the scheduled-job lock migration and
--- the intelligence migration. This file does not depend on them.
+-- Versions 118 and 119 stay unused for other work. This file does not
+-- depend on them. It also does not depend on 121 or 122.
 --
 -- A one-row counter that tells displays to refetch. The row has no dog name,
 -- owner, photo, note, room, or Gingr id. live_transition_dogs stays out of
