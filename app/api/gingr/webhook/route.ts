@@ -10,6 +10,7 @@ import { shellyCheckinAlertKey, shellyCheckoutAlertKey, triggerShellyAlert } fro
 import { upsertIncidentFromGingrWebhook } from "@/lib/staff/track-incidents";
 import { sanitizeLiveTransitionRawPayload } from "@/lib/live-transition-public";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { publishWhiteboardSyncSignal } from "@/lib/whiteboard/sync-signal";
 import { isContinuingSameTransition, shouldHideCompletedDog } from "@/lib/transition-cleanup";
 
 export const dynamic = "force-dynamic";
@@ -210,6 +211,7 @@ export async function POST(request: Request) {
       }).catch(() => null);
 
       after(async () => {
+        void publishWhiteboardSyncSignal(boardWebhookType === "checking_out" ? "check_out" : "check_in");
         await supabase.from("board_activity_log").insert({
           gingr_reservation_id: dog.gingr_reservation_id,
           animal_name: dog.animal_name,
@@ -414,6 +416,9 @@ export async function POST(request: Request) {
         if (error) throw error;
 
         invalidateBoardTransitionCaches();
+        after(() => {
+          void publishWhiteboardSyncSignal(checkoutCompletion ? "check_out" : "occupancy");
+        });
 
         await supabase.from("board_activity_log").insert({
           gingr_reservation_id: existing.gingr_reservation_id,
