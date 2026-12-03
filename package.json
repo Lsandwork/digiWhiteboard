@@ -30,6 +30,7 @@
     "test:admin-session-cookies": "tsx scripts/test-admin-session-cookies.ts",
     "test:session-edge-node-parity": "tsx scripts/test-session-edge-node-parity.ts",
     "test:security-auth-gates": "tsx scripts/test-security-auth-gates.ts",
+    "test:sentry-scrub": "tsx scripts/test-sentry-scrub.ts",
     "test:public-board-feed": "tsx scripts/test-public-board-feed.ts",
     "test:staff-live-board-allowlist": "tsx scripts/test-staff-live-board-allowlist.ts",
     "test:live-transition-privacy": "tsx scripts/test-live-transition-privacy.ts",

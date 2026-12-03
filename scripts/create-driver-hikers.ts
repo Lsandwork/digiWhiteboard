@@ -19,7 +19,13 @@ import { syncUserAccessFromLegacyRole } from "@/lib/admin/user-access";
 import { createStaffDirectoryMember, listStaffOps, updateStaffDirectoryMember } from "@/lib/staff/admin-ops";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
-const TEMP_PASSWORD = "password123";
+function tempPassword() {
+  const value = process.env.STAFF_TEMP_PASSWORD?.trim();
+  if (!value) {
+    throw new Error("Set STAFF_TEMP_PASSWORD before creating accounts. Do not commit it.");
+  }
+  return value;
+}
 const ROLE: AdminUserRole = "driver";
 const DEPARTMENT = "Transportation";
 const JOB_TITLE = "Driver/Hiker";
@@ -45,7 +51,7 @@ async function ensureDriverHiker(name: string) {
     const created = await createAdminUser(supabase, {
       full_name: fullName,
       email,
-      password: TEMP_PASSWORD,
+      password: tempPassword(),
       role: ROLE,
       force_password_change: true,
       created_by: null
@@ -60,7 +66,7 @@ async function ensureDriverHiker(name: string) {
       status: "active",
       force_password_change: true
     });
-    await changeAdminUserPassword(supabase, user.id, TEMP_PASSWORD, true);
+    await changeAdminUserPassword(supabase, user.id, tempPassword(), true);
     user = (await findAdminUserByEmail(supabase, email))!;
     console.log(`  updated login ${email} (reset password + force change)`);
   }
@@ -119,7 +125,7 @@ async function main() {
   }
 
   console.log(
-    `Creating ${PEOPLE.length} Driver/Hiker accounts (password: ${TEMP_PASSWORD}, force change on login)...\n`
+    `Creating ${PEOPLE.length} Driver/Hiker accounts (temporary password from the environment, force change on login)...\n`
   );
 
   const results = [];
