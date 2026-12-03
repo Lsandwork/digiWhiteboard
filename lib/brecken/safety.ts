@@ -32,7 +32,7 @@ const SYMPTOM_SOURCES = [
   String.raw`\bheat\s?stroke\b`,
   String.raw`\bbloat(?:ing|ed)?\b`,
   String.raw`\bgdv\b`,
-  String.raw`\bchok(?:ing|ed|es)\b`,
+  String.raw`\bchok(?:e|ed|es|ing)\b`,
   String.raw`\b(?:is|are|was|were)(?:n['’]?t|\s+not)\s+moving\b`,
   String.raw`\b(?:has|have|had)(?:n['’]?t|\s+not)\s+been\s+moving\b`,
   String.raw`\bnot\s+moving\b`,

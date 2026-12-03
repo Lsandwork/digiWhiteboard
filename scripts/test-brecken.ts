@@ -23,6 +23,7 @@ async function main() {
   assert.equal(emergencyUrgency("Gasping for air"), "emergency");
   assert.equal(emergencyUrgency("Bleeding heavily from a cut"), "emergency");
   assert.equal(emergencyUrgency("Choked on a toy and is still struggling"), "emergency");
+  assert.equal(emergencyUrgency("He began to choke"), "emergency");
   assert.equal(emergencyUrgency("He is not moving and has collapsed"), "emergency");
   assert.equal(emergencyUrgency("ate no food today and is now unresponsive"), "emergency");
   assert.equal(emergencyUrgency("never seen this before, he is having a seizure"), "emergency");
