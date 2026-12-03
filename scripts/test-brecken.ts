@@ -10,10 +10,107 @@ import {
 import { breckenSubmissionFingerprint } from "../lib/brecken/service";
 import { validateBreckenMedia } from "../lib/brecken/storage";
 
+const EMERGENCY_CASES = [
+  "She collapsed and is having trouble breathing now.",
+  "He is not moving and has collapsed",
+  "ate no food today and is now unresponsive",
+  "never seen this before, he is having a seizure",
+  "not eating and is bloated",
+  "He can't breathe",
+  "He can’t breathe",
+  "collapsed in the yard",
+  "He is not moving",
+  "The dog isn't moving",
+  "She was not moving when I found her",
+  "he hasn't been moving",
+  "he can't move",
+  "unable to move",
+  "the dog is motionless",
+  "he is seizing",
+  "he is having seizures",
+  "she is convulsing",
+  "having convulsions",
+  "convulsed in the yard",
+  "the dog is bloated",
+  "bloating after dinner and still distended",
+  "suspected GDV",
+  "acute gastric dilatation",
+  "gastric dilation-volvulus",
+  "stomach torsion",
+  "twisted stomach",
+  "distended abdomen",
+  "swollen tight abdomen",
+  "swollen, tight belly",
+  "his abdomen is distended",
+  "abdomen looks swollen and tight",
+  "stomach feels taut",
+  "belly is very swollen",
+  "he looks distended",
+  "he is still distended",
+  "heatstroke",
+  "he is choking",
+  "he choked",
+  "severe bleeding from the paw",
+  "possibly poisoned",
+  "difficulty breathing",
+  "No history of seizures, but he is seizing now",
+  "He does not have bloat, but he collapsed",
+  "He does not have bloat. He is unresponsive.",
+  "not a seizure, he is convulsing",
+  "history of seizures and he is not moving",
+  "last year he had surgery and he is choking now"
+];
+
+const NON_EMERGENCY_CASES = [
+  "No collapse today; there was a seizure months ago.",
+  "History of bloat, currently comfortable.",
+  "No history of seizures",
+  "He does not have bloat",
+  "he does not have bloat",
+  "not a seizure",
+  "denied collapse last year",
+  "had bloat last year",
+  "had bloat, last year",
+  "previously collapsed",
+  "previous seizure",
+  "he had a seizure months ago",
+  "months ago he had a seizure",
+  "last year he collapsed",
+  "was not moving last year",
+  "not moving his bowels",
+  "not moving well",
+  "not moving the appointment",
+  "we are not moving him",
+  "he is not bloated",
+  "stomach is not distended",
+  "he is not distended",
+  "no distended abdomen",
+  "does not have a swollen abdomen",
+  "no seizure or collapse",
+  "He does not have bloat or GDV",
+  "without choking",
+  "hasn't collapsed",
+  "never had a seizure",
+  "vomiting repeatedly, lethargic, pale gums",
+  "not eating",
+  "ate no food today",
+  "mild stomach upset",
+  "soft stool",
+  "he is lethargic",
+  "pale gums",
+  "choke collar",
+  "",
+  "   "
+];
+
 async function main() {
-  assert.equal(emergencyUrgency("She collapsed and is having trouble breathing now."), "emergency");
-  assert.equal(emergencyUrgency("No collapse today; there was a seizure months ago."), null);
-  assert.equal(emergencyUrgency("History of bloat, currently comfortable."), null);
+  for (const concern of EMERGENCY_CASES) assert.equal(emergencyUrgency(concern), "emergency", concern);
+  for (const concern of NON_EMERGENCY_CASES) assert.equal(emergencyUrgency(concern), null, concern);
+  const emergency = safeFallback("emergency");
+  assert.equal(emergency.summary, "The current concern may need immediate veterinary attention.");
+  assert.deepEqual(emergency.actions, ["Contact an emergency veterinarian now. Do not delay emergency care to capture more media."]);
+  assert.equal(emergency.urgency, "emergency");
+  assert.match(emergency.limitations.join(" "), /not a veterinary diagnosis/);
   const normalized = normalizeBreckenResult({ summary: "  Clear summary  ", observations: ["Visible posture change", 4, ""], urgency: "urgent", followUp: "When did this start?" }, safeFallback());
   assert.equal(normalized.summary, "Clear summary");
   assert.deepEqual(normalized.observations, ["Visible posture change", "4"]);
