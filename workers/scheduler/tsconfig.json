@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "lib": ["ES2022"],
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "env.d.ts", "../../lib/scheduler/flags.ts", "../../lib/scheduler/log.ts", "../../lib/scheduler/signature.ts", "../../lib/scheduler/retry.ts", "../../lib/scheduler/catalog.ts", "../../lib/scheduler/eligibility.ts", "../../lib/scheduler/run-tick.ts"]
+}
