@@ -296,4 +296,56 @@ if (staffBoard.payload.boardType === "staff") {
 }
 assert.ok(JSON.stringify(whiteboard).includes("Victoria"), "whiteboard input is not mutated");
 
+const nestedRecord = {
+  owner_email: "owner@example.com",
+  owner_phone: "555-0100",
+  owner_name: "Jane Owner",
+  room: "Front Desk",
+  notes: "Takes medication twice daily",
+  allergies: "chicken allergy",
+  stripe_customer_id: "cus_secret_035",
+  current_balance: "42.00",
+  signature: "sig-abc123",
+  raw_payload: { entity_data: { medical_notes: "Takes medication twice daily" } }
+};
+if (whiteboard.payload.boardType !== "staff") {
+  throw new Error("whiteboard fixture must be the staff board");
+}
+const nestedBoard = projectWhiteboardStateResponse(
+  {
+    ...whiteboard,
+    payload: {
+      ...whiteboard.payload,
+      activePushNotice: {
+        ...whiteboard.payload.activePushNotice!,
+        priority: nestedRecord as unknown as CastLitePushNotice["priority"]
+      },
+      activeDailyReminder: {
+        ...whiteboard.payload.activeDailyReminder!,
+        display_mode: nestedRecord as unknown as CastLitePushNotice["display_mode"],
+        notice_type: nestedRecord as unknown as CastLitePushNotice["notice_type"]
+      },
+      activeVideoPush: {
+        ...whiteboard.payload.activeVideoPush!,
+        id: nestedRecord as unknown as CastLiteVideoPush["id"]
+      }
+    }
+  },
+  "public"
+);
+const nestedJson = JSON.stringify(nestedBoard);
+for (const marker of ["owner@example.com", "555-0100", "Jane Owner", "Front Desk", "Takes medication twice daily", "chicken allergy", "cus_secret_035", "current_balance", "sig-abc123", "raw_payload", "medical_notes", "entity_data"]) {
+  assert.ok(!nestedJson.includes(marker), `nested public notice must not include ${marker}`);
+}
+if (nestedBoard.payload.boardType === "staff") {
+  assert.equal(nestedBoard.payload.activePushNotice?.priority, "normal");
+  assert.equal(nestedBoard.payload.activePushNotice?.title, "Yard check");
+  assert.equal(nestedBoard.payload.activeDailyReminder?.display_mode, "normal");
+  assert.equal(nestedBoard.payload.activeDailyReminder?.notice_type, undefined);
+  assert.equal(nestedBoard.payload.activeDailyReminder?.title, "Close the yard");
+  assert.equal(nestedBoard.payload.activeVideoPush?.id, "");
+  assert.equal(nestedBoard.payload.activeVideoPush?.title, "Training clip");
+  assert.equal(nestedBoard.payload.activeVideoPush?.video_url, "https://cdn.example.com/training.mp4");
+}
+
 console.log("public board feed tests passed");

@@ -100,6 +100,24 @@ function complaintCategory(value: unknown): CastLitePushNotice["complaint_catego
     : null;
 }
 
+/** Notice ids are display keys. A nested record is not an id. */
+function noticeId(value: unknown) {
+  return typeof value === "string" ? value : "";
+}
+
+function pushPriority(value: unknown): CastLitePushNotice["priority"] {
+  return value === "important" || value === "urgent" ? value : "normal";
+}
+
+function pushDisplayMode(value: unknown): CastLitePushNotice["display_mode"] {
+  return value === "urgent" ? "urgent" : "normal";
+}
+
+function pushNoticeType(value: unknown): CastLitePushNotice["notice_type"] {
+  if (value === "standard" || value === "owner_complaint_dog_handler" || value === "daily_reminder") return value;
+  return undefined;
+}
+
 function audienceList(value: unknown, audience: LiveBoardAudience) {
   if (!Array.isArray(value)) return null;
   const names = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
@@ -110,13 +128,13 @@ function audienceList(value: unknown, audience: LiveBoardAudience) {
 /** Push notices and daily reminders. Extra keys such as notes and raw payloads are not copied. */
 function projectPushNotice(notice: NoticeSource, audience: LiveBoardAudience): CastLitePushNotice {
   return {
-    id: notice.id,
+    id: noticeId(notice.id),
     title: noticeText(notice.title, audience) ?? "",
     message: noticeText(notice.message, audience),
     image_url: stringOrNull(notice.image_url),
-    priority: notice.priority,
-    display_mode: notice.display_mode,
-    notice_type: notice.notice_type,
+    priority: pushPriority(notice.priority),
+    display_mode: pushDisplayMode(notice.display_mode),
+    notice_type: pushNoticeType(notice.notice_type),
     complaint_category: complaintCategory(notice.complaint_category),
     dog_handler_name: noticeText(notice.dog_handler_name, audience),
     expires_at: stringOrNull(notice.expires_at),
@@ -131,7 +149,7 @@ function projectPushNotice(notice: NoticeSource, audience: LiveBoardAudience): C
 /** Video notices. Description, storage paths, and embedded records stay off. */
 function projectVideoNotice(notice: VideoSource, audience: LiveBoardAudience): CastLiteVideoPush {
   return {
-    id: notice.id,
+    id: noticeId(notice.id),
     title: noticeText(notice.title, audience) ?? "",
     video_url: stringOrNull(notice.video_url) ?? "",
     mime_type: stringOrNull(notice.mime_type),
