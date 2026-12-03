@@ -37,7 +37,9 @@ await mkdir(outDir, { recursive: true });
 await writeFile(
   handlerConfig,
   JSON.stringify({
-    name: "handler-bundle",
+    // Keep the production Worker name. Workers Builds treats a different name
+// in this dry-run as a config mismatch and tries to open a rename PR.
+name: "digiwhiteboard",
     main: handlerSource,
     compatibility_date: "2026-11-28",
     compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"],
