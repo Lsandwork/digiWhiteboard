@@ -66,6 +66,14 @@ export function areLobbyCheckoutsDisplayEqual(a: LobbyCheckoutsResponse, b: Lobb
   return true;
 }
 
+function earlierTimestamp(left: string | null | undefined, right: string | null | undefined) {
+  const leftMs = left ? new Date(left).getTime() : NaN;
+  const rightMs = right ? new Date(right).getTime() : NaN;
+  if (!Number.isFinite(leftMs)) return Number.isFinite(rightMs) ? right ?? null : left ?? null;
+  if (!Number.isFinite(rightMs)) return left ?? null;
+  return leftMs <= rightMs ? left ?? null : right ?? null;
+}
+
 function mergeLobbyDogFields(existing: LobbyCheckoutDog, incoming: LobbyCheckoutDog): LobbyCheckoutDog {
   const key = getLobbyCheckoutMergeKey(existing);
   const mergedPhoto = existing.dog_photo_url?.trim() || incoming.dog_photo_url?.trim() || null;
@@ -80,7 +88,11 @@ function mergeLobbyDogFields(existing: LobbyCheckoutDog, incoming: LobbyCheckout
     id: existing.id,
     dog_name: mergedName,
     dog_photo_url: mergedPhoto,
-    breed: existing.breed?.trim() || incoming.breed?.trim() || existing.breed
+    breed: existing.breed?.trim() || incoming.breed?.trim() || existing.breed,
+    status_started_at: earlierTimestamp(existing.status_started_at, incoming.status_started_at),
+    prompted_at: earlierTimestamp(existing.prompted_at, incoming.prompted_at),
+    display_until: earlierTimestamp(existing.display_until, incoming.display_until),
+    estimated_ready_at: earlierTimestamp(existing.estimated_ready_at, incoming.estimated_ready_at)
   });
 }
 

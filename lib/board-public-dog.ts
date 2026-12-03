@@ -191,7 +191,10 @@ function sanitizeRecord(record: UnknownRecord, depth: number, container: string 
   const out: UnknownRecord = {};
   for (const [key, value] of Object.entries(record)) {
     if (isBlockedKey(key)) continue;
-    if ((SCALAR_KEYS.has(key) || (container === "animal" && ANIMAL_ONLY_KEYS.has(key))) && isScalar(value)) {
+    if (
+      (SCALAR_KEYS.has(key) || FLAG_KEYS.has(key) || (container === "animal" && ANIMAL_ONLY_KEYS.has(key))) &&
+      isScalar(value)
+    ) {
       if (typeof value === "string" && looksLikeContact(value)) continue;
       out[key] = value;
     } else if (PRESENCE_ONLY_KEYS.has(key)) {

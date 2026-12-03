@@ -2,6 +2,7 @@ type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServi
 
 import { loadAdminSettingsJsonKey, saveAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
 import { normalizePushNoticeImageUrl } from "@/lib/staff/push-notice-image-upload";
+import { capNoticeWindow } from "@/lib/whiteboard/announcement-expiry";
 
 export type StaffPushNoticePriority = "normal" | "important" | "urgent";
 export type StaffPushNoticeDisplayMode = "normal" | "urgent";
@@ -264,9 +265,17 @@ function resolvePushExpiration(expiresAt: unknown, durationMinutes: unknown, pus
 }
 
 function getEffectiveExpiresAt(notice: StaffPushNotice) {
-  if (notice.expires_at) return notice.expires_at;
-  if (!notice.pushed_at) return null;
-  return addMinutes(notice.pushed_at, normalizeDurationMinutes(notice.display_duration_minutes));
+  const stored =
+    notice.expires_at ??
+    (notice.pushed_at ? addMinutes(notice.pushed_at, normalizeDurationMinutes(notice.display_duration_minutes)) : null);
+  if (!stored || !notice.pushed_at) return stored;
+  const capped = capNoticeWindow({
+    source: notice.source,
+    title: notice.title,
+    startedAt: notice.pushed_at,
+    expiresAt: stored
+  });
+  return capped?.expiresAt ?? stored;
 }
 
 function addRecurrenceDate(value: string, recurrence: StaffPushNoticeRecurrence) {

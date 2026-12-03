@@ -48,4 +48,10 @@ assert.equal(
   true
 );
 
+const latePrompt = {
+  ...dog,
+  raw_payload: { source: "gingr_back_of_house", record: { event_time: "2026-07-01T16:01:45.000Z" } }
+};
+assert.equal(getLobbyCheckoutDisplayUntilIso(latePrompt), "2026-07-01T16:03:00.000Z");
+
 console.log("lobby checkout display tests passed");

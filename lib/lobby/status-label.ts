@@ -41,11 +41,11 @@ export function getLobbyCheckoutStatus(dog: LiveDog, featured = false) {
 }
 
 export function getLobbyPromptedAt(dog: LiveDog) {
-  const timestamp = getCheckoutPromptTimestamp((dog.raw_payload ?? {}) as UnknownRecord);
-  return (
-    toIsoTimestamp(timestamp) ??
-    toIsoTimestamp(dog.status_started_at) ??
-    toIsoTimestamp(dog.updated_at) ??
-    null
-  );
+  const prompted = toIsoTimestamp(getCheckoutPromptTimestamp((dog.raw_payload ?? {}) as UnknownRecord));
+  const started = toIsoTimestamp(dog.status_started_at);
+  const promptedMs = prompted ? new Date(prompted).getTime() : NaN;
+  const startedMs = started ? new Date(started).getTime() : NaN;
+  let chosen = Number.isFinite(startedMs) ? startedMs : null;
+  if (Number.isFinite(promptedMs)) chosen = chosen == null ? promptedMs : Math.min(chosen, promptedMs);
+  return chosen == null ? null : new Date(chosen).toISOString();
 }

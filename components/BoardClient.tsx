@@ -381,8 +381,7 @@ export function BoardClient({
       {
         basketAuthoritative: checkoutBasketFilteredRef.current,
         basketConfirmedEmpty: checkoutBasketEmptyRef.current,
-        pruneMissingFromBasket: checkoutBasketFilteredRef.current,
-        skipExpiry: true
+        pruneMissingFromBasket: checkoutBasketFilteredRef.current
       }
     );
 

@@ -42,6 +42,14 @@ const reconciled = reconcileGingrSourcedCheckouts(mergeCheckoutDogs([gingrDog], 
 assert.equal(reconciled.length, 1);
 assert.equal(reconciled[0]?.id, "2");
 
+const restarted = mergeCheckoutDogs(
+  [{ ...gingrDog, status_started_at: "2026-07-01T16:04:45.000Z", display_until: "2026-07-01T16:07:45.000Z" }],
+  [{ ...gingrDog, id: "stored", status_started_at: "2026-07-01T16:00:00.000Z", display_until: "2026-07-01T16:03:00.000Z" }]
+);
+assert.equal(restarted.length, 1);
+assert.equal(restarted[0]?.status_started_at, "2026-07-01T16:00:00.000Z");
+assert.equal(restarted[0]?.display_until, "2026-07-01T16:03:00.000Z");
+
 const keys = buildGingrCheckoutKeySet([gingrDog]);
 assert.equal(isDogInGingrCheckoutBasket(gingrDog, keys), true);
 assert.equal(isDogInGingrCheckoutBasket(webhookDog, keys), false);

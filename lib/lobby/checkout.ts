@@ -37,11 +37,10 @@ export function isVisibleLobbyCheckoutDog(
   options: { requireGingrBasket?: boolean } = {}
 ) {
   if (dog.display_status !== "checking_out") return false;
-  // Lobby guests must see checkout cards for the full display window.
-  if (!shouldExpireLobbyCheckoutDog(dog, now)) return true;
-  if (isDogInGingrCheckoutBasket(dog, gingrCheckoutKeys)) return true;
-  if (options.requireGingrBasket) return false;
-  return false;
+  // The Gingr basket is occupancy. It must not keep a checkout notice up.
+  if (shouldExpireLobbyCheckoutDog(dog, now)) return false;
+  if (options.requireGingrBasket && !isDogInGingrCheckoutBasket(dog, gingrCheckoutKeys)) return false;
+  return true;
 }
 
 function enrichDogPhotos(dogs: LiveDog[]) {
@@ -137,7 +136,8 @@ function toLobbyCheckoutDog(dog: LiveDog, featured = false): LobbyCheckoutDog {
 
   return {
     id: dog.id,
-    gingr_animal_id: dog.gingr_animal_id,
+    gingr_animal_id: null,
+    status_started_at: dog.status_started_at,
     dog_name: dog.animal_name,
     breed: extractLobbyBreed(dog),
     dog_photo_url: dog.photo_url ?? resolveDogPhotoUrl(dog),
