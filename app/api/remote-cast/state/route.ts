@@ -3,6 +3,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import { withTimeoutOrThrow } from "@/lib/server-ttl-cache";
 import { getStateForToken } from "@/lib/remote-cast/server";
 import { readReceiverToken } from "@/lib/remote-cast/api-guard";
+import { applyStaffDisplayCookie } from "@/lib/staff/staff-display-credential";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,8 @@ export async function GET(request: Request) {
     if (!state) {
       return NextResponse.json({ error: "Receiver not found.", unknownReceiver: true }, { status: 404 });
     }
-    return NextResponse.json({ state }, { headers: { "Cache-Control": "no-store" } });
+    const response = NextResponse.json({ state }, { headers: { "Cache-Control": "no-store" } });
+    return applyStaffDisplayCookie(response, request, state);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to load receiver state.";
     return NextResponse.json({ error: message }, { status: 500 });

@@ -3,6 +3,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import { withTimeoutOrThrow } from "@/lib/server-ttl-cache";
 import { recordHeartbeat } from "@/lib/remote-cast/server";
 import { readReceiverToken } from "@/lib/remote-cast/api-guard";
+import { applyStaffDisplayCookie } from "@/lib/staff/staff-display-credential";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,8 @@ export async function POST(request: Request) {
     if (!result.ok) {
       return NextResponse.json({ error: "Receiver not found.", unknownReceiver: true }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, state: result.state }, { headers: { "Cache-Control": "no-store" } });
+    const response = NextResponse.json({ ok: true, state: result.state }, { headers: { "Cache-Control": "no-store" } });
+    return result.state ? applyStaffDisplayCookie(response, request, result.state) : response;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to record heartbeat.";
     return NextResponse.json({ error: message }, { status: 500 });
