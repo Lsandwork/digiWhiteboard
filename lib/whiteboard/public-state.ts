@@ -202,8 +202,8 @@ export function projectWhiteboardStateResponse(
 }
 
 /**
- * Public projection strips FRNOTICE. A same-origin staff TV may still reveal it
- * without a signed-in cookie when the request is on the staff display channel.
+ * Public projection strips FRNOTICE. A staff session or staff-display cookie
+ * may still reveal it. Fetch metadata and the lobby token do not.
  */
 export function projectWhiteboardStateResponseForRequest(
   state: WhiteboardStateResponse,

@@ -1,6 +1,6 @@
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { liveBoardAudienceFromSession } from "@/lib/board-audience";
-import { getLobbyDisplayToken } from "@/lib/lobby/auth";
+import { hasStaffDisplayCredential } from "@/lib/staff/staff-display-credential";
 import {
   isFighterRotationNotice,
   parseFighterRotationNotice
@@ -8,7 +8,8 @@ import {
 
 /**
  * Fighter/Rotation instructional notices carry Gingr animal ids and private
- * handling comments. Those fields stay on the staff display channel only.
+ * handling comments. Those fields stay on a validated staff session or a
+ * staff-display cookie issued for that device.
  */
 export function noticeCarriesFighterRotationPrivatePayload(input: {
   source?: string | null;
@@ -23,30 +24,16 @@ export function noticeCarriesFighterRotationPrivatePayload(input: {
 }
 
 /**
- * Staff session, a configured display token, or a same-origin staff-board
- * fetch may reveal the structured FRNOTICE. Raw signed-out API clients may not.
+ * A validated staff session, or the HttpOnly staff-display cookie.
+ * Origin, Referer, Sec-Fetch-*, hostname, and query parameters do not authorize.
  */
 export function canRevealFighterRotationNotice(request: Request) {
   const session = getAdminSessionFromRequest(request);
   if (liveBoardAudienceFromSession(session) === "staff") return true;
-
-  const requiredToken = getLobbyDisplayToken();
-  if (requiredToken) {
-    const url = new URL(request.url);
-    const queryToken = url.searchParams.get("token")?.trim();
-    const headerToken = request.headers.get("x-lobby-display-token")?.trim();
-    if (queryToken === requiredToken || headerToken === requiredToken) return true;
-  }
-
-  const site = String(request.headers.get("sec-fetch-site") ?? "").toLowerCase();
-  const dest = String(request.headers.get("sec-fetch-dest") ?? "").toLowerCase();
-  // Browser fetch() from the staff board uses same-origin + dest empty.
-  if (site === "same-origin" && (dest === "empty" || dest === "")) return true;
-
-  return false;
+  return hasStaffDisplayCredential(request);
 }
 
-/** Drop the private notice entirely when the caller is not on the staff channel. */
+/** Drop the private notice entirely when the caller is not authorized. */
 export function gateFighterRotationNotice<T extends { source?: string | null; title?: string | null; message?: string | null }>(
   notice: T | null | undefined,
   allowed: boolean

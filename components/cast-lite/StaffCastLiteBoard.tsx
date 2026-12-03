@@ -144,16 +144,13 @@ function StaffCastLiteContent({
   const [alertPolling, setAlertPolling] = useState(false);
   const pollMs = alertPolling ? WHITEBOARD_STATE_ALERT_POLL_MS : WHITEBOARD_STATE_POLL_MS;
 
-  const searchParams = useSearchParams();
-  const displayToken = searchParams.get("token")?.trim() || "";
   const { state, health, showReconnecting, refresh } = useWhiteboardCastState({
     board: "staff",
     noVideo: options.noVideo,
     pollMs,
     enabled: true,
     realtime: true,
-    debug: options.debugBoard,
-    displayToken
+    debug: options.debugBoard
   });
 
   useEffect(() => {
