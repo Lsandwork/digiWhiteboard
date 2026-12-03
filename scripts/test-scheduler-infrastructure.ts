@@ -282,7 +282,7 @@ const appWrangler = readFileSync("wrangler.jsonc", "utf8");
 const schedulerWrangler = readFileSync("workers/scheduler/wrangler.jsonc", "utf8");
 const appEntry = readFileSync("custom-worker.ts", "utf8");
 const workerEntry = readFileSync("workers/scheduler/src/index.ts", "utf8");
-const migration = readFileSync("supabase/migrations/121_scheduler_execution_locks.sql", "utf8");
+const migration = readFileSync("supabase/migrations/122_scheduler_execution_locks.sql", "utf8");
 assert.match(appWrangler, /"triggers": \{ "crons": \[\] \}/);
 assert.match(appWrangler, /"CLOUDFLARE_CRONS_ENABLED": "false"/);
 assert.doesNotMatch(appEntry, /scheduled\s*\(/);

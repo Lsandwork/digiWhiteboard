@@ -1,8 +1,10 @@
 -- Scheduler execution locks and the Ruffly historical-job guard.
--- Not applied by this commit. Do not run it with `db push`: hosted history is
--- missing earlier files, and versions 118 and 119 are still unused on main for
--- other open work. This file does not depend on 118, 119, or 120, and it does
--- not alter live_transition_dogs or migration 120.
+-- Not applied by this commit. This file is 122. Apply order, each file alone
+-- in the SQL editor, never `db push`: 120 on main, then
+-- 121_admin_settings_split_documents.sql from oakley/database-performance,
+-- then this file. Versions 118 and 119 stay unused on main for other open
+-- work. This file does not depend on 118, 119, 120, or 121, and it does not
+-- alter live_transition_dogs or migration 120.
 --
 -- Nothing here updates an existing ruffly_job_queue row. The trigger only
 -- refuses later transitions. Stuck `running` rows stay `running`.

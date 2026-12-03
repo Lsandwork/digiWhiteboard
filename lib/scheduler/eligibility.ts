@@ -18,7 +18,7 @@ export function isValidActivationCutoff(
 }
 
 /**
- * Mirrors scheduler_guard_ruffly_job_transition in migration 121.
+ * Mirrors scheduler_guard_ruffly_job_transition in migration 122.
  * Stale running rows are never moved back to pending, and pre-cutoff rows
  * are never moved to running or failed.
  */

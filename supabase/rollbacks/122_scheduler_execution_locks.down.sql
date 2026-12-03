@@ -1,4 +1,4 @@
--- Reverses 121_scheduler_execution_locks.sql.
+-- Reverses 122_scheduler_execution_locks.sql.
 -- Drops the guard, the lock table, and the cutoff row. Does not update
 -- ruffly_job_queue and does not grant anon or authenticated any privilege.
 
