@@ -856,7 +856,7 @@ export function BoardClient({
         <div className="z-40 mx-auto mt-4 max-w-5xl rounded-3xl border border-sky-400/50 bg-[#07152d] px-8 py-6 text-center text-white shadow-2xl">
           <p className="text-sm font-black uppercase tracking-[0.2em] text-sky-300">Staff TV enrollment</p>
           <p className="mt-3 font-mono text-6xl font-black tracking-[0.3em] sm:text-7xl">{staffDisplayEnrollment.pairingCode}</p>
-          <p className="mt-3 text-lg text-slate-200">Enter this code in Admin → Remote Cast. Fighter and Rotation alerts stay hidden until then.</p>
+          <p className="mt-3 text-lg text-slate-200">Enter this code in Admin → System → Remote Cast. Fighter and Rotation alerts stay hidden until then.</p>
         </div>
       ) : null}
       <TvLayoutCanvas enabled={tvMode} className="fitdog-tv-stage--staff kennel-lines" surface="staff">

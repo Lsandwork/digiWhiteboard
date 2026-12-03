@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "crypto";
 import { loadAdminSettingsJsonKey, saveAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
+import { STAFF_DISPLAY_TTL_MS } from "@/lib/staff/staff-display-credential";
 
 type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServiceSupabase>;
 
@@ -23,16 +24,28 @@ export type StaffDisplayEnrollment = {
   revokedAt: string | null;
   enrolledBy: string | null;
   label: string;
+  location?: string | null;
+  displayType?: string | null;
+  lastCredentialAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
 
+export type StaffDisplayAuditEvent = {
+  at: string;
+  actor: string;
+  action: "pair" | "revoke" | "rename" | "remove" | "refresh";
+  enrollmentId: string | null;
+  detail: string;
+};
+
 export type StaffDisplayEnrollmentState = {
   devices: StaffDisplayEnrollment[];
+  audit: StaffDisplayAuditEvent[];
 };
 
 export function emptyStaffDisplayEnrollmentState(): StaffDisplayEnrollmentState {
-  return { devices: [] };
+  return { devices: [], audit: [] };
 }
 
 export function hashStaffDisplaySecret(secret: string) {
@@ -56,13 +69,37 @@ function parseState(value: unknown): StaffDisplayEnrollmentState {
   if (!value || typeof value !== "object") return emptyStaffDisplayEnrollmentState();
   const devices = (value as { devices?: unknown }).devices;
   if (!Array.isArray(devices)) return emptyStaffDisplayEnrollmentState();
+  const rawAudit = (value as { audit?: unknown }).audit;
+  const audit = Array.isArray(rawAudit)
+    ? rawAudit.filter((event): event is StaffDisplayAuditEvent => {
+        if (!event || typeof event !== "object") return false;
+        const row = event as Partial<StaffDisplayAuditEvent>;
+        return typeof row.at === "string" && typeof row.actor === "string" && typeof row.action === "string";
+      })
+    : [];
   return {
     devices: devices.filter((device): device is StaffDisplayEnrollment => {
       if (!device || typeof device !== "object") return false;
       const row = device as Partial<StaffDisplayEnrollment>;
       return typeof row.id === "string" && typeof row.secretHash === "string" && typeof row.status === "string";
-    })
+    }),
+    audit
   };
+}
+
+export function appendStaffDisplayAudit(
+  state: StaffDisplayEnrollmentState,
+  event: Omit<StaffDisplayAuditEvent, "at"> & { at?: string },
+  nowMs = Date.now()
+): StaffDisplayEnrollmentState {
+  const next: StaffDisplayAuditEvent = {
+    at: event.at ?? new Date(nowMs).toISOString(),
+    actor: event.actor,
+    action: event.action,
+    enrollmentId: event.enrollmentId,
+    detail: event.detail.slice(0, 160)
+  };
+  return { ...state, audit: [next, ...state.audit].slice(0, 80) };
 }
 
 /** The device secret is accepted only from its header. Query parameters are ignored. */
@@ -94,7 +131,7 @@ function remember(state: StaffDisplayEnrollmentState, device: StaffDisplayEnroll
     device,
     ...state.devices.filter((row) => row.id !== device.id && !(dropHash && row.secretHash === dropHash && row.status === "pending"))
   ].slice(0, MAX_DEVICES);
-  return { devices };
+  return { devices, audit: state.audit ?? [] };
 }
 
 /**
@@ -110,7 +147,17 @@ export function presentStaffDisplaySecret(
   const secretHash = input.secretHash.trim();
   const enrolled = state.devices.find((device) => device.secretHash === secretHash && device.status === "enrolled");
   if (enrolled) {
-    return { state, outcome: "enrolled" as const, enrollment: enrolled, pairingCode: null as string | null };
+    const stamped: StaffDisplayEnrollment = {
+      ...enrolled,
+      lastCredentialAt: new Date(nowMs).toISOString(),
+      updatedAt: new Date(nowMs).toISOString()
+    };
+    return {
+      state: { ...state, devices: state.devices.map((device) => (device.id === enrolled.id ? stamped : device)) },
+      outcome: "enrolled" as const,
+      enrollment: stamped,
+      pairingCode: null as string | null
+    };
   }
 
   const now = new Date(nowMs).toISOString();
@@ -174,7 +221,7 @@ export function presentStaffDisplaySecret(
 
 export function confirmStaffDisplayPairing(
   state: StaffDisplayEnrollmentState,
-  input: { code: string; actorEmail: string },
+  input: { code: string; actorEmail: string; label?: string | null; location?: string | null; displayType?: string | null },
   nowMs = Date.now()
 ) {
   const code = input.code.trim().toUpperCase();
@@ -193,11 +240,15 @@ export function confirmStaffDisplayPairing(
     pairingExpiresAt: null,
     enrolledAt: now,
     enrolledBy: input.actorEmail.trim(),
+    lastCredentialAt: now,
+    label: input.label?.trim() || current.label,
+    location: input.location?.trim() || current.location || null,
+    displayType: input.displayType?.trim() || current.displayType || null,
     updatedAt: now
   };
   const devices = state.devices.slice();
   devices[index] = enrollment;
-  return { ok: true as const, state: { devices }, enrollment };
+  return { ok: true as const, state: { devices, audit: state.audit ?? [] }, enrollment };
 }
 
 export function revokeStaffDisplayEnrollment(state: StaffDisplayEnrollmentState, id: string, nowMs = Date.now()) {
@@ -207,19 +258,80 @@ export function revokeStaffDisplayEnrollment(state: StaffDisplayEnrollmentState,
       device.id === id && device.status !== "revoked"
         ? { ...device, status: "revoked" as const, revokedAt: now, pairingCode: null, updatedAt: now }
         : device
-    )
+    ),
+    audit: state.audit ?? []
   };
 }
 
-export function publicStaffDisplayEnrollment(device: StaffDisplayEnrollment) {
+export function renameStaffDisplayEnrollment(
+  state: StaffDisplayEnrollmentState,
+  input: { id: string; label: string; location?: string | null },
+  nowMs = Date.now()
+) {
+  const id = input.id.trim();
+  const label = input.label.trim();
+  if (!id || !label) return { ok: false as const, error: "not_found" as const };
+  const current = state.devices.find((device) => device.id === id);
+  if (!current) return { ok: false as const, error: "not_found" as const };
+  const now = new Date(nowMs).toISOString();
+  const enrollment: StaffDisplayEnrollment = {
+    ...current,
+    label: label.slice(0, 80),
+    location: input.location === undefined ? current.location ?? null : input.location?.trim() || null,
+    updatedAt: now
+  };
+  return {
+    ok: true as const,
+    enrollment,
+    state: { ...state, devices: state.devices.map((device) => (device.id === id ? enrollment : device)) }
+  };
+}
+
+export function removeStaffDisplayEnrollment(state: StaffDisplayEnrollmentState, id: string) {
+  const current = state.devices.find((device) => device.id === id);
+  if (!current) return { ok: false as const, error: "not_found" as const };
+  if (current.status === "enrolled") return { ok: false as const, error: "revoke_first" as const };
+  return {
+    ok: true as const,
+    state: { ...state, devices: state.devices.filter((device) => device.id !== id) }
+  };
+}
+
+export function staffDisplayViewStatus(device: StaffDisplayEnrollment, nowMs = Date.now()) {
+  if (device.status === "revoked") return "revoked" as const;
+  if (device.status === "enrolled") return "connected" as const;
+  if (Date.parse(device.pairingExpiresAt ?? "") <= nowMs) return "expired" as const;
+  return "pending" as const;
+}
+
+export function publicStaffDisplayEnrollment(device: StaffDisplayEnrollment, nowMs = Date.now()) {
+  const lastCredentialAt = device.lastCredentialAt ?? null;
   return {
     id: device.id,
     label: device.label,
+    location: device.location ?? null,
+    displayType: device.displayType ?? null,
     status: device.status,
+    viewStatus: staffDisplayViewStatus(device, nowMs),
     scope: device.scope,
     enrolledAt: device.enrolledAt,
     revokedAt: device.revokedAt,
-    createdAt: device.createdAt
+    createdAt: device.createdAt,
+    updatedAt: device.updatedAt,
+    pairingExpiresAt: device.status === "pending" ? device.pairingExpiresAt : null,
+    lastCredentialAt,
+    authExpiresAt: lastCredentialAt ? new Date(Date.parse(lastCredentialAt) + STAFF_DISPLAY_TTL_MS).toISOString() : null,
+    hasSecret: Boolean(device.secretHash)
+  };
+}
+
+export function publicStaffDisplayAudit(event: StaffDisplayAuditEvent) {
+  return {
+    at: event.at,
+    actor: event.actor,
+    action: event.action,
+    enrollmentId: event.enrollmentId,
+    detail: event.detail
   };
 }
 

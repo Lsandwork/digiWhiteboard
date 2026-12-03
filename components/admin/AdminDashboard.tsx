@@ -1038,7 +1038,13 @@ export function AdminDashboard() {
         {tab === "remote_cast" ? (
           <>
             <StaffDisplayEnrollmentPanel />
-            <RemoteCastPanel />
+            <section className="admin-card mt-5 p-5">
+              <h3 className="text-lg font-black admin-text-emphasis">Receiver app</h3>
+              <p className="mt-1 text-sm text-admin-muted">This pairs the separate remote-cast receiver. Staff whiteboard codes are entered above.</p>
+              <div className="mt-4">
+                <RemoteCastPanel />
+              </div>
+            </section>
           </>
         ) : null}
         {tab === "bulk_photo_upload" ? <BulkPhotoUploadPanel onOpenMediaLibrary={() => setActiveTab("media_library")} /> : null}

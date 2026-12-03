@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   confirmStaffDisplayPairing,
   emptyStaffDisplayEnrollmentState,
@@ -22,6 +23,8 @@ assert.equal(pending.pairingCode?.length, 8);
 assert.equal(publicStaffDisplayEnrollment(pending.enrollment).secretHash, undefined);
 assert.equal("secretHash" in publicStaffDisplayEnrollment(pending.enrollment), false);
 assert.equal("pairingCode" in publicStaffDisplayEnrollment(pending.enrollment), false);
+assert.equal(publicStaffDisplayEnrollment(pending.enrollment, now).viewStatus, "pending");
+assert.equal(JSON.stringify(publicStaffDisplayEnrollment(pending.enrollment, now)).includes(pending.pairingCode ?? "missing-code"), false);
 
 const repeated = presentStaffDisplaySecret(pending.state, { secretHash }, now + 1000);
 assert.equal(repeated.pairingCode, pending.pairingCode);
@@ -86,5 +89,11 @@ const legacy = Buffer.from(JSON.stringify({ v: 1, scope: "staff-display", exp: n
 assert.equal(verifyStaffDisplayCredential(`${legacy}.sig`, now), false);
 if (previous == null) delete process.env.ADMIN_SESSION_SECRET;
 else process.env.ADMIN_SESSION_SECRET = previous;
+
+const nav = readFileSync(new URL("../lib/admin/super-admin-nav.ts", import.meta.url), "utf8");
+const system = nav.slice(nav.indexOf('id: "system"'), nav.indexOf('id: "comms"'));
+assert.match(system, /tabLink\(\s*"remote_cast"/);
+assert.match(system, /Manage, securely pair, monitor, and control digital whiteboard displays\./);
+assert.equal(readFileSync(new URL("../app/api/admin/staff-displays/route.ts", import.meta.url), "utf8").includes("secretHash"), false);
 
 console.log("staff-display-enrollment: ok");
