@@ -228,8 +228,7 @@ export function LobbyCheckoutBoard({
       {
         basketAuthoritative: checkoutBasketFilteredRef.current,
         basketConfirmedEmpty: checkoutBasketEmptyRef.current,
-        pruneMissingFromBasket: checkoutBasketFilteredRef.current && !emptyGraceActive,
-        skipExpiry: true
+        pruneMissingFromBasket: checkoutBasketFilteredRef.current && !emptyGraceActive
       }
     );
 

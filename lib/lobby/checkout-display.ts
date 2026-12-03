@@ -15,12 +15,16 @@ export function getLobbyCheckoutDisplayMinutes() {
 }
 
 export function getLobbyCheckoutAnchorAt(dog: LiveDog) {
-  const prompted = getCheckoutPromptTimestamp((dog.raw_payload ?? {}) as Record<string, unknown>);
-  const iso = toIsoTimestamp(prompted) ?? toIsoTimestamp(dog.status_started_at);
-  if (!iso) return null;
-
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? null : date;
+  const prompted = toIsoTimestamp(
+    getCheckoutPromptTimestamp((dog.raw_payload ?? {}) as Record<string, unknown>)
+  );
+  const started = toIsoTimestamp(dog.status_started_at);
+  const promptedMs = prompted ? new Date(prompted).getTime() : NaN;
+  const startedMs = started ? new Date(started).getTime() : NaN;
+  // A later basket or delivery timestamp must not move the start forward.
+  let chosen = Number.isFinite(startedMs) ? startedMs : null;
+  if (Number.isFinite(promptedMs)) chosen = chosen == null ? promptedMs : Math.min(chosen, promptedMs);
+  return chosen == null ? null : new Date(chosen);
 }
 
 export function getLobbyCheckoutDisplayUntilAt(dog: LiveDog) {

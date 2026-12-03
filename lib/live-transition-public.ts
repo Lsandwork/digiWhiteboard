@@ -29,21 +29,10 @@ export const LIVE_TRANSITION_DOGS_PUBLIC_COLUMNS = [
  * Shape to store in live_transition_dogs.raw_payload.
  * Same allowlist as the HTTP board projection in lib/board-public-dog.ts.
  *
- * The only writer of raw_payload is boardRawPayload in
- * app/api/gingr/webhook/route.ts (checking_in/checking_out insert and update,
- * the passive animal update, and the completion update). That file is owned
- * by PR #394 and is not edited here. The webhook owner calls this function:
- *
- *   return sanitizeLiveTransitionRawPayload({ ...payload, ...extra });
- *
- * Other live_transition_dogs writes do not set raw_payload:
- * app/api/live-board/route.ts, app/api/gingr/sync/route.ts,
- * app/api/admin/hide-dog/route.ts, app/api/admin/bulk-photo-upload/route.ts,
- * lib/gingr-board-sync.ts, lib/gingr-sync-heartbeat.ts,
- * lib/board-fast-checkout.ts, lib/animal-photo-store.ts,
- * lib/basket-cleared-checkout.ts, lib/admin/system-health-audit.ts.
- * PR #394 lib/gingr-webhook-reconcile.ts inserts and updates from
- * normalizeDog and does not set raw_payload.
+ * Writers call sanitizeLiveTransitionRawPayload before storing:
+ * app/api/gingr/webhook/route.ts and lib/gingr-board-sync.ts.
+ * The stored object keeps source and the board's prompt fields.
+ * It does not keep the full Gingr record.
  */
 export function sanitizeLiveTransitionRawPayload(raw: unknown) {
   return toPublicRawPayload(raw);

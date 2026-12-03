@@ -68,11 +68,12 @@ const staleCheckout = dog({
   raw_payload: { source: "gingr_webhook", webhook_type: "checking_out" }
 });
 assert.equal(includePromptedCheckoutInBoard(staleCheckout, new Set(), recentMs), false);
-assert.equal(includePromptedCheckoutInBoard(staleCheckout, new Set(["res:res-1"]), recentMs), true);
+assert.equal(includePromptedCheckoutInBoard(staleCheckout, new Set(["res:res-1"]), recentMs), false);
 assert.equal(
   includePromptedCheckoutInBoard(
     dog({
       display_status: "checking_out",
+      status_started_at: new Date(recentMs).toISOString(),
       raw_payload: { source: "gingr_back_of_house", record: { id: "res-9" } },
       gingr_reservation_id: "res-9"
     }),
