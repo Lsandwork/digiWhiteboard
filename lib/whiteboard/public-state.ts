@@ -1,8 +1,10 @@
-import { toDisplayDogId } from "@/lib/board-public-dog";
+import { toDisplayDogId, toPublicNoticeText } from "@/lib/board-public-dog";
 import type { LiveBoardAudience } from "@/lib/board-audience";
 import type {
   CastLiteDog,
   CastLiteGroomingPush,
+  CastLitePushNotice,
+  CastLiteVideoPush,
   StaffWhiteboardStatePayload,
   WhiteboardStateResponse
 } from "@/lib/whiteboard/state";
@@ -82,6 +84,62 @@ function toStaffGrooming(notice: GroomingSource): CastLiteGroomingPush {
   };
 }
 
+const COMPLAINT_CATEGORIES = new Set(["on_phone", "yard_dirty", "not_engaged", "handling_concern"]);
+
+type NoticeSource = CastLitePushNotice & Record<string, unknown>;
+type VideoSource = CastLiteVideoPush & Record<string, unknown>;
+
+function noticeText(value: unknown, audience: LiveBoardAudience) {
+  if (audience === "public") return toPublicNoticeText(value);
+  return stringOrNull(value);
+}
+
+function complaintCategory(value: unknown): CastLitePushNotice["complaint_category"] {
+  return typeof value === "string" && COMPLAINT_CATEGORIES.has(value)
+    ? (value as CastLitePushNotice["complaint_category"])
+    : null;
+}
+
+function audienceList(value: unknown, audience: LiveBoardAudience) {
+  if (!Array.isArray(value)) return null;
+  const names = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  if (audience === "staff") return names;
+  return names.filter((item) => toPublicNoticeText(item) === item.trim());
+}
+
+/** Push notices and daily reminders. Extra keys such as notes and raw payloads are not copied. */
+function projectPushNotice(notice: NoticeSource, audience: LiveBoardAudience): CastLitePushNotice {
+  return {
+    id: notice.id,
+    title: noticeText(notice.title, audience) ?? "",
+    message: noticeText(notice.message, audience),
+    image_url: stringOrNull(notice.image_url),
+    priority: notice.priority,
+    display_mode: notice.display_mode,
+    notice_type: notice.notice_type,
+    complaint_category: complaintCategory(notice.complaint_category),
+    dog_handler_name: noticeText(notice.dog_handler_name, audience),
+    expires_at: stringOrNull(notice.expires_at),
+    is_daily_reminder: notice.is_daily_reminder === true,
+    daily_reminder_scheduled_time: stringOrNull(notice.daily_reminder_scheduled_time),
+    daily_reminder_audience: audienceList(notice.daily_reminder_audience, audience),
+    daily_reminder_sent_by_name: noticeText(notice.daily_reminder_sent_by_name, audience),
+    daily_reminder_footer: noticeText(notice.daily_reminder_footer, audience)
+  };
+}
+
+/** Video notices. Description, storage paths, and embedded records stay off. */
+function projectVideoNotice(notice: VideoSource, audience: LiveBoardAudience): CastLiteVideoPush {
+  return {
+    id: notice.id,
+    title: noticeText(notice.title, audience) ?? "",
+    video_url: stringOrNull(notice.video_url) ?? "",
+    mime_type: stringOrNull(notice.mime_type),
+    thumbnail_url: stringOrNull(notice.thumbnail_url),
+    expires_at: stringOrNull(notice.expires_at)
+  };
+}
+
 function projectStaffPayload(payload: StaffWhiteboardStatePayload, audience: LiveBoardAudience): StaffWhiteboardStatePayload {
   const projectDog = audience === "staff" ? toStaffCastDog : toPublicCastDog;
   const projectGrooming = audience === "staff" ? toStaffGrooming : toPublicGrooming;
@@ -89,11 +147,11 @@ function projectStaffPayload(payload: StaffWhiteboardStatePayload, audience: Liv
     boardType: "staff",
     checkingInDogs: payload.checkingInDogs.map((dog) => projectDog(dog)),
     checkingOutDogs: payload.checkingOutDogs.map((dog) => projectDog(dog)),
-    activePushNotice: payload.activePushNotice,
+    activePushNotice: payload.activePushNotice ? projectPushNotice(payload.activePushNotice, audience) : null,
     activeGroomingPush: payload.activeGroomingPush ? projectGrooming(payload.activeGroomingPush) : null,
-    activeDailyReminder: payload.activeDailyReminder,
-    activeVideoPush: payload.activeVideoPush,
-    footerMessage: payload.footerMessage,
+    activeDailyReminder: payload.activeDailyReminder ? projectPushNotice(payload.activeDailyReminder, audience) : null,
+    activeVideoPush: payload.activeVideoPush ? projectVideoNotice(payload.activeVideoPush, audience) : null,
+    footerMessage: noticeText(payload.footerMessage, audience),
     lastUpdated: payload.lastUpdated
   };
 }

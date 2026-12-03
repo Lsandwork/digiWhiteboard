@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { toDisplayDogId, toPublicBoardDog, toPublicLiveBoardResponse, toPublicRawPayload, toStaffBoardDog } from "../lib/board-public-dog";
 import { projectWhiteboardStateResponse } from "../lib/whiteboard/public-state";
-import type { CastLiteDog, WhiteboardStateResponse } from "../lib/whiteboard/state";
+import type { CastLiteDog, CastLitePushNotice, CastLiteVideoPush, WhiteboardStateResponse } from "../lib/whiteboard/state";
 import { resolveDogPhotoUrl } from "../lib/board-utils";
 import { isFastWebhookTransition } from "../lib/board-checkout-merge";
 import { getCheckoutFilterReason, getCheckoutPromptKey, getCheckoutPromptTimestamp, isPromptedCheckoutDog } from "../lib/checkout-prompt";
@@ -179,7 +179,19 @@ const whiteboard: WhiteboardStateResponse = {
       } as CastLiteDog
     ],
     checkingOutDogs: [],
-    activePushNotice: null,
+    activePushNotice: {
+      id: "push-secret",
+      title: "Yard check",
+      message: "Owner owner@example.com called 555-0100 about visa-4242",
+      priority: "normal",
+      display_mode: "normal",
+      expires_at: null,
+      is_daily_reminder: false,
+      notes: "Takes medication twice daily",
+      raw_payload: { stripe_customer_id: "cus_secret_035", owner_phone: "555-0100" },
+      owner_email: "owner@example.com",
+      allergies: "chicken allergy"
+    } as CastLitePushNotice,
     activeGroomingPush: {
       id: "groom-row-secret",
       dog_id: "dog-row-secret",
@@ -197,8 +209,32 @@ const whiteboard: WhiteboardStateResponse = {
       expires_at: "2026-07-01T13:00:00.000Z",
       gingr_display_status: "checked_in"
     },
-    activeDailyReminder: null,
-    activeVideoPush: null,
+    activeDailyReminder: {
+      id: "reminder-secret",
+      title: "Close the yard",
+      message: "Reminder",
+      priority: "normal",
+      display_mode: "normal",
+      expires_at: null,
+      is_daily_reminder: true,
+      daily_reminder_scheduled_time: "18:00",
+      daily_reminder_audience: ["team_leader", "owner@example.com"],
+      daily_reminder_sent_by_name: "Avery",
+      daily_reminder_footer: "Footer 555-0100",
+      user_notes: "medical flag note",
+      raw_payload: { current_balance: "42.00" }
+    } as CastLitePushNotice,
+    activeVideoPush: {
+      id: "video-secret",
+      title: "Training clip",
+      video_url: "https://cdn.example.com/training.mp4",
+      mime_type: "video/mp4",
+      thumbnail_url: null,
+      expires_at: null,
+      description: "Takes medication twice daily",
+      pushed_by: "owner@example.com",
+      raw_payload: { signature: "sig-abc123" }
+    } as CastLiteVideoPush,
     footerMessage: "Welcome",
     lastUpdated: "2026-07-01T12:00:00.000Z"
   }
@@ -206,7 +242,7 @@ const whiteboard: WhiteboardStateResponse = {
 
 const publicBoard = projectWhiteboardStateResponse(whiteboard, "public");
 const publicBoardJson = JSON.stringify(publicBoard);
-for (const marker of ["Victoria", "Front Desk", "dog-row-secret", "animal-77", "res-77", "groom-row-secret", "owner@example.com", "cus_secret_035", "Takes medication twice daily", "grooming note", "user_notes", "555-0100", "chicken allergy"]) {
+for (const marker of ["Victoria", "Front Desk", "dog-row-secret", "animal-77", "res-77", "groom-row-secret", "owner@example.com", "cus_secret_035", "Takes medication twice daily", "grooming note", "user_notes", "555-0100", "chicken allergy", "visa-4242", "medical flag note", "sig-abc123", "current_balance", "raw_payload"]) {
   assert.ok(!publicBoardJson.includes(marker), `public whiteboard state must not include ${marker}`);
 }
 assert.equal(publicBoard.payload.boardType, "staff");
@@ -231,6 +267,16 @@ if (publicBoard.payload.boardType === "staff") {
   assert.equal("owner_name" in grooming, false);
   assert.equal("dog_id" in grooming, false);
   assert.equal("safety_tags" in grooming, false);
+  assert.equal(publicBoard.payload.activePushNotice?.title, "Yard check");
+  assert.equal(publicBoard.payload.activePushNotice?.message, "Owner called about");
+  assert.equal(publicBoard.payload.activeDailyReminder?.title, "Close the yard");
+  assert.equal(publicBoard.payload.activeDailyReminder?.daily_reminder_scheduled_time, "18:00");
+  assert.deepEqual(publicBoard.payload.activeDailyReminder?.daily_reminder_audience, ["team_leader"]);
+  assert.equal(publicBoard.payload.activeDailyReminder?.daily_reminder_footer, "Footer");
+  assert.equal(publicBoard.payload.activeVideoPush?.title, "Training clip");
+  assert.equal(publicBoard.payload.activeVideoPush?.video_url, "https://cdn.example.com/training.mp4");
+  assert.equal("description" in (publicBoard.payload.activeVideoPush ?? {}), false);
+  assert.equal("raw_payload" in (publicBoard.payload.activePushNotice ?? {}), false);
 }
 
 const staffBoard = projectWhiteboardStateResponse(whiteboard, "staff");
@@ -240,6 +286,13 @@ if (staffBoard.payload.boardType === "staff") {
   assert.equal(staffPainted.owner_name, "Victoria");
   assert.equal(staffPainted.room, "Front Desk");
   assert.equal(staffBoard.payload.activeGroomingPush?.notes, "grooming note about medication");
+  assert.equal(
+    staffBoard.payload.activePushNotice?.message,
+    "Owner owner@example.com called 555-0100 about visa-4242"
+  );
+  assert.equal("raw_payload" in (staffBoard.payload.activePushNotice ?? {}), false);
+  assert.equal(staffBoard.payload.activeVideoPush?.video_url, "https://cdn.example.com/training.mp4");
+  assert.equal("description" in (staffBoard.payload.activeVideoPush ?? {}), false);
 }
 assert.ok(JSON.stringify(whiteboard).includes("Victoria"), "whiteboard input is not mutated");
 

@@ -137,6 +137,21 @@ export function toPublicBoardError(message: string) {
   return looksLikeContact(message) ? "Unable to load live board." : message;
 }
 
+/** Notice text a public screen may show. Emails and phone numbers are removed. */
+export function toPublicNoticeText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const stripped = value
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "")
+    .replace(/\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b/g, "")
+    .replace(/\b\d{3}[-.\s]\d{4}\b/g, "")
+    .replace(/\b(?:visa|mastercard|amex|discover)[-\s]?\d{4}\b/gi, "")
+    .replace(/\bcus_[A-Za-z0-9]+\b/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (!stripped || looksLikeContact(stripped)) return null;
+  return stripped;
+}
+
 function displayOwnerName(value: string | null | undefined) {
   if (!value) return null;
   const trimmed = value.trim();
