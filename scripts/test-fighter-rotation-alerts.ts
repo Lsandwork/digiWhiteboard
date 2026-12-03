@@ -20,7 +20,8 @@ import {
   fighterRotationStillVisible,
   mergeFighterRotationDogs,
   paginateFighterComments,
-  parseFighterRotationNotice
+  parseFighterRotationNotice,
+  serializeFighterRotationNotice
 } from "../lib/staff/fighter-rotation-notice";
 
 assert.equal(isFighterRotationIcon({ title: "Fighter/Rotations", className: null }), true);
@@ -163,6 +164,35 @@ assert.deepEqual(
   instructions?.comments.map((comment) => comment.text),
   ["Muzzle for greetings", "Rotate yards every 20 minutes"]
 );
+
+const iconOnly = collectHandlingInstructions(
+  [
+    {
+      animalId: "10",
+      title: "Fighter",
+      className: "fa-paw",
+      comment: null,
+      isDeleted: false
+    }
+  ],
+  "10"
+);
+assert.ok(iconOnly, "assigned Fighter icon alone must trigger without comments or a second dog");
+assert.equal(iconOnly?.fighter, true);
+assert.equal(iconOnly?.rotation, false);
+assert.equal(iconOnly?.comments.length, 0);
+
+const badgeOnlyNotice = buildFighterRotationDogNotice({
+  animalId: "10",
+  dogName: "Solo",
+  fighter: true,
+  rotation: false,
+  comments: [],
+  nowMs: fixedNow
+});
+const badgeOnlyParsed = parseFighterRotationNotice(serializeFighterRotationNotice([badgeOnlyNotice]));
+assert.equal(badgeOnlyParsed?.dogs[0]?.dogName, "Solo");
+assert.equal(badgeOnlyParsed?.dogs[0]?.comments.length, 0);
 
 const first = buildFighterRotationDogNotice({
   animalId: "10",

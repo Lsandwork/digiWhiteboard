@@ -801,9 +801,11 @@ export async function createAndPushStaffNotice(
 export async function upsertFighterRotationNoticeState(
   supabase: SupabaseClient,
   incoming: FighterRotationDogNotice,
-  actor: string | null
+  actor: string | null,
+  options?: { skipNotifications?: boolean }
 ): Promise<{ notice: StaffPushNotice; outcome: "created" | "queued" | "refreshed" | "duplicate" }> {
   const nowMs = Date.now();
+  const skipNotifications = options?.skipNotifications === true;
   const state = await loadNoticeState(supabase);
   const active = getActiveNoticeFromState(state);
   const activeIsFighter = Boolean(
@@ -834,7 +836,7 @@ export async function upsertFighterRotationNoticeState(
       notices: sortNotices(state.notices.map((notice) => (notice.id === active.id ? updated : notice)))
     });
     await publishOverlayChangeAfterSave("staff_push_notice_updated");
-    if (merged.outcome === "queued") triggerShellyAlertFireAndForget(updated);
+    if (merged.outcome === "queued" && !skipNotifications) triggerShellyAlertFireAndForget(updated);
     return { notice: updated, outcome: merged.outcome };
   }
 
@@ -866,8 +868,10 @@ export async function upsertFighterRotationNoticeState(
   };
   await saveNoticeState(supabase, { notices: sortNotices([notice, ...cleared.notices]) });
   await publishOverlayChangeAfterSave("staff_push_notice");
-  triggerShellyAlertFireAndForget(notice);
-  await notifyUrgentPushSideChannel(notice, supabase);
+  if (!skipNotifications) {
+    triggerShellyAlertFireAndForget(notice);
+    await notifyUrgentPushSideChannel(notice, supabase);
+  }
   return { notice, outcome: "created" };
 }
 

@@ -247,6 +247,9 @@ export async function POST(request: Request) {
         const { shouldEvaluateFighterOnCheckIn, evaluateFighterRotationAlertForCheckIn } = await import(
           "@/lib/staff/fighter-rotation-alerts"
         );
+        // Fighter/Rotation instructional alerts must fire on every authentic
+        // checking_in, including re-check-ins of hidden or expired board rows.
+        // Board display_until / sameTransition gates only control card + Shelly.
         if (shouldEvaluateFighterOnCheckIn(boardWebhookType, duplicateEvent)) {
           try {
             await evaluateFighterRotationAlertForCheckIn(supabase, savedDog);
