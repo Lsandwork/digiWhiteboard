@@ -181,7 +181,8 @@ export function evaluateFighterRotationConflicts(input: {
 
 export async function evaluateFighterRotationAlertForCheckIn(
   supabase: SupabaseClient,
-  dog: Pick<LiveDog, "gingr_animal_id" | "animal_name" | "id"> & { photo_url?: string | null }
+  dog: Pick<LiveDog, "gingr_animal_id" | "animal_name" | "id"> & { photo_url?: string | null },
+  options?: { skipNotifications?: boolean; actor?: string | null }
 ) {
   const arrivingAnimalId = dog.gingr_animal_id ? String(dog.gingr_animal_id) : "";
   const arrivingDogName = String(dog.animal_name ?? "").trim();
@@ -199,7 +200,7 @@ export async function evaluateFighterRotationAlertForCheckIn(
 
   const instructions = collectHandlingInstructions(icons, arrivingAnimalId);
   if (!instructions) {
-    return { alerted: false as const, reason: "no_fighter_rotation_comments" as const };
+    return { alerted: false as const, reason: "no_fighter_rotation_icon" as const, iconCount: icons.length };
   }
 
   const incoming = buildFighterRotationDogNotice({
@@ -211,12 +212,14 @@ export async function evaluateFighterRotationAlertForCheckIn(
     comments: instructions.comments
   });
 
-  const result = await upsertFighterRotationNoticeState(supabase, incoming, "gingr_checkin");
+  const result = await upsertFighterRotationNoticeState(supabase, incoming, options?.actor ?? "gingr_checkin", {
+    skipNotifications: options?.skipNotifications === true
+  });
   if (result.outcome === "duplicate" || result.outcome === "refreshed") {
     return { alerted: false as const, reason: "already_active" as const, notice: result.notice };
   }
 
-  if (result.outcome === "queued") {
+  if (result.outcome === "queued" && options?.skipNotifications !== true) {
     const { sendFighterRotationEmail } = await import("@/lib/staff/fighter-rotation-email");
     const { buildFighterRotationEmail } = await import("@/lib/staff/fighter-rotation-email");
     void sendFighterRotationEmail(
@@ -228,5 +231,16 @@ export async function evaluateFighterRotationAlertForCheckIn(
     );
   }
 
-  return { alerted: true as const, notice: result.notice };
+  return {
+    alerted: true as const,
+    notice: result.notice,
+    icons: icons.map((icon) => ({
+      id: icon.id,
+      title: icon.title,
+      className: icon.className,
+      checkinAlert: icon.checkinAlert,
+      hasComment: Boolean((icon.comment ?? "").trim()),
+      commentLength: String(icon.comment ?? "").trim().length
+    }))
+  };
 }

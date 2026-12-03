@@ -242,12 +242,10 @@ export async function POST(request: Request) {
           // Ops Command Center sync must never block Gingr board ingestion.
         }
 
-        const sameTransition = isContinuingSameTransition(reusableExisting, boardWebhookType);
-        if (sameTransition || !("display_until" in row)) return;
-        if (await hasRecentDuplicateEvent(supabase, webhookType, entityId, eventId)) return;
-
+        // Fighter/Rotation instructional alerts must fire on every authentic
+        // checking_in, including re-check-ins of hidden or expired board rows.
+        // Board display_until / sameTransition gates only control card + Shelly.
         if (boardWebhookType === "checking_in") {
-          await triggerShellyAlert("dog_check_in", shellyCheckinAlertKey(savedDog));
           try {
             const { evaluateFighterRotationAlertForCheckIn } = await import(
               "@/lib/staff/fighter-rotation-alerts"
@@ -256,6 +254,14 @@ export async function POST(request: Request) {
           } catch (error) {
             console.error("fighter-rotation: check-in alert failed", error);
           }
+        }
+
+        const sameTransition = isContinuingSameTransition(reusableExisting, boardWebhookType);
+        if (sameTransition || !("display_until" in row)) return;
+        if (await hasRecentDuplicateEvent(supabase, webhookType, entityId, eventId)) return;
+
+        if (boardWebhookType === "checking_in") {
+          await triggerShellyAlert("dog_check_in", shellyCheckinAlertKey(savedDog));
         } else if (boardWebhookType === "checking_out") {
           await triggerShellyAlert("dog_check_out", shellyCheckoutAlertKey(savedDog));
         }

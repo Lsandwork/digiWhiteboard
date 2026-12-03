@@ -3,7 +3,6 @@
 import { FighterRotationAlertBoard } from "@/components/ops-alert/FighterRotationAlertBoard";
 import { OpsAlertBoard } from "@/components/ops-alert/OpsAlertBoard";
 import { opsAlertFromActiveAlert, opsAlertFromStaffPushNotice } from "@/lib/ops-alert";
-import { isFighterRotationNotice } from "@/lib/staff/fighter-rotation-notice";
 import type { StaffPushNotice } from "@/lib/staff/push-notices";
 import type { StaffActiveAlert } from "@/lib/whiteboard/staff-active-alert";
 
@@ -39,8 +38,9 @@ export function StaffAlertCard({
   fullscreen?: boolean;
   lowMotion?: boolean;
 }) {
-  if (isFighterRotationNotice({ source: notice?.source, message: notice?.message ?? alert?.message })) {
-    return <FighterRotationAlertBoard message={notice?.message ?? alert?.message} layout="card" />;
+  const fighterMessage = notice?.message ?? alert?.message;
+  if (fighterMessage?.startsWith("FRNOTICE1\n")) {
+    return <FighterRotationAlertBoard message={fighterMessage} layout="card" />;
   }
   const viewModel = resolveViewModel(notice, alert);
   if (!viewModel) return null;
@@ -68,10 +68,11 @@ export function StaffAlertTakeover({
   layout = "full",
   fullscreen = true
 }: StaffAlertTakeoverProps) {
-  if (isFighterRotationNotice({ source: notice?.source, message: notice?.message ?? alert?.message })) {
+  const fighterMessage = notice?.message ?? alert?.message;
+  if (fighterMessage?.startsWith("FRNOTICE1\n")) {
     return (
       <FighterRotationAlertBoard
-        message={notice?.message ?? alert?.message}
+        message={fighterMessage}
         clockTime={clockTime}
         clockDate={clockDate}
         connection={connection}

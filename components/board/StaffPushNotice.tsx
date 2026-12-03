@@ -13,7 +13,9 @@ export function StaffPushNoticeTvOverlay({ active, notice }: { active: boolean; 
 }
 
 export function StaffPushNoticePanel({ notice }: { notice: StaffPushNotice }) {
-  if (isFighterRotationNotice(notice)) {
+  // Only the structured FRNOTICE payload drives the takeover mockup. Legacy
+  // plain-text fighter_rotation rows fall through to OpsAlertBoard.
+  if (isFighterRotationNotice(notice) && notice.message?.startsWith("FRNOTICE1\n")) {
     return (
       <aside className="ops-alert-panel" aria-label="Fighter and rotation alert" style={{ display: "flex", minHeight: 0, height: "100%" }}>
         <FighterRotationAlertBoard message={notice.message} layout="card" />
@@ -53,7 +55,7 @@ export function StaffPushNoticeFullscreen({
   lastUpdated?: string;
   connection?: "connecting" | "live" | "polling" | "offline";
 }) {
-  if (isFighterRotationNotice(notice)) {
+  if (isFighterRotationNotice(notice) && notice.message?.startsWith("FRNOTICE1\n")) {
     return (
       <FighterRotationAlertBoard
         message={notice.message}

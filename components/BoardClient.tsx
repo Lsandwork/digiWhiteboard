@@ -33,7 +33,7 @@ import {
 } from "@/lib/staff/whiteboard-themes";
 import { useCastModeRuntime } from "@/hooks/useCastModeRuntime";
 import { useDogPhotoPreloader } from "@/hooks/useDogPhotoPreloader";
-import { fighterRotationStillVisible, isFighterRotationNotice } from "@/lib/staff/fighter-rotation-notice";
+import { fighterRotationStillVisible } from "@/lib/staff/fighter-rotation-notice";
 import { unlockStaffPushNoticeAudio } from "@/lib/staff/push-notice-alarm";
 import { useStaffTvCast } from "@/hooks/useStaffTvCast";
 import { useTvDisplayBrowser } from "@/hooks/useTvDisplayBrowser";
@@ -235,8 +235,12 @@ export function BoardClient({
     // legacy Chromecast cast-lite path leaves them off (whiteboard-state driven).
     enabled: overlaysActive
   });
+  // Structured FRNOTICE windows are authoritative. Do not blank the overlay just
+  // because source=fighter_rotation on a legacy plain-text row.
   const activePushNotice =
-    rawPushNotice && isFighterRotationNotice(rawPushNotice) && !fighterRotationStillVisible(rawPushNotice.message, nowMs)
+    rawPushNotice &&
+    String(rawPushNotice.message ?? "").startsWith("FRNOTICE1\n") &&
+    !fighterRotationStillVisible(rawPushNotice.message, nowMs)
       ? null
       : rawPushNotice;
   const santaMonicaWeather = useSantaMonicaWeather({ enabled: overlaysActive || tvMode || castKeeperMode });

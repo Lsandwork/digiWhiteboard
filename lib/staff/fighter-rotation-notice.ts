@@ -112,8 +112,9 @@ export function collectHandlingInstructions(icons: IconRow[], animalId: string) 
     comments.push({ kind: commentKind, text });
   }
 
+  // Assigned Fighter and/or Rotation icon alone is enough. Comments are optional
+  // and must not require a second dog, name match, or conflict scan.
   if (!fighter && !rotation) return null;
-  if (!comments.length) return null;
   return { fighter, rotation, comments };
 }
 
@@ -147,13 +148,16 @@ function parseDog(value: unknown): FighterRotationDogNotice | null {
         return [{ kind: comment.kind, text }];
       })
     : [];
-  if (!comments.length) return null;
+  const fighter = Boolean(row.fighter);
+  const rotation = Boolean(row.rotation);
+  // Badge-only notices are valid when Gingr assigned the icon without a comment.
+  if (!comments.length && !fighter && !rotation) return null;
   return {
     animalId,
     dogName,
     photoUrl: safeFighterPhotoUrl(typeof row.photoUrl === "string" ? row.photoUrl : null),
-    fighter: Boolean(row.fighter),
-    rotation: Boolean(row.rotation),
+    fighter,
+    rotation,
     comments,
     expiresAt: new Date(expiresMs).toISOString(),
     startedAt: Number.isFinite(startedMs) ? new Date(startedMs).toISOString() : undefined
