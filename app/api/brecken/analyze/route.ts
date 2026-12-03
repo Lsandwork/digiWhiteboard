@@ -3,12 +3,12 @@ import { unauthorizedAdminResponse } from "@/lib/admin/api-auth";
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { BreckenRequestError, parseAssessmentPreferences } from "@/lib/brecken/assessment-input";
 import { MAX_BRECKEN_REQUEST_BYTES } from "@/lib/brecken/media-policy";
-import { BRECKEN_ANALYZE_MAX_DURATION_SECONDS } from "@/lib/brecken/runtime-budget";
 import { createBreckenAssessment } from "@/lib/brecken/service";
 import * as Sentry from "@/lib/sentry-runtime-cloudflare";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = BRECKEN_ANALYZE_MAX_DURATION_SECONDS;
+// Must stay a literal for Next segment config. Keep in sync with BRECKEN_ANALYZE_MAX_DURATION_SECONDS.
+export const maxDuration = 60;
 
 async function readAssessmentForm(request: Request) {
   const contentType = request.headers.get("content-type");

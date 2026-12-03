@@ -34,6 +34,7 @@ async function main() {
   assert.equal(breckenMediaError({ type: "image/jpeg", size: MAX_IMAGE_BYTES + 1 }), "Photos must be 12 MiB or smaller.");
   assert.equal(breckenMediaError({ type: "video/mp4", size: MAX_VIDEO_BYTES }), null);
   assert.equal(breckenMediaError({ type: "video/mp4", size: MAX_VIDEO_BYTES + 1 }), "Videos must be 20 MiB or smaller.");
+  assert.equal(BRECKEN_ANALYZE_MAX_DURATION_SECONDS, 60);
   assert.ok(BRECKEN_VIDEO_FILE_WAIT_MS < BRECKEN_ANALYZE_MAX_DURATION_SECONDS * 1000);
   assert.ok(BRECKEN_VIDEO_FILE_WAIT_MS >= 10_000);
   assert.match(BRECKEN_VIDEO_TIMEOUT_MESSAGE, /shorter clip/i);
