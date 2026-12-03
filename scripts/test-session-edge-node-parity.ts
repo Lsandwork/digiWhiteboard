@@ -3,6 +3,7 @@ import { createAdminSessionToken, verifyAdminSessionToken } from "../lib/admin/s
 import { verifyAdminSessionTokenEdge } from "../lib/admin/session-edge";
 
 async function main() {
+  process.env.ADMIN_SESSION_SECRET = "synthetic-parity-session-secret";
   const token = createAdminSessionToken({
     email: "lonnie@fitdog.com",
     role: "owner_admin",

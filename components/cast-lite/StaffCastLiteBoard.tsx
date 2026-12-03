@@ -40,16 +40,16 @@ type StaffCastLiteBoardProps = {
 function castGroomingToNotice(push: CastLiteGroomingPush): GroomingPushNotice {
   return {
     id: push.id,
-    dog_id: push.dog_id,
+    dog_id: push.dog_id ?? null,
     dog_name: push.dog_name,
     dog_photo_url: push.dog_photo_url,
-    owner_name: push.owner_name,
-    owner_initial: push.owner_initial,
+    owner_name: push.owner_name ?? null,
+    owner_initial: push.owner_initial ?? null,
     service: push.service,
     groomer_name: push.groomer_name,
     action: push.action,
-    notes: push.notes,
-    safety_tags: push.safety_tags,
+    notes: push.notes ?? null,
+    safety_tags: push.safety_tags ?? [],
     status: "active",
     requested_by: null,
     requested_at: push.requested_at,
@@ -59,7 +59,7 @@ function castGroomingToNotice(push: CastLiteGroomingPush): GroomingPushNotice {
     created_at: push.requested_at,
     updated_at: push.requested_at,
     gingr_display_status: push.gingr_display_status,
-    user_notes: push.user_notes
+    user_notes: push.user_notes ?? null
   };
 }
 

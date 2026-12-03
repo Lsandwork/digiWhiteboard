@@ -15,18 +15,18 @@ import { LobbyIdleSlideshow } from "@/components/lobby/LobbyIdleSlideshow";
 import { LobbyAssetImage } from "@/components/lobby/LobbyAssetImage";
 import { lobbyLightAssets } from "@/lib/lobby/assets";
 import {
+  BOARD_CHECKOUT_POLL_EMPTY_MS,
   BOARD_CHECKOUT_POLL_MS,
   BOARD_FAST_FETCH_TIMEOUT_MS,
   BOARD_FULL_SYNC_POLL_MS,
-  LOBBY_REALTIME_DEBOUNCE_MS,
   BOARD_SETTINGS_POLL_MS,
   EMPTY_BASKET_CONFIRM_POLLS,
   clampCheckoutPollMs
 } from "@/lib/board-checkout-merge";
-import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
 import { useInFlightPoll } from "@/hooks/useInFlightPoll";
 import { useLobbyCheckoutSpotlight } from "@/hooks/useLobbyCheckoutSpotlight";
-import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
+import { runDisplaySyncTick } from "@/lib/display-sync-poller";
+import { bindPagePoller, requestWhiteboardRefresh } from "@/lib/page-poller";
 import {
   areLobbyCheckoutsDisplayEqual,
   getLobbyCheckoutMergeKey,
@@ -49,7 +49,6 @@ import {
   userFacingCheckoutMessage
 } from "@/lib/lobby/validate";
 import { rememberLobbyBoardHealthyState } from "@/components/lobby/LobbyErrorBoundary";
-import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { useLobbyCheckoutTimers } from "@/hooks/useLobbyCheckoutTimers";
 import { useCastKeeperContext } from "@/hooks/useCastKeeper";
 import { useDisplaySync } from "@/hooks/useDisplaySync";
@@ -441,72 +440,48 @@ export function LobbyCheckoutBoard({
     };
   }, []);
 
-  const debouncedRefreshCheckouts = useDebouncedCallback(() => {
-    // Bypass the short server cache after a DB event so the event-triggered
-    // refresh cannot receive the snapshot from just before the dog appeared.
-    void loadFastLobbyCheckouts({ fresh: true });
-  }, LOBBY_REALTIME_DEBOUNCE_MS);
+  const loadFastLobbyRef = useRef(loadFastLobbyCheckouts);
+  const loadLobbyCheckoutsRef = useRef(loadLobbyCheckouts);
+  const loadLobbyMetaRef = useRef(loadLobbyMeta);
+  const lobbyPollRef = useRef({ cast: castKeeperMode, fastMs: checkoutPollMs });
+  loadFastLobbyRef.current = loadFastLobbyCheckouts;
+  loadLobbyCheckoutsRef.current = loadLobbyCheckouts;
+  loadLobbyMetaRef.current = loadLobbyMeta;
+  lobbyPollRef.current = {
+    cast: castKeeperMode,
+    fastMs: Math.max(BOARD_CHECKOUT_POLL_EMPTY_MS, castKeeperMode ? BOARD_CHECKOUT_POLL_EMPTY_MS : checkoutPollMs)
+  };
 
   useEffect(() => {
-    // Cast/remote displays need the same quick fallback as direct boards when
-    // Realtime is unavailable. The API's short TTL still deduplicates callers.
-    const fastPollIntervalMs = castKeeperMode ? BOARD_CHECKOUT_POLL_MS : checkoutPollMs;
-    const fullPollIntervalMs = castKeeperMode ? 60_000 : BOARD_FULL_SYNC_POLL_MS;
-    const fastPollTimer = startVisibilityAwareInterval(() => void loadFastLobbyCheckouts(), fastPollIntervalMs);
-    const fullPollTimer = startVisibilityAwareInterval(() => void loadLobbyCheckouts(), fullPollIntervalMs);
-    return () => {
-      fastPollTimer();
-      fullPollTimer();
-    };
-  }, [castKeeperMode, checkoutPollMs, loadFastLobbyCheckouts, loadLobbyCheckouts]);
+    let fastElapsed = 0;
+    let fullElapsed = 0;
+    let metaElapsed = 0;
+    return bindPagePoller("lobby-board", BOARD_CHECKOUT_POLL_EMPTY_MS, (mode) => {
+      void runDisplaySyncTick();
+      if (mode === "now") {
+        void loadFastLobbyRef.current({ fresh: true });
+        return;
+      }
+      const pace = lobbyPollRef.current;
+      fastElapsed += BOARD_CHECKOUT_POLL_EMPTY_MS;
+      fullElapsed += BOARD_CHECKOUT_POLL_EMPTY_MS;
+      metaElapsed += BOARD_CHECKOUT_POLL_EMPTY_MS;
+      if (fastElapsed >= pace.fastMs) {
+        fastElapsed = 0;
+        void loadFastLobbyRef.current();
+      }
+      const fullMs = pace.cast ? 60_000 : BOARD_FULL_SYNC_POLL_MS;
+      if (fullElapsed >= fullMs) {
+        fullElapsed = 0;
+        void loadLobbyCheckoutsRef.current();
+      }
+      if (!pace.cast && metaElapsed >= BOARD_SETTINGS_POLL_MS) {
+        metaElapsed = 0;
+        void loadLobbyMetaRef.current();
+      }
+    });
+  }, []);
 
-  useEffect(() => {
-    if (castKeeperMode) return;
-    const metaTimer = startVisibilityAwareInterval(() => void loadLobbyMeta(), BOARD_SETTINGS_POLL_MS);
-    return () => metaTimer();
-  }, [castKeeperMode, loadLobbyMeta]);
-
-  useEffect(() => withBrowserSupabase((supabase) => {
-    if (!supabase) return;
-
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    let reconnectTimer: number | null = null;
-    let reconnectDelayMs = 5_000;
-    let cancelled = false;
-
-    const subscribe = () => {
-      if (cancelled) return;
-
-      channel = supabase
-        .channel(`lobby-live-transition-dogs-${castKeeperMode ? "cast" : "board"}-${Date.now()}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "live_transition_dogs" }, () => {
-          debouncedRefreshCheckouts();
-        })
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED") {
-            reconnectDelayMs = 5_000;
-            return;
-          }
-
-          if (castKeeperMode) {
-            if (reconnectTimer) window.clearTimeout(reconnectTimer);
-            reconnectTimer = window.setTimeout(() => {
-              if (channel) void supabase.removeChannel(channel);
-              subscribe();
-            }, reconnectDelayMs);
-            reconnectDelayMs = Math.min(reconnectDelayMs * 2, 60_000);
-          }
-        });
-    };
-
-    subscribe();
-
-    return () => {
-      cancelled = true;
-      if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      if (channel) void supabase.removeChannel(channel);
-    };
-  }), [castKeeperMode, debouncedRefreshCheckouts]);
 
   const displayCheckouts = useMemo(() => stabilizeLobbyCheckoutsResponse(checkouts), [checkouts]);
   const { featured, queue, hasCheckout } = useLobbyCheckoutTimers(displayCheckouts, nowMs);
@@ -559,11 +534,15 @@ export function LobbyCheckoutBoard({
   useEffect(() => {
     if (!castKeeperMode) return;
     const handleRefresh = () => {
-      void loadLobbyData();
+      if (!requestWhiteboardRefresh("lobby-board")) {
+        void loadFastLobbyCheckouts({ fresh: true });
+      }
+      void loadLobbyCheckouts();
+      void loadLobbyMeta();
     };
     window.addEventListener("fitdog-cast-keeper-refresh", handleRefresh);
     return () => window.removeEventListener("fitdog-cast-keeper-refresh", handleRefresh);
-  }, [castKeeperMode, loadLobbyData]);
+  }, [castKeeperMode, loadFastLobbyCheckouts, loadLobbyCheckouts, loadLobbyMeta]);
 
   useDisplaySync({
     enabled: true,

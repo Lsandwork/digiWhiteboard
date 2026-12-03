@@ -56,9 +56,11 @@ function timingSafeEqualString(a: string, b: string) {
 }
 
 async function signPayload(encoded: string) {
+  const secret = getSessionSecret();
+  if (!secret) throw new Error("ADMIN_SESSION_SECRET is required.");
   const key = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(getSessionSecret()),
+    new TextEncoder().encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]

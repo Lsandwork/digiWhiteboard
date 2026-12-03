@@ -26,7 +26,7 @@ assert.ok(getGingrBoardRefreshIntervalMs() <= 2000);
   assert.match(boardClient, /loadFastCheckouts\(\{ fresh: true \}\)/);
   assert.match(boardClient, /loadBoard\("connecting", \{ silent: true \}\)/);
   assert.match(boardClient, /BOARD_CHECKOUT_POLL_EMPTY_MS/);
-  assert.match(boardClient, /BOARD_REALTIME_CONFIRM_MS/);
+  assert.doesNotMatch(boardClient, /table: "live_transition_dogs"/);
   assert.match(boardClient, /waitingForDogRef/);
   assert.match(boardClient, /fullSyncCompleted/);
   assert.doesNotMatch(boardClient, /rerunIfBusy:\s*true/);

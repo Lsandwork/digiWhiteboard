@@ -3,7 +3,6 @@
 import { readResponseJson } from "@/lib/http/read-response-json";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { withBrowserSupabase } from "@/lib/supabase/browser";
 import type { CastBoardType } from "@/lib/whiteboard/cast-options";
 import {
   WHITEBOARD_STATE_POLL_MS,
@@ -223,23 +222,11 @@ export function useWhiteboardCastState({
     return () => window.clearInterval(pollTimer);
   }, [enabled, pollMs, refresh]);
 
-  useEffect(() => enabled && realtime ? withBrowserSupabase((supabase) => {
-    if (!supabase) return;
-
-    let cancelled = false;
-
-    const channel = supabase
-      .channel(`cast-lite-${board}-${Date.now()}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "live_transition_dogs" }, () => {
-        if (!cancelled) void refresh({ fresh: true });
-      })
-      .subscribe();
-
-    return () => {
-      cancelled = true;
-      void supabase.removeChannel(channel);
-    };
-  }) : undefined, [board, enabled, realtime, refresh]);
+  useEffect(() => {
+    if (!enabled || !realtime) return;
+    // The staff board polls. live_transition_dogs is not in supabase_realtime,
+    // and the anon key cannot read the columns a change payload includes.
+  }, [enabled, realtime]);
 
   useEffect(() => {
     const updateReconnecting = () => {

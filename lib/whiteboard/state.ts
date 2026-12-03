@@ -31,11 +31,11 @@ export const WHITEBOARD_STATE_ALERT_POLL_MS = 1500;
 
 export type CastLiteDog = {
   id: string;
-  gingr_animal_id: string | null;
+  gingr_animal_id?: string | null;
   animal_name: string;
-  owner_name: string | null;
+  owner_name?: string | null;
   photo_url: string | null;
-  room: string | null;
+  room?: string | null;
   display_status: "checking_in" | "checking_out";
   status_started_at: string | null;
   display_until: string | null;
@@ -61,16 +61,16 @@ export type CastLitePushNotice = {
 
 export type CastLiteGroomingPush = {
   id: string;
-  dog_id: string | null;
+  dog_id?: string | null;
   dog_name: string;
   dog_photo_url: string | null;
-  owner_name: string | null;
-  owner_initial: string | null;
+  owner_name?: string | null;
+  owner_initial?: string | null;
   service: string;
   groomer_name: string;
   action: string;
-  notes: string | null;
-  safety_tags: string[];
+  notes?: string | null;
+  safety_tags?: string[];
   requested_at: string;
   expires_at: string;
   gingr_display_status?: string | null;

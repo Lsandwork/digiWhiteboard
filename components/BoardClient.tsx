@@ -38,8 +38,9 @@ import { useStaffTvCast } from "@/hooks/useStaffTvCast";
 import { useTvDisplayBrowser } from "@/hooks/useTvDisplayBrowser";
 import { useCastKeeperContext } from "@/hooks/useCastKeeper";
 import { useDisplaySync } from "@/hooks/useDisplaySync";
+import { runDisplaySyncTick } from "@/lib/display-sync-poller";
+import { bindPagePoller, requestWhiteboardRefresh } from "@/lib/page-poller";
 import { fetchBoardJson } from "@/lib/board-fetch";
-import { applyOptimisticLiveBoardTransition } from "@/lib/board-optimistic-transition";
 import {
   BOARD_CHECKOUT_POLL_EMPTY_MS,
   BOARD_CHECKOUT_POLL_MS,
@@ -47,10 +48,8 @@ import {
   BOARD_FETCH_TIMEOUT_MS,
   BOARD_FULL_SYNC_POLL_LIVE_MS,
   BOARD_FULL_SYNC_POLL_MS,
-  BOARD_REALTIME_CONFIRM_MS,
   EMPTY_BASKET_CONFIRM_POLLS,
   areCheckoutListsEquivalent,
-  getTransitionMatchKeys,
   mergeCheckinListsForDisplay,
   mergeCheckoutListsForDisplay,
   mergeBoardResponse
@@ -66,8 +65,6 @@ import {
   type StickyCheckoutState
 } from "@/lib/board-sticky-checkout";
 import { useInFlightPoll } from "@/hooks/useInFlightPoll";
-import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
-import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { formatBoardDateTime, resolveDogPhotoUrl } from "@/lib/board-utils";
 import { isDailyReminderPushNotice } from "@/lib/staff/push-notices";
 import type { LiveBoardResponse, LiveDog } from "@/lib/types";
@@ -629,11 +626,25 @@ export function BoardClient({
     [apiEndpoint, castKeeper, castKeeperMode, debugBoard, runFullPoll]
   );
 
+  const loadBoardRef = useRef(loadBoard);
+  useEffect(() => {
+    loadBoardRef.current = loadBoard;
+  }, [loadBoard]);
+
+  const fullPollMsRef = useRef(BOARD_FULL_SYNC_POLL_MS);
+  fullPollMsRef.current = castKeeperMode
+    ? 25_000
+    : connection === "live"
+      ? BOARD_FULL_SYNC_POLL_LIVE_MS
+      : BOARD_FULL_SYNC_POLL_MS;
+
   useEffect(() => {
     if (!castKeeperMode) return;
     const handleRefresh = () => {
+      if (!requestWhiteboardRefresh("staff-board")) {
+        void loadFastCheckouts();
+      }
       void loadBoard("polling", { silent: true });
-      void loadFastCheckouts();
     };
     window.addEventListener("fitdog-cast-keeper-refresh", handleRefresh);
     return () => window.removeEventListener("fitdog-cast-keeper-refresh", handleRefresh);
@@ -691,16 +702,29 @@ export function BoardClient({
     const clockTimer = window.setInterval(() => setClock(new Date()), clockIntervalMs);
     const nowTimer = window.setInterval(() => setNowMs(Date.now()), nowIntervalMs);
     let busyTicks = 0;
-    const fastPollTimer = startVisibilityAwareInterval(() => {
+    let fullElapsed = 0;
+    const stopPoller = bindPagePoller("staff-board", BOARD_CHECKOUT_POLL_EMPTY_MS, (mode) => {
+      void runDisplaySyncTick();
+      if (mode === "now") {
+        void loadFastCheckoutsRef.current({ fresh: true });
+        return;
+      }
       const empty = waitingForDogRef.current;
       if (!empty) {
         busyTicks += 1;
-        if (busyTicks % Math.round(BOARD_CHECKOUT_POLL_MS / BOARD_CHECKOUT_POLL_EMPTY_MS) !== 0) return;
+        if (busyTicks % Math.round(BOARD_CHECKOUT_POLL_MS / BOARD_CHECKOUT_POLL_EMPTY_MS) === 0) {
+          void loadFastCheckoutsRef.current({ fresh: false });
+        }
       } else {
         busyTicks = 0;
+        void loadFastCheckoutsRef.current({ fresh: empty });
       }
-      void loadFastCheckouts({ fresh: empty });
-    }, BOARD_CHECKOUT_POLL_EMPTY_MS);
+      fullElapsed += BOARD_CHECKOUT_POLL_EMPTY_MS;
+      if (fullElapsed >= fullPollMsRef.current) {
+        fullElapsed = 0;
+        void loadBoardRef.current("polling", { silent: true });
+      }
+    });
 
     return () => {
       window.clearTimeout(initialFast);
@@ -708,101 +732,16 @@ export function BoardClient({
       window.clearTimeout(initialClock);
       window.clearInterval(clockTimer);
       window.clearInterval(nowTimer);
-      fastPollTimer();
+      stopPoller();
     };
   }, [castKeeperMode, loadBoard, loadFastCheckouts]);
 
-  // Full sync interval only — safe to retune when connection mode changes.
   useEffect(() => {
-    const fullPollIntervalMs = castKeeperMode
-      ? 25_000
-      : connection === "live"
-        ? BOARD_FULL_SYNC_POLL_LIVE_MS
-        : BOARD_FULL_SYNC_POLL_MS;
-    const fullPollTimer = startVisibilityAwareInterval(
-      () => void loadBoard("polling", { silent: true }),
-      fullPollIntervalMs
-    );
-    return () => fullPollTimer();
-  }, [castKeeperMode, connection, loadBoard]);
-
-  useEffect(() => withBrowserSupabase((supabase) => {
-    if (!supabase) {
-      const fallbackTimer = window.setTimeout(() => setConnection("polling"), 0);
-      return () => window.clearTimeout(fallbackTimer);
-    }
-
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    let reconnectTimer: number | null = null;
-    let realtimeConfirmTimer: number | null = null;
-    let reconnectDelayMs = 5_000;
-    let cancelled = false;
-
-    const subscribe = () => {
-      if (cancelled) return;
-
-      channel = supabase
-        .channel(`live-transition-dogs-${castKeeperMode ? "cast" : "board"}-${Date.now()}`)
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "live_transition_dogs" },
-          (payload) => {
-            const next = payload.new as LiveDog | null;
-            const old = payload.old as LiveDog | null;
-            const dogName = next?.animal_name ?? old?.animal_name;
-            if (dogName && next?.display_status === "checking_in" && !next.hidden) setToast(`${dogName} is checking in.`);
-            if (dogName && next?.display_status === "checking_out" && !next.hidden) setToast(`${dogName} is checking out.`);
-            if (dogName && next?.current_status === "checked_in") setToast(`${dogName} completed check-in.`);
-            if (dogName && next?.current_status === "checked_out") setToast(`${dogName} completed check-out.`);
-            if (next && (next.hidden || next.display_status === "removed" || next.current_status === "basket_cleared")) {
-              for (const key of getTransitionMatchKeys(next)) {
-                suppressedTransitionKeysRef.current.add(key);
-              }
-            } else if (next && !next.hidden) {
-              for (const key of getTransitionMatchKeys(next)) {
-                suppressedTransitionKeysRef.current.delete(key);
-              }
-            }
-            setBoard((previous) => {
-              const optimistic = applyOptimisticLiveBoardTransition(previous, next);
-              return optimistic ?? previous;
-            });
-            // Delay the confirm poll so we do not race the optimistic paint with a
-            // stale empty response from another serverless instance / CDN TTL.
-            if (realtimeConfirmTimer) window.clearTimeout(realtimeConfirmTimer);
-            realtimeConfirmTimer = window.setTimeout(() => {
-              void loadFastCheckoutsRef.current({ fresh: true });
-            }, BOARD_REALTIME_CONFIRM_MS);
-          }
-        )
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED") {
-            setConnection("live");
-            reconnectDelayMs = 5_000;
-            return;
-          }
-
-          setConnection("polling");
-          if (castMode) {
-            if (reconnectTimer) window.clearTimeout(reconnectTimer);
-            reconnectTimer = window.setTimeout(() => {
-              if (channel) void supabase.removeChannel(channel);
-              subscribe();
-            }, reconnectDelayMs);
-            reconnectDelayMs = Math.min(reconnectDelayMs * 2, 60_000);
-          }
-        });
-    };
-
-    subscribe();
-
-    return () => {
-      cancelled = true;
-      if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      if (realtimeConfirmTimer) window.clearTimeout(realtimeConfirmTimer);
-      if (channel) void supabase.removeChannel(channel);
-    };
-  }), [castKeeperMode, castMode]);
+    // live_transition_dogs is unpublished and anon may read only the six display
+    // columns. A postgres_changes subscription asks for the rest and returns a
+    // permission error. The poll above is the public feed.
+    setConnection("polling");
+  }, []);
 
   useEffect(() => {
     if (!toast) return;

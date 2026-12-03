@@ -34,7 +34,9 @@ export type AdminSession = {
 };
 
 function signPayload(encoded: string) {
-  return createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
+  const secret = getSessionSecret();
+  if (!secret) throw new Error("ADMIN_SESSION_SECRET is required.");
+  return createHmac("sha256", secret).update(encoded).digest("base64url");
 }
 
 export function createAdminSessionToken(session: AdminSession, ttlMs = SESSION_TTL_MS) {
