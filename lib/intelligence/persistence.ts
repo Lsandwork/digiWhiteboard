@@ -125,7 +125,7 @@ export async function ensureIntelligenceSchemaProbe(force = false): Promise<{
     const supabase = getServiceSupabase();
     const { error } = await supabase.from("intelligence_agents").select("id").limit(1);
     if (error) {
-      const detail = `Intelligence schema not ready (${error.message}). Apply supabase/migrations/118_ruffops_intelligence.sql after owner approval.`;
+      const detail = `Intelligence schema not ready (${error.message}). Apply supabase/migrations/124_ruffops_intelligence.sql to isolated staging after owner approval (after migrations 120–123).`;
       schemaProbeCache = { ready: false, detail, checkedAt: Date.now() };
       return { ready: false, detail };
     }

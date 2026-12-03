@@ -58,7 +58,9 @@ const fp3 = fingerprintFinding({ agentId: "atlas", title: "Different", departmen
 assert.equal(fp1, fp2);
 assert.notEqual(fp1, fp3);
 
-const migration = read("supabase/migrations/118_ruffops_intelligence.sql");
+const migration = read("supabase/migrations/124_ruffops_intelligence.sql");
+assert.match(migration, /120_live_transition_dogs_public_read/);
+assert.match(migration, /123_whiteboard_sync_signal/);
 assert.match(migration, /create table if not exists public\.intelligence_agents/);
 assert.match(migration, /create table if not exists public\.intelligence_runs/);
 assert.match(migration, /No public intelligence/);
@@ -98,6 +100,10 @@ assert.match(registry, /INTELLIGENCE_TOOL_ALLOWLIST/);
 const dashboard = read("components/admin/AdminDashboard.tsx");
 assert.match(dashboard, /intelligence_command_center/);
 assert.match(dashboard, /IntelligenceCommandCenter/);
+const agentMarks = read("components/admin/intelligence/AgentStationMark.tsx");
+assert.match(agentMarks, /grok_command/);
+assert.match(agentMarks, /sentinel/);
+assert.match(agentMarks, /viewBox="0 0 96 128"/);
 
 const permissions = read("lib/admin/permissions.ts");
 assert.match(permissions, /view_intelligence_command_center/);

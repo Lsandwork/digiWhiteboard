@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AgentStationMark } from "@/components/admin/intelligence/AgentStationMark";
 import type {
+  IntelligenceAgentId,
   IntelligenceAgentRecord,
   IntelligenceCommandCenterView,
   IntelligenceFindingRecord,
@@ -21,7 +23,7 @@ type AskResponse = {
   toolSummaries?: Array<{ tool: string; summary: string; freshnessAt: string | null; unavailable: boolean; stale: boolean }>;
 };
 
-const STUDIO_STATIONS: Array<{ id: string; label: string; x: number; y: number }> = [
+const STUDIO_STATIONS: Array<{ id: IntelligenceAgentId; label: string; x: number; y: number }> = [
   { id: "grok_command", label: "Command", x: 50, y: 18 },
   { id: "atlas", label: "Floor", x: 18, y: 42 },
   { id: "scout", label: "Fleet", x: 34, y: 68 },
@@ -348,7 +350,9 @@ export function IntelligenceCommandCenter({ onNavigate }: Props) {
                   disabled={Boolean(busyAgent)}
                   title={run ? `${agent?.displayName}: ${statusLabel(run.status)}` : `${agent?.displayName}: idle`}
                 >
-                  <span className="intel-agent-silhouette" aria-hidden />
+                  <span className="intel-agent-silhouette" aria-hidden>
+                    <AgentStationMark agentId={station.id} accent={accentFor(agent)} />
+                  </span>
                   <span className="intel-agent-name">{agent?.displayName ?? station.label}</span>
                   <span className="intel-agent-state">{run ? statusLabel(run.status) : "idle"}</span>
                 </button>
@@ -380,8 +384,9 @@ export function IntelligenceCommandCenter({ onNavigate }: Props) {
               })}
             </ul>
             <p className="intel-muted">
-              Professional rigged character artwork is not packaged in-repo yet. Studio uses original vector
-              silhouettes bound to real execution state — not decorative fake activity.
+              Studio marks are original department workstation vectors bound to real run state. Rigged
+              walk-cycle character packs are still not packaged — do not treat these emblems as full
+              figure animation.
             </p>
           </aside>
         </div>
@@ -725,14 +730,16 @@ export function IntelligenceCommandCenter({ onNavigate }: Props) {
           cursor: pointer;
         }
         .intel-agent-silhouette {
+          display: block;
           width: 54px;
           height: 72px;
-          border-radius: 18px 18px 14px 14px;
-          background:
-            linear-gradient(180deg, color-mix(in oklab, var(--agent-accent) 70%, white), transparent),
-            linear-gradient(180deg, #1f2937, #0f172a);
+          border-radius: 14px;
+          overflow: hidden;
           box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
           transition: transform 280ms ease, filter 280ms ease;
+        }
+        .intel-agent-silhouette svg {
+          display: block;
         }
         .intel-agent-name {
           font-size: 0.78rem;

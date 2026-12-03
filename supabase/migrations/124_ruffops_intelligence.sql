@@ -1,6 +1,15 @@
 -- RuffOps Intelligence — additive multi-agent operational intelligence persistence.
 -- Service-role only via RLS deny-all. Application access is through authenticated admin APIs.
 -- Do not apply to production without explicit owner approval.
+--
+-- Ordering note (verified against main):
+--   120_live_transition_dogs_public_read.sql
+--   121_admin_settings_split_documents.sql
+--   122_scheduler_execution_locks.sql
+--   123_whiteboard_sync_signal.sql
+--   124_ruffops_intelligence.sql  ← this file (no table/name overlap with 120–123)
+-- Apply ONLY this reviewed migration to isolated staging after 120–123 are present.
+-- Do not bulk-push historical migrations or rename already-applied production migrations.
 
 create extension if not exists pgcrypto;
 
