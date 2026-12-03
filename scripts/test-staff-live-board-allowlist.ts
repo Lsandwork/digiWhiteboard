@@ -325,7 +325,15 @@ assert.match(checkouts, /toPublicBoardError\(/);
 assert.match(checkouts, /audience === "staff" && searchParams\.get\("debugBoard"\) === "1"/);
 const whiteboard = source("app/api/whiteboard/state/route.ts");
 assert.match(whiteboard, /getAdminSessionFromRequest/);
-assert.match(whiteboard, /projectWhiteboardStateResponse\(state, audience\)/);
+assert.match(
+  whiteboard,
+  /projectWhiteboardStateResponseForRequest\(\s*state,\s*audience,\s*canRevealFighterRotationNotice\(request\)\s*\)/
+);
+assert.match(
+  whiteboard,
+  /projectWhiteboardStateResponseForRequest\(\s*lastGood,\s*audience,\s*canRevealFighterRotationNotice\(request\)\s*\)/
+);
+assert.match(source("lib/whiteboard/public-state.ts"), /projectWhiteboardStateResponse\(state, audience\)/);
 assert.match(whiteboard, /toPublicBoardError\(/);
 assert.match(whiteboard, /audience === "staff" && url\.searchParams\.get\("debugBoard"\) === "1"/);
 assert.doesNotMatch(whiteboard, /\.\.\.lastGood/);
