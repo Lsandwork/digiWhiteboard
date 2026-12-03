@@ -1,34 +1,144 @@
 import type { BreckenResult, BreckenUrgency } from "@/lib/brecken/types";
 
-// Lexical pre-filter only — synonyms of existing emergency categories, not a diagnosis engine.
-const EMERGENCY_TERMS =
-  "collaps(?:e|ed|es|ing)|(?:passed out|pass(?:ed)? out)|unresponsive|unconscious|won'?t wake(?: up)?|" +
-  "seiz(?:ure|ures|ing)|convuls(?:e|ed|es|ing|ion|ions)|" +
-  "can(?:not|'t) breathe|(?:difficulty|trouble|labored) breathing|(?:not|stopped) breathing|unable to breathe|gasping|" +
-  "severe bleeding|(?:heavy|profuse) bleeding|bleeding heavily|" +
-  "poison(?:ed|ing)?|heat ?stroke|bloat(?:ed)?|distended (?:abdomen|belly|stomach)|gdv|chok(?:e|ed|es|ing)";
-
-const CURRENT_EMERGENCY = new RegExp(`\\b(?:${EMERGENCY_TERMS})\\b`, "i");
-
 /**
- * Negation must bind tightly to the emergency term.
- * A loose "no/not/never … within 48 chars" window falsely suppressed current
- * reports like "not moving and has collapsed" or "never seen this … seizure".
+ * Lexical pre-filter. One current, unqualified emergency mention forces the
+ * safe fallback before Gemini. A negation or history cue suppresses only the
+ * mention it governs, so "not moving and has collapsed" and "never seen this
+ * before, he is having a seizure" stay emergencies.
+ *
+ * Lethargy, pale gums, repeated vomiting, and not eating alone are omitted.
+ * Those reports still go to the model for veterinary review.
  */
-const NEGATION = new RegExp(
-  [
-    `\\b(?:no|not|never|without|denies|denied)\\s+(?:signs? of\\s+|evidence of\\s+)?(?:${EMERGENCY_TERMS})\\b`,
-    `\\b(?:does|do|did)\\s+not\\s+have\\s+(?:${EMERGENCY_TERMS})\\b`,
-    `\\b(?:history of|previous(?:ly)?)\\b[^.!?]{0,24}\\b(?:${EMERGENCY_TERMS})\\b`,
-    `\\b(?:${EMERGENCY_TERMS})\\b[^.!?]{0,24}\\b(?:last year|months ago|previously)\\b`
-  ].join("|"),
-  "i"
-);
+const SYMPTOM_SOURCES = [
+  String.raw`\bcollaps(?:ing|es|ed|e)\b`,
+  String.raw`\bpass(?:ed)?\s+out\b`,
+  String.raw`\bunresponsive(?:ness)?\b`,
+  String.raw`\bunconscious\b`,
+  String.raw`\bmotionless\b`,
+  String.raw`\bimmobile\b`,
+  String.raw`\bwon['’]?t\s+wake(?:\s+up)?\b`,
+  String.raw`\bseiz(?:ures|ure|ing)\b`,
+  String.raw`\bconvuls(?:ive|ions|ion|ing|ed|es|e)\b`,
+  String.raw`\bcan(?:not|\s+not|['’]t)\s+breathe\b`,
+  String.raw`\b(?:difficulty|trouble|labored|laboured)\s+breathing\b`,
+  String.raw`\b(?:is|are|was|were)(?:n['’]?t|\s+not)\s+breathing\b`,
+  String.raw`\b(?:not|stopped)\s+breathing\b`,
+  String.raw`\bunable\s+to\s+breathe\b`,
+  String.raw`\bgasping\b`,
+  String.raw`\bsevere\s+bleeding\b`,
+  String.raw`\b(?:heavy|profuse)\s+bleeding\b`,
+  String.raw`\bbleeding\s+heavily\b`,
+  String.raw`\bpoison(?:ing|ed)?\b`,
+  String.raw`\bheat\s?stroke\b`,
+  String.raw`\bbloat(?:ing|ed)?\b`,
+  String.raw`\bgdv\b`,
+  String.raw`\bchok(?:ing|ed|es)\b`,
+  String.raw`\b(?:is|are|was|were)(?:n['’]?t|\s+not)\s+moving\b`,
+  String.raw`\b(?:has|have|had)(?:n['’]?t|\s+not)\s+been\s+moving\b`,
+  String.raw`\bnot\s+moving\b`,
+  String.raw`\bstopped\s+moving\b`,
+  String.raw`\b(?:can(?:not|\s+not|['’]t)|unable\s+to)\s+move\b`,
+  String.raw`\b(?:acute\s+)?gastric\s+dilat(?:ation|ion)(?:[-\s]+volvulus)?\b`,
+  String.raw`\b(?:gastric|stomach)\s+torsion\b`,
+  String.raw`\btwisted\s+stomach\b`,
+  String.raw`\b(?:abdomen|belly|stomach)\s+(?:is|looks|appears|seems|feels)\s+(?:very\s+|really\s+|extremely\s+|quite\s+)?twisted\b`,
+  String.raw`\b(?:(?:distended|swollen|tight|taut)\s*,?\s+){1,3}(?:abdomen|belly|stomach)\b`,
+  String.raw`\b(?:abdomen|belly|stomach)\s+(?:is|looks|appears|seems|feels)\s+(?:very\s+|really\s+|extremely\s+|quite\s+)?(?:distended|swollen|tight|taut)\b`,
+  String.raw`\b(?:is|looks|appears|seems|feels|still)\s+(?:very\s+|really\s+|extremely\s+|quite\s+)?distended\b`
+];
+
+const POLARITY_CUE = String.raw`\b(?:never|without|denies|denied|cannot|(?:do|does|did|is|are|was|were|has|have|had|would|could|should|wo|can)n['’]?t|not|no)\b`;
+const HISTORY_CUE = String.raw`\b(?:history\s+of|previous(?:ly)?|last\s+year|a\s+year\s+ago|years\s+ago|months\s+ago)\b`;
+const TIME_CUE_SOURCE = String.raw`\b(?:last\s+year|a\s+year\s+ago|years\s+ago|months\s+ago)\b`;
+const GAP_FILLER = "a|an|the|any|some|of|to|for|with|from|his|her|their|its|my|our|your|he|she|it|they|him|them|we|i|you|there|is|are|was|were|be|been|being|am|has|have|had|having|do|does|did|just|still|now|currently|really|even|also|that|this|these|those|sign|signs|evidence|episode|episodes|history|recent|prior|past|known|active|actively|dog|puppy|very";
+const COORD_FILLER = "a|an|the|any|some|of|his|her|their|its|my|our|your|very|really|possible|suspected|acute|severe|bad|obvious";
+
+function symptomPattern() {
+  return new RegExp(SYMPTOM_SOURCES.join("|"), "gi");
+}
+
+function clauseStart(text: string, index: number, breaks: string) {
+  let start = 0;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (breaks.includes(text[i] ?? "")) {
+      start = i + 1;
+      break;
+    }
+  }
+  return start;
+}
+
+function clauseEnd(text: string, index: number) {
+  for (let i = index; i < text.length; i += 1) {
+    if (".!?;\n".includes(text[i] ?? "")) return i;
+  }
+  return text.length;
+}
+
+function isTightlyGoverned(before: string, cue: string) {
+  const filler = `(?:\\s+\\b(?:${GAP_FILLER})\\b){0,6}`;
+  if (new RegExp(`(?:${cue})${filler}\\s+$`, "i").test(before)) return true;
+  const coord = `(?:\\s+\\b(?:${COORD_FILLER})\\b){0,4}`;
+  const symptom = SYMPTOM_SOURCES.join("|");
+  return new RegExp(
+    `(?:${cue})${filler}\\s+(?:${symptom})(?:\\s+\\b(?:and|or)\\b${coord}\\s+(?:${symptom}))*\\s+\\b(?:and|or)\\b${coord}\\s+$`,
+    "i"
+  ).test(before);
+}
+
+function timeGapAllows(afterCue: string, between: string, cueIsAfter: boolean) {
+  let gap = between;
+  if (!cueIsAfter) gap = gap.replace(/^\s*,\s*/, "");
+  if (cueIsAfter) {
+    const trailingOnly = /^[\s.]*$/.test(afterCue);
+    const stripped = gap.replace(/^\s*,\s*/, "").replace(/\s*,\s*$/, "");
+    if (gap.includes(",") && !(stripped.trim() === "" && trailingOnly)) return false;
+    gap = stripped;
+    if (/\b(?:and|or)\b/i.test(gap)) return false;
+  }
+  if (/[.!?;]|\b(?:but|however|although|except|yet|now|today|currently)\b/i.test(gap)) return false;
+  const tokens = gap.trim() ? gap.trim().split(/\s+/) : [];
+  return tokens.length <= 5;
+}
+
+function isTimeHistorical(text: string, start: number, end: number) {
+  const origin = clauseStart(text, start, ".!?;\n");
+  const limit = clauseEnd(text, start);
+  const clause = text.slice(origin, limit);
+  const relStart = start - origin;
+  const relEnd = end - origin;
+  for (const cue of clause.matchAll(new RegExp(TIME_CUE_SOURCE, "gi"))) {
+    const cueStart = cue.index ?? 0;
+    const cueEnd = cueStart + cue[0].length;
+    if (cueStart < relEnd && cueEnd > relStart) continue;
+    const cueIsAfter = cueStart >= relEnd;
+    const between = cueIsAfter ? clause.slice(relEnd, cueStart) : clause.slice(cueEnd, relStart);
+    if (timeGapAllows(clause.slice(cueEnd), between, cueIsAfter)) return true;
+  }
+  return false;
+}
+
+function isExcludedImmobility(text: string, start: number, end: number) {
+  const matched = text.slice(start, end);
+  if (!/\bmov(?:e|ing)$/i.test(matched)) return false;
+  return /^\s+(?:him|her|them|it|me|us|you|the|a|an|his|their|its|my|our|your|this|that|forward|on|well|properly|normally|right|fine|correctly|smoothly|freely|bowels?)\b/i.test(text.slice(end));
+}
+
+function isSuppressed(text: string, start: number, end: number) {
+  const before = text.slice(clauseStart(text, start, ".!?;\n,"), start);
+  return isTightlyGoverned(before, POLARITY_CUE) || isTightlyGoverned(before, HISTORY_CUE) || isTimeHistorical(text, start, end);
+}
 
 export function emergencyUrgency(concern: string): BreckenUrgency | null {
-  const normalized = concern.trim();
-  if (!normalized || NEGATION.test(normalized) || !CURRENT_EMERGENCY.test(normalized)) return null;
-  return "emergency";
+  const text = concern.trim();
+  if (!text) return null;
+  for (const match of text.matchAll(symptomPattern())) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (isExcludedImmobility(text, start, end)) continue;
+    if (!isSuppressed(text, start, end)) return "emergency";
+  }
+  return null;
 }
 
 export function safeFallback(urgency: BreckenUrgency = "unable_to_assess"): BreckenResult {

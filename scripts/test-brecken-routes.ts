@@ -40,10 +40,10 @@ function fixtureRequest(path: string, init: RequestInit = {}, account: string | 
   return new Request(root + path, { ...init, headers });
 }
 
-function formRequest(submissionId: string, file?: File) {
+function formRequest(submissionId: string, file?: File, concern = "Synthetic observation for a local test.") {
   const form = new FormData();
   form.set("submissionId", submissionId);
-  form.set("concern", "Synthetic observation for a local test.");
+  form.set("concern", concern);
   form.set("dogExternalId", dog.id);
   form.set("dogName", "Tampered client name");
   form.set("assessmentType", "behavior");
@@ -247,6 +247,26 @@ async function main() {
     assert.equal(history.assessments.length, 1);
     assert.deepEqual(await (await getHistory(fixtureRequest("/api/brecken/assessments", {}, otherActor))).json(), { assessments: [], hasMore: false });
 
+    const callsBeforeEmergency = modelCalls.length;
+    const objectsBeforeEmergency = privateObjects.size;
+    onModelCall = async () => {
+      throw new Error("Gemini should not run for a text-only emergency");
+    };
+    const savedGeminiKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    const emergencyKey = randomUUID();
+    const emergencyResponse = await analyze(formRequest(emergencyKey, undefined, "He is not moving and has collapsed"));
+    assert.equal(emergencyResponse.status, 201, await emergencyResponse.clone().text());
+    const emergencyBody = await emergencyResponse.json();
+    assert.equal(emergencyBody.urgency, "emergency");
+    assert.equal(emergencyBody.analysisMode, "text");
+    assert.equal(emergencyBody.summary, "The current concern may need immediate veterinary attention.");
+    assert.deepEqual(emergencyBody.actions, ["Contact an emergency veterinarian now. Do not delay emergency care to capture more media."]);
+    assert.equal(emergencyBody.media.length, 0);
+    assert.equal(modelCalls.length, callsBeforeEmergency, "text emergency must not call Gemini");
+    assert.equal(privateObjects.size, objectsBeforeEmergency, "text emergency must not upload media");
+    process.env.GEMINI_API_KEY = savedGeminiKey;
+
     assert.ok(ffmpegPath, "FFmpeg is required to generate a real test clip");
     const clip = execFileSync(ffmpegPath, [
       "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=purple:s=64x64:r=5",
@@ -260,7 +280,7 @@ async function main() {
     assert.equal(videoAssessment.media[0].mimeType, "video/mp4");
     assert.match(modelCalls.at(-1) ?? "", /"fileUri":".*brecken-test-video"/);
     assert.deepEqual(providerVideoOperations, ["upload", "inspect", "delete"]);
-    console.log("Brecken authenticated route fixtures passed: scoped Gingr photo, photo and MP4, size and signature checks, assessment replay and retry, storage signing, history, follow-up, human review, role and cross-account denial.");
+    console.log("Brecken authenticated route fixtures passed: scoped Gingr photo, photo and MP4, size and signature checks, assessment replay and retry, storage signing, history, follow-up, human review, role and cross-account denial, text-only emergency short-circuit.");
   } finally {
     globalThis.fetch = resetFetch;
     for (const [key, value] of Object.entries(previous)) {
