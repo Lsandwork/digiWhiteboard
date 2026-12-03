@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 process.env.ADMIN_SESSION_SECRET = "test-only-session-secret";
 process.env.ADMIN_PASSWORD = "test-only-admin-password";
@@ -261,6 +262,10 @@ async function main() {
   assert.equal(canEditGlobalAdminSettings(admin, "manager_admin"), true);
   assert.equal(canEditGlobalAdminSettings(groomer, "groomer"), false);
   assert.equal(canEditGlobalAdminSettings(null, undefined), false);
+
+  const demoBoard = readFileSync("app/api/demo/board/route.ts", "utf8");
+  assert.match(demoBoard, /isDemoModeEnabled\(\)/);
+  assert.doesNotMatch(demoBoard, /export async function GET\(\) \{\n  try/s);
 
   console.log("security auth gate tests passed");
 }

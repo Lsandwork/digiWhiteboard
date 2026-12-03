@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
+import { isDemoModeEnabled } from "@/lib/demo/policy";
 import { demoSandboxToBoard, getDemoSandbox } from "@/lib/demo/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  if (!isDemoModeEnabled()) {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
+
   try {
     const supabase = getServiceSupabase();
     const sandbox = await getDemoSandbox(supabase);
