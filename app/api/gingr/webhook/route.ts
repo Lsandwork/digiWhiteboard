@@ -243,19 +243,23 @@ export async function POST(request: Request) {
         }
 
         const sameTransition = isContinuingSameTransition(reusableExisting, boardWebhookType);
-        if (sameTransition || !("display_until" in row)) return;
-        if (await hasRecentDuplicateEvent(supabase, webhookType, entityId, eventId)) return;
-
-        if (boardWebhookType === "checking_in") {
-          await triggerShellyAlert("dog_check_in", shellyCheckinAlertKey(savedDog));
+        const duplicateEvent = await hasRecentDuplicateEvent(supabase, webhookType, entityId, eventId);
+        const { shouldEvaluateFighterOnCheckIn, evaluateFighterRotationAlertForCheckIn } = await import(
+          "@/lib/staff/fighter-rotation-alerts"
+        );
+        if (shouldEvaluateFighterOnCheckIn(boardWebhookType, duplicateEvent)) {
           try {
-            const { evaluateFighterRotationAlertForCheckIn } = await import(
-              "@/lib/staff/fighter-rotation-alerts"
-            );
             await evaluateFighterRotationAlertForCheckIn(supabase, savedDog);
           } catch (error) {
             console.error("fighter-rotation: check-in alert failed", error);
           }
+        }
+        // Shelly stays tied to a new display window. The fighter alert does not:
+        // a hidden or already-expired row omits display_until and would otherwise drop it.
+        if (sameTransition || !("display_until" in row) || duplicateEvent) return;
+
+        if (boardWebhookType === "checking_in") {
+          await triggerShellyAlert("dog_check_in", shellyCheckinAlertKey(savedDog));
         } else if (boardWebhookType === "checking_out") {
           await triggerShellyAlert("dog_check_out", shellyCheckoutAlertKey(savedDog));
         }
