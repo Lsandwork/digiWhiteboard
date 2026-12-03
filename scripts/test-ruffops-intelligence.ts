@@ -103,7 +103,7 @@ assert.match(dashboard, /IntelligenceCommandCenter/);
 const agentMarks = read("components/admin/intelligence/AgentStationMark.tsx");
 assert.match(agentMarks, /grok_command/);
 assert.match(agentMarks, /sentinel/);
-assert.match(agentMarks, /viewBox="0 0 96 128"/);
+assert.match(agentMarks, /viewBox:\s*"0 0 96 128"/);
 
 const permissions = read("lib/admin/permissions.ts");
 assert.match(permissions, /view_intelligence_command_center/);
