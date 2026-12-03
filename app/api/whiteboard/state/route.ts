@@ -9,8 +9,9 @@ import { debugBoardLog, getTtlCache, setTtlCache } from "@/lib/server-ttl-cache"
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { CastBoardType } from "@/lib/whiteboard/cast-options";
 import { fillAndPersistMissingAnimalPhotos, collectMissingPhotoAnimalIds } from "@/lib/board-animal-photos";
+import { canRevealFighterRotationNotice } from "@/lib/staff/fighter-rotation-privacy";
 import { loadWhiteboardState, persistWhiteboardState, type WhiteboardStateResponse } from "@/lib/whiteboard/state";
-import { projectWhiteboardStateResponse } from "@/lib/whiteboard/public-state";
+import { projectWhiteboardStateResponseForRequest } from "@/lib/whiteboard/public-state";
 
 export const dynamic = "force-dynamic";
 
@@ -76,7 +77,11 @@ export async function GET(request: Request) {
       ]);
     });
 
-    const body = projectWhiteboardStateResponse(state, audience);
+    const body = projectWhiteboardStateResponseForRequest(
+      state,
+      audience,
+      canRevealFighterRotationNotice(request)
+    );
 
     if (ifNoneMatch && ifNoneMatch === state.version) {
       debugBoardLog(debugBoard, "whiteboard state 304", { board, durationMs: Date.now() - startedAt });
@@ -110,7 +115,11 @@ export async function GET(request: Request) {
       durationMs: Date.now() - startedAt
     });
     if (lastGood) {
-      const projected = projectWhiteboardStateResponse(lastGood, audience);
+      const projected = projectWhiteboardStateResponseForRequest(
+        lastGood,
+        audience,
+        canRevealFighterRotationNotice(request)
+      );
       return NextResponse.json(
         {
           version: projected.version,

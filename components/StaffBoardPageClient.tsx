@@ -13,28 +13,35 @@ import { useTvDisplayBrowser } from "@/hooks/useTvDisplayBrowser";
  * Cast/TV additionally wraps the board in Cast Keeper for wake-lock and heartbeats.
  * Google Streamer Internet app is treated as a TV even when the URL has no ?display=tv.
  */
-export function StaffBoardPageClient() {
+export function StaffBoardPageClient({ embeddedDisplayToken }: { embeddedDisplayToken?: string } = {}) {
   const searchParams = useSearchParams();
   const tvBrowser = useTvDisplayBrowser();
   const chromecastReceiver = searchParams.get("chromecast") === "1";
   const tvDisplay = searchParams.get("display") === "tv";
   const castMode = searchParams.get("castMode") === "1";
   const castDisplayMode = chromecastReceiver || tvDisplay || castMode || tvBrowser;
+  const displayToken = searchParams.get("token")?.trim() || embeddedDisplayToken?.trim() || "";
 
   useDisplaySync({ enabled: castDisplayMode ? false : true });
 
   if (!castDisplayMode) {
-    return <BoardClient />;
+    return <BoardClient embeddedDisplayToken={displayToken} />;
   }
 
   return (
     <DisplayClosedHoursGate>
-      <StaffCastDisplayBody chromecastReceiver={chromecastReceiver} />
+      <StaffCastDisplayBody chromecastReceiver={chromecastReceiver} displayToken={displayToken} />
     </DisplayClosedHoursGate>
   );
 }
 
-function StaffCastDisplayBody({ chromecastReceiver }: { chromecastReceiver: boolean }) {
+function StaffCastDisplayBody({
+  chromecastReceiver,
+  displayToken
+}: {
+  chromecastReceiver: boolean;
+  displayToken: string;
+}) {
   useDisplaySync({ enabled: true });
   return (
     <CastKeeperProvider
@@ -43,7 +50,7 @@ function StaffCastDisplayBody({ chromecastReceiver }: { chromecastReceiver: bool
       enabled
       allowStaleReload={!chromecastReceiver}
     >
-      <BoardClient castKeeperMode overlaysEnabled />
+      <BoardClient castKeeperMode overlaysEnabled embeddedDisplayToken={displayToken} />
     </CastKeeperProvider>
   );
 }

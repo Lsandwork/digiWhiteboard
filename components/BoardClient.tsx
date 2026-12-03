@@ -168,11 +168,14 @@ function getDevDemoBoard(): LiveBoardResponse | null {
 
 export function BoardClient({
   castKeeperMode = false,
-  overlaysEnabled
+  overlaysEnabled,
+  embeddedDisplayToken
 }: {
   castKeeperMode?: boolean;
   /** Force staff overlays (push notices, cast videos, grooming/trainer alerts) on/off. Defaults to on unless in castKeeperMode. */
   overlaysEnabled?: boolean;
+  /** Server-embedded display token for the staff TV channel when LOBBY_DISPLAY_TOKEN is set. */
+  embeddedDisplayToken?: string;
 }) {
   const searchParams = useSearchParams();
   const castKeeper = useCastKeeperContext();
@@ -183,7 +186,7 @@ export function BoardClient({
   const tvMode = castKeeperMode || searchParams.get("display") === "tv" || tvBrowser;
   const debugBoard = searchParams.get("debugBoard") === "1";
   const castMode = castKeeperMode || tvMode || searchParams.get("castMode") === "1" || searchParams.get("chromecast") === "1";
-  const displayToken = searchParams.get("token")?.trim() ?? "";
+  const displayToken = searchParams.get("token")?.trim() || embeddedDisplayToken?.trim() || "";
   const displayDepartment = searchParams.get("dept")?.trim() || "staff_whiteboard";
 
   const [board, setBoard] = useState<LiveBoardResponse>(emptyBoard);
@@ -231,6 +234,7 @@ export function BoardClient({
   } = useStaffBoardOverlays({
     department: displayDepartment,
     debug: debugBoard,
+    displayToken,
     // Laptop staff board and the remote cast receiver use aggregated overlays;
     // legacy Chromecast cast-lite path leaves them off (whiteboard-state driven).
     enabled: overlaysActive

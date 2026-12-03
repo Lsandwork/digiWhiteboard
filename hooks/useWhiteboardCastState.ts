@@ -24,6 +24,7 @@ type UseWhiteboardCastStateOptions = {
   enabled?: boolean;
   realtime?: boolean;
   debug?: boolean;
+  displayToken?: string;
 };
 
 const FETCH_TIMEOUT_MS = 6000;
@@ -42,7 +43,8 @@ async function fetchWhiteboardState(
   noVideo: boolean,
   etag?: string | null,
   debug = false,
-  fresh = false
+  fresh = false,
+  displayToken = ""
 ) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -52,8 +54,10 @@ async function fetchWhiteboardState(
     if (noVideo) params.set("noVideo", "1");
     if (debug) params.set("debugBoard", "1");
     if (fresh) params.set("fresh", "1");
+    if (displayToken) params.set("token", displayToken);
     const headers: Record<string, string> = {};
     if (etag && !fresh) headers["if-none-match"] = `"${etag}"`;
+    if (displayToken) headers["x-lobby-display-token"] = displayToken;
 
     const response = await fetch(`/api/whiteboard/state?${params.toString()}`, {
       cache: "no-store",
@@ -86,7 +90,8 @@ export function useWhiteboardCastState({
   pollMs = WHITEBOARD_STATE_POLL_MS,
   enabled = true,
   realtime = false,
-  debug = false
+  debug = false,
+  displayToken = ""
 }: UseWhiteboardCastStateOptions) {
   const [state, setState] = useState<WhiteboardStateResponse | null>(null);
   const [showReconnecting, setShowReconnecting] = useState(false);
@@ -178,7 +183,8 @@ export function useWhiteboardCastState({
         noVideo,
         options.fresh ? null : etagRef.current,
         debugRef.current,
-        options.fresh
+        options.fresh,
+        displayToken
       );
       if (!result.unchanged && result.state) {
         applyState(result.state);
@@ -213,7 +219,7 @@ export function useWhiteboardCastState({
         void refresh({ fresh: true });
       }
     }
-  }, [applyState, board, enabled, noVideo]);
+  }, [applyState, board, displayToken, enabled, noVideo]);
 
   useEffect(() => {
     if (!enabled) return;
