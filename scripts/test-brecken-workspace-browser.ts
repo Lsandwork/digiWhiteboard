@@ -34,7 +34,12 @@ const regionSelectors: Record<string, string> = {
   "insights-reference": ".bk-insights"
 };
 const dog = { id: "3f52769a-5422-45f5-a3ee-927b3e413551", name: "Fixture Dog", breed: "Mixed breed" };
-const session = { authenticated: true, username: "workspace-fixture@example.invalid", role: "super_admin" };
+const session = {
+  authenticated: true,
+  username: "workspace-fixture@example.invalid",
+  role: "super_admin",
+  adminUserId: "00000000-0000-4000-8000-0000000000b1"
+};
 const fixtureDashboard = {
   board: "staff", username: session.username, fullName: "Fixture Operator",
   session: { email: session.username, role: session.role },
@@ -205,7 +210,11 @@ async function main() {
   const secret = randomBytes(32).toString("hex");
   process.env.ADMIN_SESSION_SECRET = secret;
   const { ADMIN_SESSION_COOKIE, createAdminSessionToken } = await import("../lib/admin/session");
-  const value = createAdminSessionToken({ email: session.username, role: session.role });
+  const value = createAdminSessionToken({
+    email: session.username,
+    role: session.role,
+    adminUserId: session.adminUserId
+  });
   const componentOnly = process.env.BRECKEN_COMPONENT_ONLY === "1";
   const withShell = process.env.BRECKEN_SHELL_FIXTURE === "1";
   const standalone = componentOnly || withShell;

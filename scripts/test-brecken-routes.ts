@@ -19,6 +19,10 @@ const actor = randomUUID();
 const otherActor = randomUUID();
 const privateObjects = new Set<string>();
 type Row = Record<string, unknown>;
+const adminUsers: Row[] = [
+  { id: actor, email: "staff@ruffops.test", status: "active", role: "owner_admin" },
+  { id: otherActor, email: "staff@ruffops.test", status: "active", role: "owner_admin" }
+];
 const tables = new Map<string, Row[]>();
 const storageSignDurations: unknown[] = [];
 const jpeg = readFileSync("public/assets/brecken/brecken-original.jpg");
@@ -31,19 +35,27 @@ function json(data: unknown, init?: ResponseInit) {
   return Response.json(data, init);
 }
 
-function fixtureRequest(path: string, init: RequestInit = {}, account: string | null = actor, role = "owner_admin") {
+function fixtureRequest(
+  path: string,
+  init: RequestInit = {},
+  account: string | null = actor,
+  role = "owner_admin",
+  identity?: { email?: string; adminUserId?: string | null; isDemo?: boolean }
+) {
   const headers = new Headers(init.headers);
   if (account) {
-    const token = createAdminSessionToken({ email: "staff@ruffops.test", adminUserId: account, role });
+    const email = identity?.email ?? "staff@ruffops.test";
+    const adminUserId = identity && "adminUserId" in identity ? identity.adminUserId || undefined : account;
+    const token = createAdminSessionToken({ email, adminUserId, role, isDemo: identity?.isDemo });
     headers.set("cookie", `${ADMIN_SESSION_COOKIE}=${token}`);
   }
   return new Request(root + path, { ...init, headers });
 }
 
-function formRequest(submissionId: string, file?: File) {
+function formRequest(submissionId: string, file?: File, concern = "Synthetic observation for a local test.") {
   const form = new FormData();
   form.set("submissionId", submissionId);
-  form.set("concern", "Synthetic observation for a local test.");
+  form.set("concern", concern);
   form.set("dogExternalId", dog.id);
   form.set("dogName", "Tampered client name");
   form.set("assessmentType", "behavior");
@@ -52,14 +64,47 @@ function formRequest(submissionId: string, file?: File) {
   return fixtureRequest("/api/brecken/analyze", { method: "POST", body: form });
 }
 
+function textAssessment(
+  account: string,
+  identity?: { email?: string; adminUserId?: string | null; isDemo?: boolean },
+  role = "owner_admin",
+  file?: File
+) {
+  const form = new FormData();
+  form.set("submissionId", randomUUID());
+  form.set("concern", "Synthetic observation for a local test.");
+  form.set("dogExternalId", dog.id);
+  form.set("assessmentType", "observational");
+  form.set("focusAreas", "[]");
+  if (file) form.set("media", file);
+  return fixtureRequest("/api/brecken/analyze", { method: "POST", body: form }, account, role, identity);
+}
+
 function rows(table: string) {
   if (!tables.has(table)) tables.set(table, []);
   return tables.get(table)!;
 }
 
+function ilikeMatch(value: string, pattern: string) {
+  const marked = pattern.replace(/\\([\\%_*])/g, (_, char: string) => (
+    char === "%" ? "\u0000" : char === "_" ? "\u0001" : char === "*" ? "\u0002" : "\u0003"
+  ));
+  const expression = marked
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replaceAll("%", ".*")
+    .replaceAll("_", ".")
+    .replaceAll("\u0000", "%")
+    .replaceAll("\u0001", "_")
+    .replaceAll("\u0002", "\\*")
+    .replaceAll("\u0003", "\\\\");
+  return new RegExp(`^${expression}$`, "i").test(value);
+}
+
 function matches(record: Row, filters: URLSearchParams) {
   for (const [column, filter] of filters) {
+    if (column === "select" || column === "order" || column === "limit" || column === "offset") continue;
     if (filter.startsWith("eq.") && String(record[column]) !== filter.slice(3)) return false;
+    if (filter.startsWith("ilike.") && !ilikeMatch(String(record[column] ?? ""), filter.slice(6))) return false;
     if (filter.startsWith("in.(") && !filter.slice(4, -1).split(",").includes(String(record[column]))) return false;
   }
   return true;
@@ -98,6 +143,19 @@ function fallbackFetch(): typeof fetch {
       return new Response(new Uint8Array(jpeg), { headers: { "content-type": "image/jpeg" } });
     }
     assert.equal(url.hostname, "supabase.ruffops.test", "no external fixture calls");
+    if (url.pathname === "/rest/v1/admin_users") {
+      const selected = adminUsers.filter((row) => matches(row, url.searchParams));
+      const limit = Number(url.searchParams.get("limit") ?? selected.length);
+      const page = selected.slice(0, Number.isFinite(limit) ? limit : selected.length);
+      const single = new Headers(init?.headers).get("accept")?.includes("vnd.pgrst.object");
+      if (single) {
+        if (page.length !== 1) {
+          return json({ code: "PGRST116", message: "Cannot coerce the result to a single JSON object" }, { status: 406 });
+        }
+        return json(page[0]);
+      }
+      return json(page);
+    }
     if (url.pathname.startsWith("/storage/v1/object/")) {
       const path = url.pathname.slice("/storage/v1/object/".length);
       if (path.startsWith("sign/")) {
@@ -247,6 +305,26 @@ async function main() {
     assert.equal(history.assessments.length, 1);
     assert.deepEqual(await (await getHistory(fixtureRequest("/api/brecken/assessments", {}, otherActor))).json(), { assessments: [], hasMore: false });
 
+    const callsBeforeEmergency = modelCalls.length;
+    const objectsBeforeEmergency = privateObjects.size;
+    onModelCall = async () => {
+      throw new Error("Gemini should not run for a text-only emergency");
+    };
+    const savedGeminiKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    const emergencyKey = randomUUID();
+    const emergencyResponse = await analyze(formRequest(emergencyKey, undefined, "He is not moving and has collapsed"));
+    assert.equal(emergencyResponse.status, 201, await emergencyResponse.clone().text());
+    const emergencyBody = await emergencyResponse.json();
+    assert.equal(emergencyBody.urgency, "emergency");
+    assert.equal(emergencyBody.analysisMode, "text");
+    assert.equal(emergencyBody.summary, "The current concern may need immediate veterinary attention.");
+    assert.deepEqual(emergencyBody.actions, ["Contact an emergency veterinarian now. Do not delay emergency care to capture more media."]);
+    assert.equal(emergencyBody.media.length, 0);
+    assert.equal(modelCalls.length, callsBeforeEmergency, "text emergency must not call Gemini");
+    assert.equal(privateObjects.size, objectsBeforeEmergency, "text emergency must not upload media");
+    process.env.GEMINI_API_KEY = savedGeminiKey;
+
     assert.ok(ffmpegPath, "FFmpeg is required to generate a real test clip");
     const clip = execFileSync(ffmpegPath, [
       "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=purple:s=64x64:r=5",
@@ -260,7 +338,104 @@ async function main() {
     assert.equal(videoAssessment.media[0].mimeType, "video/mp4");
     assert.match(modelCalls.at(-1) ?? "", /"fileUri":".*brecken-test-video"/);
     assert.deepEqual(providerVideoOperations, ["upload", "inspect", "delete"]);
-    console.log("Brecken authenticated route fixtures passed: scoped Gingr photo, photo and MP4, size and signature checks, assessment replay and retry, storage signing, history, follow-up, human review, role and cross-account denial.");
+
+    const linkedId = randomUUID();
+    const linkedEmail = `linked.${linkedId}@ruffops.test`;
+    adminUsers.push({ id: linkedId, email: linkedEmail, status: "active", role: "owner_admin" });
+    const missingId = { email: linkedEmail, adminUserId: null };
+    onModelCall = async () => JSON.stringify({ summary: "Fixture linked staff result", urgency: "monitor" });
+    const linkedDogs = await getDogs(fixtureRequest("/api/brecken/dogs?q=Example", {}, linkedId, "owner_admin", missingId));
+    assert.equal(linkedDogs.status, 200, await linkedDogs.clone().text());
+    const linkedCreate = await analyze(textAssessment(linkedId, missingId));
+    assert.equal(linkedCreate.status, 201, await linkedCreate.clone().text());
+    const linked = await linkedCreate.json();
+    const linkedRow = rows("brecken_assessments").find((row) => row.id === linked.id);
+    assert.equal(linkedRow?.created_by_user_id, linkedId);
+    assert.equal(rows("brecken_usage_events").find((row) => row.assessment_id === linked.id)?.user_id, linkedId);
+    assert.equal(
+      rows("brecken_conversation_messages").find((row) => row.assessment_id === linked.id && row.author_type === "staff")?.author_user_id,
+      linkedId
+    );
+    const linkedPath = `/api/brecken/assessments/${linked.id}`;
+    const linkedParams = { params: Promise.resolve({ id: linked.id }) };
+    const linkedList = await (await getHistory(fixtureRequest("/api/brecken/assessments", {}, linkedId, "owner_admin", missingId))).json();
+    assert.equal(linkedList.assessments.some((item: { id: string }) => item.id === linked.id), true);
+    const linkedGet = await getAssessment(fixtureRequest(linkedPath, {}, linkedId, "owner_admin", missingId), linkedParams);
+    assert.equal(linkedGet.status, 200, await linkedGet.clone().text());
+    onModelCall = async () => JSON.stringify({ summary: "Fixture linked photo result", urgency: "monitor" });
+    const linkedPhoto = await analyze(textAssessment(linkedId, missingId, "owner_admin", new File([jpeg], "linked.jpg", { type: "image/jpeg" })));
+    assert.equal(linkedPhoto.status, 201, await linkedPhoto.clone().text());
+    const linkedPhotoBody = await linkedPhoto.json();
+    assert.equal(rows("brecken_assessments").find((row) => row.id === linkedPhotoBody.id)?.created_by_user_id, linkedId);
+    assert.equal(rows("brecken_assessment_media").some((row) => row.assessment_id === linkedPhotoBody.id), true);
+    assert.equal((await getAssessment(fixtureRequest(`/api/brecken/assessments/${linkedPhotoBody.id}`, {}, otherActor), { params: Promise.resolve({ id: linkedPhotoBody.id }) })).status, 404);
+    assert.equal((await getAssessment(fixtureRequest(linkedPath, {}, otherActor), linkedParams)).status, 404);
+    const otherHistory = await (await getHistory(fixtureRequest("/api/brecken/assessments", {}, otherActor))).json();
+    assert.equal(otherHistory.assessments.some((item: { id: string }) => item.id === linked.id || item.id === linkedPhotoBody.id), false);
+    const linkedReview = await review(fixtureRequest(linkedPath + "/review", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ notes: "Reviewed by the resolved staff account." })
+    }, linkedId, "owner_admin", missingId), linkedParams);
+    assert.equal(linkedReview.status, 200, await linkedReview.clone().text());
+    assert.equal((await linkedReview.json()).review.reviewerUserId, linkedId);
+
+    const inactiveId = randomUUID();
+    adminUsers.push({ id: inactiveId, email: `inactive.${inactiveId}@ruffops.test`, status: "disabled", role: "owner_admin" });
+    const beforeInactive = rows("brecken_assessments").length;
+    assert.equal((await analyze(textAssessment(inactiveId, { email: `inactive.${inactiveId}@ruffops.test`, adminUserId: null }))).status, 403);
+    assert.equal((await analyze(textAssessment(inactiveId, { email: `inactive.${inactiveId}@ruffops.test`, adminUserId: inactiveId }))).status, 403);
+    assert.equal(rows("brecken_assessments").length, beforeInactive);
+
+    const absent = await getDogs(fixtureRequest("/api/brecken/dogs?q=Example", {}, randomUUID(), "owner_admin", { email: "missing@ruffops.test", adminUserId: null }));
+    assert.equal(absent.status, 403);
+    assert.match(await absent.text(), /linked staff account/);
+    const twinA = randomUUID();
+    const twinB = randomUUID();
+    adminUsers.push({ id: twinA, email: "twin@ruffops.test", status: "active", role: "owner_admin" });
+    adminUsers.push({ id: twinB, email: "Twin@ruffops.test", status: "active", role: "owner_admin" });
+    assert.equal((await analyze(textAssessment(twinA, { email: "twin@ruffops.test", adminUserId: null }))).status, 403);
+    assert.equal(rows("brecken_assessments").some((row) => row.created_by_user_id === twinA || row.created_by_user_id === twinB), false);
+
+    const realId = randomUUID();
+    const ghostId = randomUUID();
+    adminUsers.push({ id: realId, email: "real-only@ruffops.test", status: "active", role: "owner_admin" });
+    assert.equal((await analyze(textAssessment(ghostId, { email: "real-only@ruffops.test", adminUserId: ghostId }))).status, 403);
+    assert.equal(rows("brecken_assessments").some((row) => row.created_by_user_id === realId), false);
+
+    const firstId = randomUUID();
+    const secondId = randomUUID();
+    adminUsers.push({ id: firstId, email: "first@ruffops.test", status: "active", role: "owner_admin" });
+    adminUsers.push({ id: secondId, email: "second@ruffops.test", status: "active", role: "owner_admin" });
+    const firstToken = createAdminSessionToken({ email: "first@ruffops.test", role: "owner_admin" });
+    const secondToken = createAdminSessionToken({ email: "second@ruffops.test", adminUserId: secondId, role: "owner_admin" });
+    const dual = textAssessment(firstId, { email: "first@ruffops.test", adminUserId: null });
+    dual.headers.set("cookie", `${ADMIN_SESSION_COOKIE}=${firstToken}; ${ADMIN_SESSION_COOKIE}=${secondToken}`);
+    const dualCreate = await analyze(dual);
+    assert.equal(dualCreate.status, 201, await dualCreate.clone().text());
+    const dualBody = await dualCreate.json();
+    assert.equal(rows("brecken_assessments").find((row) => row.id === dualBody.id)?.created_by_user_id, firstId);
+
+    const stranger = createAdminSessionToken({ email: "stranger@ruffops.test", role: "owner_admin" });
+    const later = createAdminSessionToken({ email: "second@ruffops.test", adminUserId: secondId, role: "owner_admin" });
+    const hidden = textAssessment(secondId);
+    hidden.headers.set("cookie", `${ADMIN_SESSION_COOKIE}=${stranger}; ${ADMIN_SESSION_COOKIE}=${later}`);
+    const beforeHidden = rows("brecken_assessments").filter((row) => row.created_by_user_id === secondId).length;
+    assert.equal((await analyze(hidden)).status, 403);
+    assert.equal(rows("brecken_assessments").filter((row) => row.created_by_user_id === secondId).length, beforeHidden);
+
+    const ownedBeforeDemo = rows("brecken_assessments").map((row) => row.id);
+    assert.equal((await analyze(textAssessment(actor, { email: "owner@demo.com", adminUserId: actor, isDemo: true }))).status, 401);
+    process.env.RUFFOPS_DEMO_MODE = "enabled";
+    const demoList = await getHistory(fixtureRequest("/api/brecken/assessments", {}, actor, "owner_admin", { email: "owner@demo.com", adminUserId: actor, isDemo: true }));
+    const demoCreate = await analyze(textAssessment(actor, { email: "owner@demo.com", adminUserId: actor, isDemo: true }));
+    delete process.env.RUFFOPS_DEMO_MODE;
+    assert.ok(demoList.status === 401 || demoList.status === 403, `demo list status ${demoList.status}`);
+    assert.notEqual(demoCreate.status, 201);
+    assert.equal((await demoList.text()).includes(linked.id), false);
+    assert.deepEqual(rows("brecken_assessments").map((row) => row.id), ownedBeforeDemo);
+
+    console.log("Brecken authenticated route fixtures passed: scoped Gingr photo, photo and MP4, size and signature checks, assessment replay and retry, storage signing, history, follow-up, human review, role and cross-account denial, text-only emergency short-circuit, and staff identity mapping.");
   } finally {
     globalThis.fetch = resetFetch;
     for (const [key, value] of Object.entries(previous)) {

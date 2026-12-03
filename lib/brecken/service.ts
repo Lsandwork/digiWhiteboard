@@ -11,16 +11,15 @@ import { BRECKEN_VIDEO_FILE_WAIT_MS, BRECKEN_VIDEO_TIMEOUT_MESSAGE } from "@/lib
 import { emergencyUrgency, normalizeBreckenResult, safeFallback } from "@/lib/brecken/safety";
 import { removePrivateBreckenMedia, signedBreckenMediaUrl, signedBreckenMediaUrls, uploadPrivateBreckenMedia, validateBreckenMedia } from "@/lib/brecken/storage";
 import type { BreckenAnalysisMode, BreckenAssessmentSummary, BreckenConversationMessage, BreckenResult, BreckenReview } from "@/lib/brecken/types";
+import { resolveBreckenStaffId } from "@/lib/brecken/staff-identity";
 
 const PROMPT_VERSION = "brecken-v3";
 const DRAFT_LIFETIME_MS = 15 * 60 * 1000;
 const SYSTEM = `You are Brecken, a careful canine-care observational assistant. Return JSON only: summary, observations, limitations, actions, urgency (emergency|urgent|needs_attention|monitor|unable_to_assess), followUp. You are not a veterinarian. State only observations grounded in supplied media; distinguish reported context from visible observations. Never diagnose, prescribe medication, fabricate measurements, anatomical overlays, timestamps, certainty percentages, or say that absence of visible signs proves health. Recommend urgent veterinary assessment when appropriate.`;
 type Db = ReturnType<typeof getServiceSupabase>;
 
-function actorId(session: AdminSession) {
-  const id = session.adminUserId?.trim();
-  if (!id) throw new BreckenRequestError("Your active staff account is not linked to a RuffOps user record.", 403);
-  return id;
+async function actorId(session: AdminSession) {
+  return resolveBreckenStaffId(getServiceSupabase(), session);
 }
 type AssessmentPreferences = ReturnType<typeof parseAssessmentPreferences>;
 
@@ -64,8 +63,8 @@ async function ownedAssessment(db: Db, id: string, userId: string) {
   return data as Record<string, unknown> | null;
 }
 
-async function hasBreckenReviewPermission(db: Db, session: AdminSession) {
-  const access = await getUserAccess(db, session.adminUserId, session.role, session.email);
+async function hasBreckenReviewPermission(db: Db, session: AdminSession, userId: string) {
+  const access = await getUserAccess(db, userId, session.role, session.email);
   return hasPermission(access, "manage_ops_tasks");
 }
 
@@ -146,7 +145,7 @@ async function replayAssessment(db: Db, userId: string, fingerprint: string, ses
 }
 
 export async function createBreckenAssessment(input: CreateAssessment) {
-  const userId = actorId(input.session);
+  const userId = await actorId(input.session);
   const concern = input.concern.trim();
   if (concern.length > 2000) throw new BreckenRequestError("Observations must be 2,000 characters or fewer.");
   if (!concern && !input.file) throw new BreckenRequestError("Add an observation or choose media first.");
@@ -279,7 +278,8 @@ export async function createBreckenAssessment(input: CreateAssessment) {
 
 export async function getBreckenAssessment(id: string, session: AdminSession) {
   const db = getServiceSupabase();
-  const row = await ownedAssessment(db, id, actorId(session));
+  const userId = await actorId(session);
+  const row = await ownedAssessment(db, id, userId);
   if (!row) return null;
   const [mediaResult, findingsResult, messagesResult, reviewResult] = await Promise.all([
     db.from("brecken_assessment_media").select("*").eq("assessment_id", id).order("created_at"),
@@ -296,7 +296,7 @@ export async function getBreckenAssessment(id: string, session: AdminSession) {
   const review = reviewResult.data ? mapReview(reviewResult.data) : undefined;
   const [urls, canReview] = await Promise.all([
     Promise.all(media.map((item) => signedBreckenMediaUrl(String(item.storage_path)))),
-    !review && row.status === "analyzed" ? hasBreckenReviewPermission(db, session).catch(() => false) : Promise.resolve(false)
+    !review && row.status === "analyzed" ? hasBreckenReviewPermission(db, session, userId).catch(() => false) : Promise.resolve(false)
   ]);
   return {
     ...mapAssessment(
@@ -313,13 +313,13 @@ export async function getBreckenAssessment(id: string, session: AdminSession) {
 }
 
 export async function recordBreckenReview(id: string, input: string, session: AdminSession) {
-  const userId = actorId(session);
+  const userId = await actorId(session);
   const notes = input.trim();
   if (!notes || notes.length > 2000) throw new BreckenRequestError("Enter review notes between 1 and 2,000 characters.");
   const db = getServiceSupabase();
   const assessment = await ownedAssessment(db, id, userId);
   if (!assessment) return null;
-  if (!(await hasBreckenReviewPermission(db, session))) throw new BreckenRequestError("Your role cannot record this assessment review.", 403);
+  if (!(await hasBreckenReviewPermission(db, session, userId))) throw new BreckenRequestError("Your role cannot record this assessment review.", 403);
   if (assessment.status !== "analyzed") throw new BreckenRequestError("Only a completed analysis can be reviewed.", 409);
 
   const previous = await db.from("brecken_assessment_reviews").select("id").eq("assessment_id", id).eq("decision", "reviewed").limit(1).maybeSingle();
@@ -336,7 +336,7 @@ export async function recordBreckenReview(id: string, input: string, session: Ad
 
 export async function listBreckenAssessments(session: AdminSession, offset: number, limit: number) {
   const db = getServiceSupabase();
-  const userId = actorId(session);
+  const userId = await actorId(session);
   const { data, error } = await db.from("brecken_assessments").select("*").eq("created_by_user_id", userId)
     .order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + limit);
   dbError(error, "Unable to load assessment history.");
@@ -377,7 +377,7 @@ function groupRowsBy(rows: Array<Record<string, unknown>>, column: string) {
 }
 
 export async function addBreckenMessage(id: string, content: string, session: AdminSession) {
-  const userId = actorId(session);
+  const userId = await actorId(session);
   const message = content.trim();
   if (!message || message.length > 2000) throw new BreckenRequestError("Enter a follow-up between 1 and 2,000 characters.");
   const db = getServiceSupabase();
