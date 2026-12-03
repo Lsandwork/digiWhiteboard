@@ -10,6 +10,10 @@ export const STAFF_HANDLING_PROFILES_KEY = "staff_handling_profiles";
 const PROFILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const SUMMARY_MAX = 96;
 const DETAIL_MAX = 500;
+/** Background roster backfill for dogs checked in before profile writes existed. */
+const ROSTER_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
+let rosterReconcileInFlight: Promise<RosterReconcileResult> | null = null;
+let rosterReconcileLastAt = 0;
 
 export type StaffHandlingProfile = {
   animalId: string;
@@ -103,7 +107,118 @@ export async function saveStaffHandlingProfile(
   await saveAdminSettingsJsonKey(supabase, STAFF_HANDLING_PROFILES_KEY, { profiles });
 }
 
-async function loadProfileMap(supabase: SupabaseClient) {
+/** Remove a handling profile (clears stale Fighter/Rotation row badges). */
+export async function clearStaffHandlingProfile(supabase: SupabaseClient, animalId: string, nowMs = Date.now()) {
+  const id = animalId.trim();
+  if (!id) return;
+  const current = (await loadAdminSettingsJsonKey(supabase, STAFF_HANDLING_PROFILES_KEY, parseProfiles, { profiles: [] })) ?? {
+    profiles: []
+  };
+  const profiles = current.profiles.filter(
+    (row) => row.animalId !== id && nowMs - Date.parse(row.updatedAt) < PROFILE_MAX_AGE_MS
+  );
+  if (profiles.length === current.profiles.length) return;
+  await saveAdminSettingsJsonKey(supabase, STAFF_HANDLING_PROFILES_KEY, { profiles });
+}
+
+export type RosterReconcileResult = {
+  checkedIn: number;
+  upserted: number;
+  cleared: number;
+  failed: number;
+};
+
+/**
+ * For dogs presently checked in, refresh handling profiles from current Gingr icons.
+ * Does not create FRNOTICE, send messages, or replay historical check-ins.
+ */
+export async function reconcilePresentStaffHandlingProfiles(
+  supabase: SupabaseClient,
+  options?: { force?: boolean; nowMs?: number }
+): Promise<RosterReconcileResult> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const { fetchCurrentlyCheckedInDogs, fetchGingrCustomAnimalIcons } = await import("@/lib/gingr-custom-animal-icons");
+  const { collectHandlingInstructions } = await import("@/lib/staff/fighter-rotation-notice");
+  const dogs = await fetchCurrentlyCheckedInDogs({ force: options?.force === true });
+  const presentIds = new Set(dogs.map((dog) => String(dog.animalId ?? "").trim()).filter(Boolean));
+
+  const current = (await loadAdminSettingsJsonKey(supabase, STAFF_HANDLING_PROFILES_KEY, parseProfiles, { profiles: [] })) ?? {
+    profiles: []
+  };
+  const byId = new Map(current.profiles.map((profile) => [profile.animalId, profile]));
+  let upserted = 0;
+  let cleared = 0;
+  let failed = 0;
+
+  for (const dog of dogs) {
+    const animalId = String(dog.animalId ?? "").trim();
+    if (!animalId) continue;
+    try {
+      const icons = await fetchGingrCustomAnimalIcons(animalId);
+      const instructions = collectHandlingInstructions(icons, animalId);
+      if (!instructions) {
+        if (byId.delete(animalId)) cleared += 1;
+        continue;
+      }
+      byId.set(animalId, {
+        animalId,
+        fighter: instructions.fighter,
+        rotation: instructions.rotation,
+        comments: instructions.comments.slice(0, 4).map((comment) => ({
+          kind: comment.kind,
+          text: comment.text.trim().slice(0, 400)
+        })),
+        updatedAt: new Date(nowMs).toISOString()
+      });
+      upserted += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+
+  // Drop stale profiles for animals that are no longer present and aged rows.
+  for (const [animalId, profile] of [...byId.entries()]) {
+    if (nowMs - Date.parse(profile.updatedAt) >= PROFILE_MAX_AGE_MS) {
+      byId.delete(animalId);
+      cleared += 1;
+      continue;
+    }
+    if (!presentIds.has(animalId) && profile.updatedAt) {
+      // Keep recent profiles for dogs that briefly leave the checked-in list; only age-filter above.
+    }
+  }
+
+  const profiles = [...byId.values()]
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    .slice(0, 200);
+  await saveAdminSettingsJsonKey(supabase, STAFF_HANDLING_PROFILES_KEY, { profiles });
+  return { checkedIn: dogs.length, upserted, cleared, failed };
+}
+
+/** Throttled background reconcile for staff board reveals. Safe to call on every request. */
+export function schedulePresentStaffHandlingReconcile() {
+  const now = Date.now();
+  if (rosterReconcileInFlight) return rosterReconcileInFlight;
+  if (now - rosterReconcileLastAt < ROSTER_RECONCILE_INTERVAL_MS) return null;
+  rosterReconcileLastAt = now;
+  rosterReconcileInFlight = (async () => {
+    try {
+      return await reconcilePresentStaffHandlingProfiles(getServiceSupabase());
+    } catch {
+      return { checkedIn: 0, upserted: 0, cleared: 0, failed: 0 };
+    } finally {
+      rosterReconcileInFlight = null;
+    }
+  })();
+  return rosterReconcileInFlight;
+}
+
+export function resetStaffHandlingRosterReconcileForTests() {
+  rosterReconcileInFlight = null;
+  rosterReconcileLastAt = 0;
+}
+
+export async function loadStaffHandlingProfileMap(supabase: SupabaseClient) {
   const state = (await loadAdminSettingsJsonKey(supabase, STAFF_HANDLING_PROFILES_KEY, parseProfiles, { profiles: [] })) ?? {
     profiles: []
   };
@@ -119,8 +234,10 @@ export async function projectBoardWithStaffHandling(request: Request, source: Li
     checking_out: attachStaffHandling(source.checking_out, projected.checking_out, new Map(), false)
   };
   if (!reveal) return stripped;
+  // Backfill profiles for dogs already checked in before v47 without replaying notices.
+  void schedulePresentStaffHandlingReconcile();
   try {
-    const profiles = await loadProfileMap(getServiceSupabase());
+    const profiles = await loadStaffHandlingProfileMap(getServiceSupabase());
     return {
       ...projected,
       checking_in: attachStaffHandling(source.checking_in, projected.checking_in, profiles, true),

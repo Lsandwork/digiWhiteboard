@@ -10,6 +10,10 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import type { CastBoardType } from "@/lib/whiteboard/cast-options";
 import { fillAndPersistMissingAnimalPhotos, collectMissingPhotoAnimalIds } from "@/lib/board-animal-photos";
 import { canRevealFighterRotationNotice } from "@/lib/staff/fighter-rotation-privacy";
+import {
+  loadStaffHandlingProfileMap,
+  schedulePresentStaffHandlingReconcile
+} from "@/lib/staff/staff-handling-profiles";
 import { loadWhiteboardState, persistWhiteboardState, type WhiteboardStateResponse } from "@/lib/whiteboard/state";
 import { projectWhiteboardStateResponseForRequest } from "@/lib/whiteboard/public-state";
 
@@ -77,11 +81,10 @@ export async function GET(request: Request) {
       ]);
     });
 
-    const body = projectWhiteboardStateResponseForRequest(
-      state,
-      audience,
-      await canRevealFighterRotationNotice(request)
-    );
+    const reveal = await canRevealFighterRotationNotice(request);
+    if (reveal && board === "staff") void schedulePresentStaffHandlingReconcile();
+    const profiles = reveal && board === "staff" ? await loadStaffHandlingProfileMap(supabase).catch(() => new Map()) : new Map();
+    const body = projectWhiteboardStateResponseForRequest(state, audience, reveal, profiles);
 
     if (ifNoneMatch && ifNoneMatch === state.version) {
       debugBoardLog(debugBoard, "whiteboard state 304", { board, durationMs: Date.now() - startedAt });
@@ -115,11 +118,12 @@ export async function GET(request: Request) {
       durationMs: Date.now() - startedAt
     });
     if (lastGood) {
-      const projected = projectWhiteboardStateResponseForRequest(
-        lastGood,
-        audience,
-        await canRevealFighterRotationNotice(request)
-      );
+      const reveal = await canRevealFighterRotationNotice(request);
+      const profiles =
+        reveal && board === "staff"
+          ? await loadStaffHandlingProfileMap(getServiceSupabase()).catch(() => new Map())
+          : new Map();
+      const projected = projectWhiteboardStateResponseForRequest(lastGood, audience, reveal, profiles);
       return NextResponse.json(
         {
           version: projected.version,

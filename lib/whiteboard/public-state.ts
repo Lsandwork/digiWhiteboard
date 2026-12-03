@@ -1,6 +1,7 @@
 import { toDisplayDogId, toPublicNoticeText } from "@/lib/board-public-dog";
 import type { LiveBoardAudience } from "@/lib/board-audience";
 import { gateFighterRotationNotice } from "@/lib/staff/fighter-rotation-privacy";
+import { attachStaffHandling, type StaffHandlingProfile } from "@/lib/staff/staff-handling-profiles";
 import type {
   CastLiteDog,
   CastLiteGroomingPush,
@@ -25,7 +26,7 @@ function stringOrNull(value: unknown) {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
-/** Unsigned staff-board paint. Owner, room, notes, and internal ids stay off. */
+/** Unsigned staff-board paint. Owner, room, notes, internal ids, and handling stay off. */
 export function toPublicCastDog(dog: DogSource): CastLiteDog {
   return {
     id: toDisplayDogId([dog.id, dog.gingr_reservation_id, dog.gingr_animal_id, dog.animal_name]),
@@ -37,7 +38,7 @@ export function toPublicCastDog(dog: DogSource): CastLiteDog {
   };
 }
 
-/** Signed-in staff. Owner and room are added here, not by spreading the row. */
+/** Signed-in staff. Owner and room are added here, not by spreading the row. Handling is attached separately when reveal is allowed. */
 export function toStaffCastDog(dog: DogSource): CastLiteDog {
   return {
     id: dog.id,
@@ -202,28 +203,44 @@ export function projectWhiteboardStateResponse(
 }
 
 /**
- * Public projection strips FRNOTICE. A staff session or staff-display cookie
- * may still reveal it. Fetch metadata and the lobby token do not.
+ * Public projection strips FRNOTICE and handling. A staff session or staff-display
+ * cookie may still reveal both. Fetch metadata and the lobby token do not.
+ * `profiles` supplies row badges; omit or pass empty to leave handling off.
  */
 export function projectWhiteboardStateResponseForRequest(
   state: WhiteboardStateResponse,
   audience: LiveBoardAudience,
-  revealFighterRotation: boolean
+  revealFighterRotation: boolean,
+  profiles: Map<string, StaffHandlingProfile> = new Map()
 ): WhiteboardStateResponse {
   const projected = projectWhiteboardStateResponse(state, audience);
   if (projected.payload.boardType !== "staff" || state.payload.boardType !== "staff") return projected;
 
   let activePushNotice = projected.payload.activePushNotice;
-  if (revealFighterRotation && audience !== "staff") {
-    const staffProjected = projectWhiteboardStateResponse(state, "staff");
-    if (staffProjected.payload.boardType === "staff") {
-      activePushNotice = staffProjected.payload.activePushNotice;
+  let checkingInDogs = projected.payload.checkingInDogs;
+  let checkingOutDogs = projected.payload.checkingOutDogs;
+  if (revealFighterRotation) {
+    // Match profiles by source gingr_animal_id even when the public dog id is scrubbed.
+    const sourceIn = state.payload.checkingInDogs;
+    const sourceOut = state.payload.checkingOutDogs;
+    checkingInDogs = attachStaffHandling(sourceIn, checkingInDogs, profiles, true);
+    checkingOutDogs = attachStaffHandling(sourceOut, checkingOutDogs, profiles, true);
+    if (audience !== "staff") {
+      const staffProjected = projectWhiteboardStateResponse(state, "staff");
+      if (staffProjected.payload.boardType === "staff") {
+        activePushNotice = staffProjected.payload.activePushNotice;
+      }
     }
+  } else {
+    checkingInDogs = attachStaffHandling(state.payload.checkingInDogs, checkingInDogs, profiles, false);
+    checkingOutDogs = attachStaffHandling(state.payload.checkingOutDogs, checkingOutDogs, profiles, false);
   }
   return {
     ...projected,
     payload: {
       ...projected.payload,
+      checkingInDogs,
+      checkingOutDogs,
       activePushNotice: gateFighterRotationNotice(activePushNotice, revealFighterRotation)
     }
   };

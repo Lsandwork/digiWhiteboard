@@ -277,7 +277,7 @@ export const SUPER_ADMIN_HUBS: Record<(typeof SUPER_ADMIN_HUB_TABS)[number], Sup
           tabLink(
             "remote_cast",
             "Remote Cast",
-            "Manage, securely pair, monitor, and control digital whiteboard displays."
+            "Staff-TV enrollment for Fighter/Rotation alerts, plus the separate Remote Whiteboard Cast receiver."
           )
         ]
       },

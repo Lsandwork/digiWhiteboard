@@ -196,6 +196,19 @@ assert.equal(await canRevealFighterRotationNotice(new Request("https://staff.ruf
   headers: { "user-agent": "Google TV Streamer" }
 })), false);
 
+const handlingProfiles = new Map([
+  [
+    "gingr-animal-99107",
+    {
+      animalId: "gingr-animal-99107",
+      fighter: true,
+      rotation: true,
+      comments: [{ kind: "combined" as const, text: "Keep separate from Buddy during yard rotations" }],
+      updatedAt: new Date(fixedNow).toISOString()
+    }
+  ]
+]);
+
 const whiteboard: WhiteboardStateResponse = {
   version: "fixture",
   updatedAt: new Date(fixedNow).toISOString(),
@@ -203,7 +216,25 @@ const whiteboard: WhiteboardStateResponse = {
   syncRevision: 1,
   payload: {
     boardType: "staff",
-    checkingInDogs: [],
+    checkingInDogs: [
+      {
+        id: "dog-1",
+        gingr_animal_id: "gingr-animal-99107",
+        animal_name: "BoardDog",
+        owner_name: "Owner Private",
+        photo_url: fixtureDog.photoUrl,
+        room: "Yard A",
+        display_status: "checking_in",
+        status_started_at: new Date(fixedNow).toISOString(),
+        display_until: new Date(fixedNow + 180_000).toISOString(),
+        handling: {
+          fighter: true,
+          rotation: true,
+          summary: "Keep separate from Buddy during yard rotations",
+          detail: null
+        }
+      }
+    ],
     checkingOutDogs: [],
     activePushNotice: {
       id: "fr-fixture",
@@ -227,24 +258,36 @@ const publicProjected = projectWhiteboardStateResponse(whiteboard, "public");
 assert.equal(publicProjected.payload.boardType, "staff");
 if (publicProjected.payload.boardType === "staff") {
   assert.equal(publicProjected.payload.activePushNotice, null);
+  assert.equal(publicProjected.payload.checkingInDogs[0]?.handling, undefined);
+  assert.equal("handling" in (publicProjected.payload.checkingInDogs[0] ?? {}), false);
 }
 const publicJson = JSON.stringify(publicProjected);
 for (const marker of privateMarkers) {
   assert.equal(publicJson.includes(marker), false, `public projection must not include ${marker}`);
 }
 
-const unauthorized = projectWhiteboardStateResponseForRequest(whiteboard, "public", false);
-const authorizedDisplay = projectWhiteboardStateResponseForRequest(whiteboard, "public", true);
+const unauthorized = projectWhiteboardStateResponseForRequest(whiteboard, "public", false, handlingProfiles);
+const authorizedDisplay = projectWhiteboardStateResponseForRequest(whiteboard, "public", true, handlingProfiles);
 assert.equal(JSON.stringify(unauthorized).includes("gingr-animal-99107"), false);
+assert.equal(JSON.stringify(unauthorized).includes("Keep separate from Buddy"), false);
 assert.equal(authorizedDisplay.payload.boardType, "staff");
 if (authorizedDisplay.payload.boardType === "staff") {
   assert.equal(authorizedDisplay.payload.activePushNotice?.message, frMessage);
+  assert.equal(authorizedDisplay.payload.checkingInDogs[0]?.handling?.fighter, true);
+  assert.equal(authorizedDisplay.payload.checkingInDogs[0]?.handling?.rotation, true);
+  assert.match(String(authorizedDisplay.payload.checkingInDogs[0]?.handling?.summary ?? ""), /Keep separate from Buddy/);
 }
 
 const staffProjected = projectWhiteboardStateResponse(whiteboard, "staff");
 assert.equal(staffProjected.payload.boardType, "staff");
 if (staffProjected.payload.boardType === "staff") {
   assert.equal(staffProjected.payload.activePushNotice?.message, frMessage);
+  assert.equal(staffProjected.payload.checkingInDogs[0]?.handling, undefined, "handling is edge-attached, not in staff projector");
+}
+const staffRevealed = projectWhiteboardStateResponseForRequest(whiteboard, "staff", true, handlingProfiles);
+assert.equal(staffRevealed.payload.boardType, "staff");
+if (staffRevealed.payload.boardType === "staff") {
+  assert.equal(staffRevealed.payload.checkingInDogs[0]?.handling?.fighter, true);
 }
 
 assert.equal(
@@ -280,6 +323,19 @@ assert.equal(source("hooks/useStaffBoardOverlays.ts").includes("displayToken"), 
 assert.equal(source("components/StaffBoardPageClient.tsx").includes("embeddedDisplayToken"), false);
 assert.match(source("app/api/remote-cast/state/route.ts"), /applyStaffDisplayCookie/);
 assert.match(source("app/api/remote-cast/heartbeat/route.ts"), /applyStaffDisplayCookie/);
+// N2: no credential issuance path outside enrolled display-enroll.
+assert.match(source("lib/staff/staff-display-credential.ts"), /shouldIssueStaffDisplayCookie[\s\S]*return false/);
+assert.match(source("lib/staff/staff-display-credential.ts"), /applyStaffDisplayCookie[\s\S]*return response/);
+assert.equal(source("app/api/staff/display-credential/route.ts").includes("createStaffDisplayCredential"), false);
+assert.match(source("app/api/staff/display-enroll/route.ts"), /createStaffDisplayCredential/);
+assert.match(source("app/api/whiteboard/state/route.ts"), /loadStaffHandlingProfileMap/);
+assert.match(source("app/api/whiteboard/state/route.ts"), /schedulePresentStaffHandlingReconcile/);
+const roster = source("lib/staff/staff-handling-profiles.ts");
+assert.match(roster, /reconcilePresentStaffHandlingProfiles/);
+assert.equal(roster.includes("upsertFighterRotationNoticeState"), false);
+assert.equal(roster.includes("sendFighterRotationEmail"), false);
+assert.match(source("lib/whiteboard/state.ts"), /handling\?:/);
+assert.match(source("lib/staff/fighter-rotation-notice.ts"), /FIGHTER_ROTATION_DURATION_MS\s*=\s*120_000/);
 const displayHeartbeat = source("app/api/displays/heartbeat/route.ts");
 assert.equal(displayHeartbeat.includes("staff_display"), false);
 assert.equal(displayHeartbeat.includes("createStaffDisplayCredential"), false);
