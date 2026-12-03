@@ -75,6 +75,27 @@ async function postReservations(fields: Record<string, string>): Promise<unknown
  * There is no separate appointments endpoint in this integration; appointment-like
  * services are reservation types (grooming, training, hikes, outings).
  */
+/**
+ * The live floor and checked-in dog loaders omit `page`. Sending it on the first
+ * request can come back empty on tenants where the reservations API ignores or
+ * mishandles that field, which blanks Body Checks while the floor still has dogs.
+ * Later pages are requested only after a unique first page.
+ */
+export function reservationPageFields(fields: Record<string, string>, page: number): Record<string, string> {
+  if (page <= 1) {
+    const rest = { ...fields };
+    delete rest.page;
+    return rest;
+  }
+  return { ...fields, page: String(page) };
+}
+
+/** `{ data: { reservations: [...] } }` becomes one nested array. Unwrap that single list. */
+export function flattenReservationList(rows: unknown[]): unknown[] {
+  if (rows.length === 1 && Array.isArray(rows[0])) return rows[0] as unknown[];
+  return rows;
+}
+
 /** Stop when a page repeats (the reservations API ignores page) or is empty. A full unique last page means more may exist. */
 export function classifyReservationPage(
   page: number,
@@ -95,8 +116,12 @@ async function pullPaged(fields: Record<string, string>): Promise<{ rows: unknow
   let previousSignature = "";
   let incomplete = false;
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const batch = await postReservations({ ...fields, page: String(page) });
+    let batch = flattenReservationList(await postReservations(reservationPageFields(fields, page)));
     pages += 1;
+    if (page === 1 && batch.length === 0) {
+      batch = flattenReservationList(await postReservations({ ...reservationPageFields(fields, 1), page: "1" }));
+      pages += 1;
+    }
     const signature = batch.map((row) => JSON.stringify(row)).join("|").slice(0, 4000);
     const decision = classifyReservationPage(page, batch.length, signature, previousSignature);
     if (decision === "done") break;
@@ -114,7 +139,7 @@ export async function loadBodyCheckRoster(options?: { businessDate?: string; for
   const businessDate = options?.businessDate || todayInLosAngeles();
   const throughDate = addCalendarDays(businessDate, 7);
   const coverageNote =
-    "Roster uses POST /api/v1/reservations (checked-in plus the selected date through 7 days) and keeps one row per Gingr dog. A dog is checked in only when a reservation has a check-in and no check-out; a check-out today marks the dog as gone home, never as still coming. Photos come from POST /api/v1/animals through the existing animal-photo proxy. Appointment rows are reservation types such as grooming, training, hikes, and outings.";
+    "Roster uses POST /api/v1/reservations (checked-in plus the selected date through 7 days) and keeps one row per Gingr dog. The first request omits page, matching the live floor. A dog is checked in only when a reservation has a check-in and no check-out; a check-out today marks the dog as gone home, never as still coming. Photos use the reservation image when Gingr sends one, then the animal-photo proxy. Appointment rows are reservation types such as grooming, training, hikes, and outings.";
 
   if (!options?.force && cache && cache.businessDate === businessDate && Date.now() - cache.at < CACHE_TTL_MS) {
     return {
