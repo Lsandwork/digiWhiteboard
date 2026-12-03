@@ -310,17 +310,21 @@ export function BreckenWorkspace() {
 
   return <main className="brecken-workspace">
     <header className="bk-hero">
-      <div className="bk-hero-inner">
-        <h2>Meet <em>Brecken</em></h2>
-        <p>Your AI companion for smarter, more informed canine care. Analyze photos and videos, track assessments, and uncover insights over time.</p>
-        <nav aria-label="Brecken capabilities" className="bk-hero-nav">
-          <button type="button" onClick={() => openTab("scan", true)}><Sparkles /><span>Analyze<small>Photo &amp; Video</small></span></button>
-          <button type="button" onClick={() => openTab("scan", true)}><ClipboardList />Assess</button>
-          <button type="button" onClick={() => openTab("compare", true)}><Columns2 />Compare</button>
-          <button type="button" onClick={() => openTab("analytics", true)}><ChartNoAxesColumnIncreasing />Track</button>
-          <button type="button" onClick={showInsights}><PawPrint />Guide</button>
-        </nav>
+      <div className="bk-hero-panel">
+        <div className="bk-hero-inner">
+          <h2>Meet <em>Brecken</em></h2>
+          <p>Your AI companion for smarter, more informed canine care. Analyze photos and videos, track assessments, and uncover insights over time.</p>
+        </div>
+        <figure className="bk-hero-portrait">
+          <img src="/assets/brecken/brecken-portrait.png" alt="" width={320} height={320} />
+        </figure>
       </div>
+      <nav aria-label="Brecken capabilities" className="bk-hero-nav">
+        <button type="button" onClick={() => openTab("scan", true)}><Sparkles /><span>Analyze<small>Photo &amp; Video</small></span></button>
+        <button type="button" onClick={() => openTab("scan", true)}><ClipboardList />Assess</button>
+        <button type="button" onClick={() => openTab("compare", true)}><Columns2 />Compare</button>
+        <button type="button" onClick={() => openTab("analytics", true)}><ChartNoAxesColumnIncreasing />Track</button>
+      </nav>
     </header>
     <div className="bk-content">
       <div className="bk-primary-grid">
@@ -353,7 +357,7 @@ export function BreckenWorkspace() {
                       <button type="button" className="bk-remove" aria-label="Remove media" onClick={() => { setFile(null); setPreview(null); setFormError(""); }}><X /></button>
                     </> : <button type="button" className="bk-drop" onClick={() => input.current?.click()}>
                       <div className="bk-upload-art" aria-hidden><img src="/assets/brecken/upload-brecken.webp" alt="" /><span><img src="/assets/brecken/brecken-original.jpg" alt="" /><Play /></span></div>
-                      <span className="bk-drop-text"><UploadCloud /><strong>Drop a photo or video here<br />or click to upload</strong><small>{BRECKEN_MEDIA_LIMIT_LABEL}</small></span>
+                      <span className="bk-drop-text"><UploadCloud /><strong><span className="bk-drop-desktop">Drop a photo or video here<br />or click to upload</span><span className="bk-drop-mobile">Tap to upload photo or video</span></strong><small>{BRECKEN_MEDIA_LIMIT_LABEL}</small></span>
                     </button>}
                     <input ref={input} hidden type="file" accept={BRECKEN_MEDIA_ACCEPT} aria-label="Assessment media file" onChange={(event) => {
                       const next = event.target.files?.[0];

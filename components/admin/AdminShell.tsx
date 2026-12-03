@@ -175,12 +175,12 @@ export function AdminShell({
         <div className="admin-main">
           <header className="admin-header">
             {/* Phone app chrome — compact sticky bar */}
-            <div className="admin-appbar">
+            <div className={`admin-appbar${isBrecken ? " admin-appbar--brecken" : ""}`}>
               <div className="admin-appbar__leading">
                 <MobileMenuButton onClick={() => setMobileOpen(true)} />
                 <div className="admin-appbar__titles min-w-0">
                   <p className="admin-appbar__brand">RuffOps</p>
-                  <h1 className="admin-appbar__title">{pageLabel}</h1>
+                  <h1 className="admin-appbar__title">{isBrecken ? "Brecken AI" : pageLabel}</h1>
                 </div>
               </div>
               <div className="admin-appbar__actions">

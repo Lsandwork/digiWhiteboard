@@ -6705,6 +6705,42 @@ html[data-theme="clear"] .admin-detail-drawer__notes-body {
     color: #ff6f26;
   }
 
+  .admin-mobile-tabbar__item--brecken.is-active {
+    color: #8b5cf6;
+  }
+
+  .admin-mobile-tabbar__item span {
+    max-width: 100%;
+    padding-inline: 0.1rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-mobile-tabbar__item--brecken span {
+    white-space: normal;
+    line-height: 1.05;
+    max-width: 3.75rem;
+    text-overflow: clip;
+  }
+
+  @media (max-width: 374px) {
+    .admin-mobile-tabbar__item {
+      font-size: 0.58rem;
+      gap: 0.12rem;
+    }
+
+    .admin-mobile-tabbar__item svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .admin-mobile-tabbar__item--brecken span {
+      max-width: 3.2rem;
+      font-size: 0.55rem;
+    }
+  }
+
   .admin-content-grid {
     gap: 0.75rem;
   }
@@ -6877,6 +6913,10 @@ html[data-theme="clear"] .admin-detail-drawer__notes-body {
 
 :is(html[data-theme="light"], html[data-theme="clear"]) .admin-mobile-tabbar__item.is-active {
   color: #ff6f26;
+}
+
+:is(html[data-theme="light"], html[data-theme="clear"]) .admin-mobile-tabbar__item--brecken.is-active {
+  color: #7c3aed;
 }
 
 :is(html[data-theme="light"], html[data-theme="clear"]) .admin-appbar__title {

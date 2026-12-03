@@ -1,62 +1,20 @@
 "use client";
 
 import type { AdminTab } from "@/lib/admin/types";
-import { Camera, ClipboardList, Home, LayoutGrid, MoreHorizontal } from "lucide-react";
+import {
+  isMobilePrimaryActive,
+  MOBILE_PRIMARY_NAV,
+  resolveMobilePrimaryTab,
+  type MobilePrimaryNavItem
+} from "@/lib/admin/mobile-primary-nav";
+import { Brain, ClipboardList, Home, LayoutGrid, MoreHorizontal, type LucideIcon } from "lucide-react";
 
-type TabDef = {
-  id: string;
-  label: string;
-  icon: typeof Home;
-  /** Candidate Digi tabs — first visible wins */
-  tabs: AdminTab[];
+const ICONS: Record<MobilePrimaryNavItem["id"], LucideIcon> = {
+  home: Home,
+  floor: ClipboardList,
+  brecken: Brain,
+  board: LayoutGrid
 };
-
-const PRIMARY: TabDef[] = [
-  {
-    id: "home",
-    label: "Home",
-    icon: Home,
-    tabs: [
-      "my_shift",
-      "ops_command_center",
-      "front_desk_command",
-      "yard_command",
-      "overview",
-      "checklist",
-      "handler_shift_entry",
-      "notifications"
-    ]
-  },
-  {
-    id: "floor",
-    label: "Floor",
-    icon: ClipboardList,
-    tabs: ["crossover_communication", "active_issues", "owner_follow_up"]
-  },
-  {
-    id: "photos",
-    label: "Photos",
-    icon: Camera,
-    tabs: ["bulk_photo_upload", "media_library"]
-  },
-  {
-    id: "board",
-    label: "Board",
-    icon: LayoutGrid,
-    tabs: ["push_notices", "yard_push_notices", "walks_board", "whiteboard_preview", "grooming_push"]
-  }
-];
-
-function resolveTab(def: TabDef, visibleTabs: AdminTab[]): AdminTab | null {
-  for (const tab of def.tabs) {
-    if (visibleTabs.includes(tab)) return tab;
-  }
-  return null;
-}
-
-function isActive(def: TabDef, activeTab: AdminTab): boolean {
-  return def.tabs.includes(activeTab);
-}
 
 type Props = {
   activeTab: AdminTab;
@@ -66,23 +24,28 @@ type Props = {
 };
 
 export function AdminMobileTabBar({ activeTab, visibleTabs, onTabChange, onOpenMore }: Props) {
-  const items = PRIMARY.map((def) => ({
+  const items = MOBILE_PRIMARY_NAV.map((def) => ({
     ...def,
-    target: resolveTab(def, visibleTabs)
+    target: resolveMobilePrimaryTab(def, visibleTabs)
   })).filter((item) => item.target);
 
-  const moreActive = !items.some((item) => isActive(item, activeTab));
+  const moreActive = !items.some((item) => isMobilePrimaryActive(item, activeTab));
 
   return (
     <nav className="admin-mobile-tabbar" aria-label="Primary">
       {items.map((item) => {
-        const Icon = item.icon;
-        const active = isActive(item, activeTab);
+        const Icon = ICONS[item.id];
+        const active = isMobilePrimaryActive(item, activeTab);
+        const brecken = item.id === "brecken";
         return (
           <button
             key={item.id}
             type="button"
-            className={`admin-mobile-tabbar__item${active ? " is-active" : ""}`}
+            className={[
+              "admin-mobile-tabbar__item",
+              active ? " is-active" : "",
+              brecken ? " admin-mobile-tabbar__item--brecken" : ""
+            ].join("")}
             aria-current={active ? "page" : undefined}
             onClick={() => item.target && onTabChange(item.target)}
           >
