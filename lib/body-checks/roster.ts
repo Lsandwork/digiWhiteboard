@@ -53,7 +53,7 @@ export function addCalendarDays(isoDate: string, days: number): string {
 
 export function classifyService(typeName: string | null): ServiceCategory {
   const text = (typeName ?? "").toLowerCase();
-  if (text.includes("board")) return "boarding";
+  if (text.includes("board") || text.includes("overnight") || text.includes("suite") || text.includes("lodge")) return "boarding";
   if (text.includes("groom")) return "grooming";
   if (text.includes("train") || text.includes("class")) return "training";
   if (text.includes("hike")) return "hike";

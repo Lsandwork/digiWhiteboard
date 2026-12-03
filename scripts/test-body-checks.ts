@@ -302,6 +302,34 @@ assert.equal(flatCheckIn?.serviceCategory, "daycare");
 assert.equal(flatCheckIn?.checkedIn, true);
 assert.equal(flatCheckIn?.wentHomeToday, false);
 
+const overnightDen = mapReservation(
+  {
+    animal_id: "9100",
+    animal_name: "Sample Overnight",
+    image: "https://storage.googleapis.com/gingr-app-user-uploads/overnight.jpg",
+    r_id: "91001",
+    type: "Overnight: Den",
+    check_in_stamp: "2026-12-02T16:00:00-08:00",
+    check_out_stamp: null,
+    o_first: "Pat",
+    o_last: "Sample"
+  },
+  "2026-12-02",
+  true
+);
+assert.equal(overnightDen?.serviceCategory, "boarding");
+assert.equal(overnightDen?.checkedIn, true);
+assert.equal(overnightDen?.wentHomeToday, false);
+assert.equal(overnightDen?.photoUrl, "https://storage.googleapis.com/gingr-app-user-uploads/overnight.jpg");
+assert.equal(overnightDen?.reservationId, "91001");
+
+const gingrSource = readFileSync(join(root, "lib/body-checks/gingr.ts"), "utf8");
+const loadSource = gingrSource.slice(gingrSource.indexOf("export async function loadBodyCheckRoster"));
+assert.match(loadSource, /pullOnce\(\{ checked_in: "true" \}\)/);
+assert.match(loadSource, /pullOnce\(\{ checked_in: "true", start_date: businessDate, end_date: businessDate \}\)/);
+assert.match(loadSource, /pullOnce\(\{ checked_in: "false", start_date: businessDate, end_date: throughDate \}\)/);
+assert.doesNotMatch(loadSource, /pullPaged|page:/);
+
 const firstNameOnly = mapReservation(
   {
     animal: { id: "42", first_name: "River" },
