@@ -28,9 +28,14 @@ assert.ok(DISPLAY_SYNC_POLL_MS <= 2_000, "staff TVs must poll remote refresh at 
   assert.match(keeper, /shouldReloadForBuild/);
   assert.match(keeper, /shouldReloadForCastNonce/);
   const hook = readFileSync(join(process.cwd(), "hooks/useDisplaySync.ts"), "utf8");
-  assert.match(hook, /applyDisplaySyncUpdate/);
-  assert.match(hook, /visibilitychange/);
+  const poller = readFileSync(join(process.cwd(), "lib/display-sync-poller.ts"), "utf8");
+  const pagePoller = readFileSync(join(process.cwd(), "lib/page-poller.ts"), "utf8");
+  assert.match(poller, /applyDisplaySyncUpdate/);
+  assert.match(pagePoller, /visibilitychange/);
+  assert.match(hook, /subscribeDisplaySync/);
+  assert.doesNotMatch(hook, /setInterval/);
   assert.doesNotMatch(hook, /softReloadDisplay\(\);/);
+  assert.doesNotMatch(poller, /softReloadDisplay\(\);/);
 }
 
 {
@@ -131,6 +136,8 @@ assert.ok(DISPLAY_SYNC_POLL_MS <= 2_000, "staff TVs must poll remote refresh at 
   assert.match(TV_HARD_REFRESH_BOOT_SCRIPT, /\/api\/display\/hard-refresh/);
   assert.match(TV_HARD_REFRESH_BOOT_SCRIPT, /location\.replace/);
   assert.match(TV_HARD_REFRESH_BOOT_SCRIPT, /AbortController/);
+  assert.match(TV_HARD_REFRESH_BOOT_SCRIPT, /__fitdogDisplaySyncOwned/);
+  assert.match(TV_HARD_REFRESH_BOOT_SCRIPT, /visibilityState==="hidden"/);
 }
 
 {

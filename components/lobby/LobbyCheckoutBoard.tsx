@@ -15,6 +15,7 @@ import { LobbyIdleSlideshow } from "@/components/lobby/LobbyIdleSlideshow";
 import { LobbyAssetImage } from "@/components/lobby/LobbyAssetImage";
 import { lobbyLightAssets } from "@/lib/lobby/assets";
 import {
+  BOARD_CHECKOUT_POLL_EMPTY_MS,
   BOARD_CHECKOUT_POLL_MS,
   BOARD_FAST_FETCH_TIMEOUT_MS,
   BOARD_FULL_SYNC_POLL_MS,
@@ -24,7 +25,8 @@ import {
 } from "@/lib/board-checkout-merge";
 import { useInFlightPoll } from "@/hooks/useInFlightPoll";
 import { useLobbyCheckoutSpotlight } from "@/hooks/useLobbyCheckoutSpotlight";
-import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
+import { runDisplaySyncTick } from "@/lib/display-sync-poller";
+import { bindPagePoller, requestWhiteboardRefresh } from "@/lib/page-poller";
 import {
   areLobbyCheckoutsDisplayEqual,
   getLobbyCheckoutMergeKey,
@@ -438,24 +440,47 @@ export function LobbyCheckoutBoard({
     };
   }, []);
 
-  useEffect(() => {
-    // Cast/remote displays need the same quick fallback as direct boards when
-    // Realtime is unavailable. The API's short TTL still deduplicates callers.
-    const fastPollIntervalMs = castKeeperMode ? BOARD_CHECKOUT_POLL_MS : checkoutPollMs;
-    const fullPollIntervalMs = castKeeperMode ? 60_000 : BOARD_FULL_SYNC_POLL_MS;
-    const fastPollTimer = startVisibilityAwareInterval(() => void loadFastLobbyCheckouts(), fastPollIntervalMs);
-    const fullPollTimer = startVisibilityAwareInterval(() => void loadLobbyCheckouts(), fullPollIntervalMs);
-    return () => {
-      fastPollTimer();
-      fullPollTimer();
-    };
-  }, [castKeeperMode, checkoutPollMs, loadFastLobbyCheckouts, loadLobbyCheckouts]);
+  const loadFastLobbyRef = useRef(loadFastLobbyCheckouts);
+  const loadLobbyCheckoutsRef = useRef(loadLobbyCheckouts);
+  const loadLobbyMetaRef = useRef(loadLobbyMeta);
+  const lobbyPollRef = useRef({ cast: castKeeperMode, fastMs: checkoutPollMs });
+  loadFastLobbyRef.current = loadFastLobbyCheckouts;
+  loadLobbyCheckoutsRef.current = loadLobbyCheckouts;
+  loadLobbyMetaRef.current = loadLobbyMeta;
+  lobbyPollRef.current = {
+    cast: castKeeperMode,
+    fastMs: Math.max(BOARD_CHECKOUT_POLL_EMPTY_MS, castKeeperMode ? BOARD_CHECKOUT_POLL_EMPTY_MS : checkoutPollMs)
+  };
 
   useEffect(() => {
-    if (castKeeperMode) return;
-    const metaTimer = startVisibilityAwareInterval(() => void loadLobbyMeta(), BOARD_SETTINGS_POLL_MS);
-    return () => metaTimer();
-  }, [castKeeperMode, loadLobbyMeta]);
+    let fastElapsed = 0;
+    let fullElapsed = 0;
+    let metaElapsed = 0;
+    return bindPagePoller("lobby-board", BOARD_CHECKOUT_POLL_EMPTY_MS, (mode) => {
+      void runDisplaySyncTick();
+      if (mode === "now") {
+        void loadFastLobbyRef.current({ fresh: true });
+        return;
+      }
+      const pace = lobbyPollRef.current;
+      fastElapsed += BOARD_CHECKOUT_POLL_EMPTY_MS;
+      fullElapsed += BOARD_CHECKOUT_POLL_EMPTY_MS;
+      metaElapsed += BOARD_CHECKOUT_POLL_EMPTY_MS;
+      if (fastElapsed >= pace.fastMs) {
+        fastElapsed = 0;
+        void loadFastLobbyRef.current();
+      }
+      const fullMs = pace.cast ? 60_000 : BOARD_FULL_SYNC_POLL_MS;
+      if (fullElapsed >= fullMs) {
+        fullElapsed = 0;
+        void loadLobbyCheckoutsRef.current();
+      }
+      if (!pace.cast && metaElapsed >= BOARD_SETTINGS_POLL_MS) {
+        metaElapsed = 0;
+        void loadLobbyMetaRef.current();
+      }
+    });
+  }, []);
 
 
   const displayCheckouts = useMemo(() => stabilizeLobbyCheckoutsResponse(checkouts), [checkouts]);
@@ -509,11 +534,15 @@ export function LobbyCheckoutBoard({
   useEffect(() => {
     if (!castKeeperMode) return;
     const handleRefresh = () => {
-      void loadLobbyData();
+      if (!requestWhiteboardRefresh("lobby-board")) {
+        void loadFastLobbyCheckouts({ fresh: true });
+      }
+      void loadLobbyCheckouts();
+      void loadLobbyMeta();
     };
     window.addEventListener("fitdog-cast-keeper-refresh", handleRefresh);
     return () => window.removeEventListener("fitdog-cast-keeper-refresh", handleRefresh);
-  }, [castKeeperMode, loadLobbyData]);
+  }, [castKeeperMode, loadFastLobbyCheckouts, loadLobbyCheckouts, loadLobbyMeta]);
 
   useDisplaySync({
     enabled: true,
