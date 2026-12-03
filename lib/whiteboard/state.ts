@@ -11,6 +11,7 @@ import { loadCastVideoBoardState, type CastVideoNotice } from "@/lib/staff/cast-
 import { isDailyReminderPushNotice, loadActiveStaffPushNotice, type StaffPushNotice } from "@/lib/staff/push-notices";
 import { isYardPushCastNotice } from "@/lib/staff/yard-push-notices";
 import { getOrLoadTtlCache, setTtlCache, withTimeoutFallback } from "@/lib/server-ttl-cache";
+import type { StaffDogHandling } from "@/lib/staff/staff-handling-profiles";
 import type { LiveDog } from "@/lib/types";
 import type { CastBoardType } from "@/lib/whiteboard/cast-options";
 
@@ -42,14 +43,8 @@ export type CastLiteDog = {
   /**
    * Staff-only Fighter/Rotation row indicators. Attached at the HTTP edge when
    * canRevealFighterRotationNotice is true. Never present on lobby/public paints.
-   * Visual rendering of this field is Oakley’s CastLiteDogCard work.
    */
-  handling?: {
-    fighter: boolean;
-    rotation: boolean;
-    summary: string | null;
-    detail: string | null;
-  } | null;
+  handling?: StaffDogHandling | null;
 };
 
 export type CastLitePushNotice = {

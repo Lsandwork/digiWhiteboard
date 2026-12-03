@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bell, CalendarDays, Clock3, MessageSquare, PawPrint, RefreshCw, TriangleAlert } from "lucide-react";
+import { Bell, CalendarDays, Clock3, MessageSquare, PawPrint, TriangleAlert } from "lucide-react";
+import { GingrHandlingIcon } from "@/components/board/GingrHandlingIcon";
 import { formatBoardTime } from "@/lib/board-utils";
 import { toDisplayPhotoUrl } from "@/lib/gingr-photo-display";
 import {
@@ -126,13 +127,13 @@ function AlertCard({
             <div className={styles.badges}>
               {dog.fighter ? (
                 <span className={`${styles.badge} ${styles.badgeFighter}`}>
-                  <PawPrint aria-hidden />
+                  <GingrHandlingIcon className={dog.fighterIconClass} title={dog.fighterIconTitle} />
                   FIGHTER
                 </span>
               ) : null}
               {dog.rotation ? (
                 <span className={`${styles.badge} ${styles.badgeRotation}`}>
-                  <RefreshCw aria-hidden />
+                  <GingrHandlingIcon className={dog.rotationIconClass} title={dog.rotationIconTitle} />
                   ROTATION
                 </span>
               ) : null}

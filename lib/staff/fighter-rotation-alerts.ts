@@ -84,6 +84,10 @@ export function buildFighterRotationDogNotice(input: {
   photoUrl?: string | null;
   fighter: boolean;
   rotation: boolean;
+  fighterIconClass?: string | null;
+  fighterIconTitle?: string | null;
+  rotationIconClass?: string | null;
+  rotationIconTitle?: string | null;
   comments: FighterRotationDogNotice["comments"];
   nowMs?: number;
 }): FighterRotationDogNotice {
@@ -94,6 +98,10 @@ export function buildFighterRotationDogNotice(input: {
     photoUrl: safeFighterPhotoUrl(input.photoUrl),
     fighter: input.fighter,
     rotation: input.rotation,
+    fighterIconClass: input.fighter ? input.fighterIconClass ?? null : null,
+    fighterIconTitle: input.fighter ? input.fighterIconTitle ?? null : null,
+    rotationIconClass: input.rotation ? input.rotationIconClass ?? null : null,
+    rotationIconTitle: input.rotation ? input.rotationIconTitle ?? null : null,
     comments: input.comments,
     startedAt: new Date(nowMs).toISOString(),
     expiresAt: new Date(nowMs + FIGHTER_ROTATION_DURATION_MS).toISOString()
@@ -217,7 +225,11 @@ export async function evaluateFighterRotationAlertForCheckIn(
     animalId: arrivingAnimalId,
     fighter: instructions.fighter,
     rotation: instructions.rotation,
-    comments: instructions.comments
+    comments: instructions.comments,
+    fighterIconClass: instructions.fighterIconClass,
+    fighterIconTitle: instructions.fighterIconTitle,
+    rotationIconClass: instructions.rotationIconClass,
+    rotationIconTitle: instructions.rotationIconTitle
   }).catch(() => undefined);
 
   const incoming = buildFighterRotationDogNotice({
@@ -226,6 +238,10 @@ export async function evaluateFighterRotationAlertForCheckIn(
     photoUrl: knownProfilePhoto(arrivingAnimalId, dog.photo_url),
     fighter: instructions.fighter,
     rotation: instructions.rotation,
+    fighterIconClass: instructions.fighterIconClass,
+    fighterIconTitle: instructions.fighterIconTitle,
+    rotationIconClass: instructions.rotationIconClass,
+    rotationIconTitle: instructions.rotationIconTitle,
     comments: instructions.comments
   });
 

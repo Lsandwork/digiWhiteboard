@@ -230,8 +230,11 @@ const whiteboard: WhiteboardStateResponse = {
         handling: {
           fighter: true,
           rotation: true,
-          summary: "Keep separate from Buddy during yard rotations",
-          detail: null
+          instruction: "Keep separate from Buddy during yard rotations",
+          fighterIconClass: null,
+          fighterIconTitle: null,
+          rotationIconClass: null,
+          rotationIconTitle: null
         }
       }
     ],
@@ -275,7 +278,7 @@ if (authorizedDisplay.payload.boardType === "staff") {
   assert.equal(authorizedDisplay.payload.activePushNotice?.message, frMessage);
   assert.equal(authorizedDisplay.payload.checkingInDogs[0]?.handling?.fighter, true);
   assert.equal(authorizedDisplay.payload.checkingInDogs[0]?.handling?.rotation, true);
-  assert.match(String(authorizedDisplay.payload.checkingInDogs[0]?.handling?.summary ?? ""), /Keep separate from Buddy/);
+  assert.match(String(authorizedDisplay.payload.checkingInDogs[0]?.handling?.instruction ?? ""), /Keep separate from Buddy/);
 }
 
 const staffProjected = projectWhiteboardStateResponse(whiteboard, "staff");
