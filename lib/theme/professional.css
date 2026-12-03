@@ -256,6 +256,10 @@ html[data-theme="light"] .admin-mobile-tabbar__item.is-active {
   color: #168ff0;
 }
 
+html[data-theme="light"] .admin-mobile-tabbar__item--brecken.is-active {
+  color: #7c3aed;
+}
+
 html[data-theme="light"] .admin-board-subnav__item {
   border-color: #dce8f2;
   background: #ffffff;
