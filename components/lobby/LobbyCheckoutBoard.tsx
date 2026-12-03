@@ -18,12 +18,10 @@ import {
   BOARD_CHECKOUT_POLL_MS,
   BOARD_FAST_FETCH_TIMEOUT_MS,
   BOARD_FULL_SYNC_POLL_MS,
-  LOBBY_REALTIME_DEBOUNCE_MS,
   BOARD_SETTINGS_POLL_MS,
   EMPTY_BASKET_CONFIRM_POLLS,
   clampCheckoutPollMs
 } from "@/lib/board-checkout-merge";
-import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
 import { useInFlightPoll } from "@/hooks/useInFlightPoll";
 import { useLobbyCheckoutSpotlight } from "@/hooks/useLobbyCheckoutSpotlight";
 import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
@@ -49,7 +47,6 @@ import {
   userFacingCheckoutMessage
 } from "@/lib/lobby/validate";
 import { rememberLobbyBoardHealthyState } from "@/components/lobby/LobbyErrorBoundary";
-import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { useLobbyCheckoutTimers } from "@/hooks/useLobbyCheckoutTimers";
 import { useCastKeeperContext } from "@/hooks/useCastKeeper";
 import { useDisplaySync } from "@/hooks/useDisplaySync";
@@ -441,12 +438,6 @@ export function LobbyCheckoutBoard({
     };
   }, []);
 
-  const debouncedRefreshCheckouts = useDebouncedCallback(() => {
-    // Bypass the short server cache after a DB event so the event-triggered
-    // refresh cannot receive the snapshot from just before the dog appeared.
-    void loadFastLobbyCheckouts({ fresh: true });
-  }, LOBBY_REALTIME_DEBOUNCE_MS);
-
   useEffect(() => {
     // Cast/remote displays need the same quick fallback as direct boards when
     // Realtime is unavailable. The API's short TTL still deduplicates callers.
@@ -466,47 +457,6 @@ export function LobbyCheckoutBoard({
     return () => metaTimer();
   }, [castKeeperMode, loadLobbyMeta]);
 
-  useEffect(() => withBrowserSupabase((supabase) => {
-    if (!supabase) return;
-
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    let reconnectTimer: number | null = null;
-    let reconnectDelayMs = 5_000;
-    let cancelled = false;
-
-    const subscribe = () => {
-      if (cancelled) return;
-
-      channel = supabase
-        .channel(`lobby-live-transition-dogs-${castKeeperMode ? "cast" : "board"}-${Date.now()}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "live_transition_dogs" }, () => {
-          debouncedRefreshCheckouts();
-        })
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED") {
-            reconnectDelayMs = 5_000;
-            return;
-          }
-
-          if (castKeeperMode) {
-            if (reconnectTimer) window.clearTimeout(reconnectTimer);
-            reconnectTimer = window.setTimeout(() => {
-              if (channel) void supabase.removeChannel(channel);
-              subscribe();
-            }, reconnectDelayMs);
-            reconnectDelayMs = Math.min(reconnectDelayMs * 2, 60_000);
-          }
-        });
-    };
-
-    subscribe();
-
-    return () => {
-      cancelled = true;
-      if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      if (channel) void supabase.removeChannel(channel);
-    };
-  }), [castKeeperMode, debouncedRefreshCheckouts]);
 
   const displayCheckouts = useMemo(() => stabilizeLobbyCheckoutsResponse(checkouts), [checkouts]);
   const { featured, queue, hasCheckout } = useLobbyCheckoutTimers(displayCheckouts, nowMs);

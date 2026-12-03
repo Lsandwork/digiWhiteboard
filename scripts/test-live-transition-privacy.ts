@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { chooseReusableTransitionDog, isUniqueViolation, withFastPathDisplay } from "../lib/gingr-checkout-reuse";
 import { LIVE_TRANSITION_DOGS_PUBLIC_COLUMNS, sanitizeLiveTransitionRawPayload } from "../lib/live-transition-public";
 
 const root = process.cwd();
@@ -128,5 +129,29 @@ assert.equal(
 assert.equal(JSON.stringify(input).includes("pii-email-marker"), true, "input payload is not mutated");
 assert.equal(sanitizeLiveTransitionRawPayload(null), null);
 assert.equal(sanitizeLiveTransitionRawPayload(["not-a-record"]), null);
+
+const boardClient = readFileSync(resolve(root, "components/BoardClient.tsx"), "utf8");
+const lobbyBoard = readFileSync(resolve(root, "components/lobby/LobbyCheckoutBoard.tsx"), "utf8");
+const castState = readFileSync(resolve(root, "hooks/useWhiteboardCastState.ts"), "utf8");
+for (const source of [boardClient, lobbyBoard, castState]) {
+  assert.equal(source.includes('table: "live_transition_dogs"'), false);
+}
+
+const hidden = {
+  hidden: true,
+  display_status: "removed" as const,
+  display_until: null,
+  status_started_at: null,
+  completed_at: null,
+  current_status: "checking_out",
+  gingr_reservation_id: "res-1"
+};
+assert.equal(chooseReusableTransitionDog(hidden, "res-1"), hidden);
+assert.equal(chooseReusableTransitionDog(hidden, "res-2"), null);
+const kept = withFastPathDisplay({ animal_name: "Atlas", hidden: false }, hidden, "checking_out", new Date());
+assert.equal("hidden" in kept, false);
+assert.equal("display_until" in kept, false);
+assert.equal(isUniqueViolation({ code: "23505" }), true);
+assert.equal(isUniqueViolation({ code: "42501" }), false);
 
 console.log("live transition privacy checks passed");
