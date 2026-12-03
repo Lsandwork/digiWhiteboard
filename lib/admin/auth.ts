@@ -2,8 +2,8 @@ import bcrypt from "bcryptjs";
 import { timingSafeEqual } from "crypto";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { findAdminUsersForLogin, verifyAdminUserPassword, type AdminUserRecord } from "@/lib/admin/users";
-import { DEMO_PASSWORD, findDemoAccount } from "@/lib/demo/constants";
-import { isDemoIdentity, isDemoModeEnabled } from "@/lib/demo/policy";
+import { findDemoAccount } from "@/lib/demo/constants";
+import { isDemoIdentity, isDemoModeEnabled, isProductionRuntime } from "@/lib/demo/policy";
 
 /** Canonical Super Admin identity (Lonnie Sandoval). */
 export const SUPER_ADMIN_EMAIL = "lonnie@fitdog.com";
@@ -118,23 +118,37 @@ async function lookupLoginUsers(emails: string[], timeoutMs = AUTH_QUERY_TIMEOUT
   return withTimeout(findAdminUsersForLogin(supabase, emails), timeoutMs, "admin user lookup");
 }
 
+/** Local sandbox only. Production never reads this, and the value is not in the repo. */
+function demoEnvPasswordMatches(password: string) {
+  if (isProductionRuntime() || !isDemoModeEnabled()) return false;
+  const configured = process.env.RUFFOPS_DEMO_PASSWORD;
+  if (!configured?.trim()) return false;
+  return safeEqual(password, configured);
+}
+
 export async function verifyAdminCredentials(username: string, password: string): Promise<AdminAuthResult> {
   const normalized = username.trim().toLowerCase();
 
-  const demoAccount = findDemoAccount(normalized);
-  if (isDemoIdentity({ email: normalized }) && !isDemoModeEnabled()) {
+  if (isDemoIdentity({ email: normalized })) {
+    // Reject before any database lookup. Production fails here even when the
+    // flag is "enabled" or an env password is present. A disabled flag is not
+    // the control that keeps production closed.
+    if (isProductionRuntime() || !isDemoModeEnabled()) {
+      return { ok: false, email: normalized, source: "demo" };
+    }
+    const demoAccount = findDemoAccount(normalized);
+    if (demoAccount && demoEnvPasswordMatches(password)) {
+      return {
+        ok: true,
+        email: demoAccount.email,
+        role: demoAccount.role,
+        demoRole: demoAccount.role,
+        forcePasswordChange: false,
+        isDemo: true,
+        source: "demo"
+      };
+    }
     return { ok: false, email: normalized, source: "demo" };
-  }
-  if (demoAccount && safeEqual(password, DEMO_PASSWORD)) {
-    return {
-      ok: true,
-      email: demoAccount.email,
-      role: demoAccount.role,
-      demoRole: demoAccount.role,
-      forcePasswordChange: false,
-      isDemo: true,
-      source: "demo"
-    };
   }
 
   const envValid = isSuperAdminLoginAlias(normalized) ? await envPasswordMatches(password) : false;
@@ -161,7 +175,7 @@ export async function verifyAdminCredentials(username: string, password: string)
   try {
     const users = await lookupLoginUsers(loginLookupEmails(normalized));
     const dbUser = pickLoginUser(users, normalized);
-    if (dbUser && isDemoIdentity({ email: dbUser.email }) && !isDemoModeEnabled()) {
+    if (dbUser && isDemoIdentity({ email: dbUser.email })) {
       return { ok: false, email: normalized, source: "database" };
     }
     if (dbUser && (await verifyAdminUserPassword(dbUser, password))) {
