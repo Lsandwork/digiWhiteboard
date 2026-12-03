@@ -21,7 +21,6 @@ const PRIMARY: TabDef[] = [
       "ops_command_center",
       "front_desk_command",
       "yard_command",
-      "overnight_command",
       "overview",
       "checklist",
       "handler_shift_entry",

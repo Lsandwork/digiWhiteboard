@@ -2,7 +2,7 @@
 
 ## Architecture reminder
 - Gingr owns customers, pets, reservations, packages, payments.
-- RuffOps owns operational state, tasks, events, notifications, audit, overnight rounds, handoffs.
+- RuffOps owns operational state, tasks, events, notifications, audit, and handoffs.
 
 ## Enforced / in place
 - Server-side RBAC via `requirePermission` / `hasPermission` and tab permission maps.
