@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Camera, Square, Video, X } from "lucide-react";
+import { MAX_VIDEO_CLIP_SECONDS } from "@/lib/brecken/media-policy";
 
 const videoFormats = ["video/mp4", "video/webm;codecs=vp8,opus", "video/webm"];
 const cameraErrors: Record<string, string> = {
@@ -9,7 +10,7 @@ const cameraErrors: Record<string, string> = {
   NotFoundError: "No camera or microphone was found. You can still choose a file.",
   NotReadableError: "The camera or microphone is busy. Close any other app using it and try again.",
 };
-const RECORDING_LIMIT_MS = 30_000;
+const RECORDING_LIMIT_MS = MAX_VIDEO_CLIP_SECONDS * 1000;
 
 export function BreckenCapture({ mode, onClose, onFile }: {
   mode: "photo" | "video";
@@ -115,7 +116,7 @@ export function BreckenCapture({ mode, onClose, onFile }: {
   return <dialog ref={dialog} className="bk-capture" aria-labelledby="bk-capture-title" onCancel={onClose}>
     <header><h3 id="bk-capture-title">{mode === "photo" ? "Take Photo" : "Record Video"}</h3><button type="button" onClick={onClose} aria-label="Close camera"><X /></button></header>
     <video ref={preview} autoPlay playsInline muted onLoadedMetadata={() => setReady(true)} aria-label="Live camera preview" />
-    {error ? <p role="alert">{error}</p> : <p role="status">{!ready ? "Waiting for camera permission…" : recording ? "Recording · up to 30 seconds" : mode === "video" ? "Record up to 30 seconds." : "Position the dog in the camera frame."}</p>}
+    {error ? <p role="alert">{error}</p> : <p role="status">{!ready ? "Waiting for camera permission…" : recording ? `Recording · up to ${MAX_VIDEO_CLIP_SECONDS} seconds` : mode === "video" ? `Record up to ${MAX_VIDEO_CLIP_SECONDS} seconds.` : "Position the dog in the camera frame."}</p>}
     <footer><button type="button" onClick={onClose}>Cancel</button>
       <button type="button" disabled={!ready || Boolean(error)} onClick={mode === "photo" ? takePhoto : recordOrStop}>
         {mode === "photo" ? <><Camera /> Capture photo</> : recording ? <><Square /> Stop recording</> : <><Video /> Start recording</>}
