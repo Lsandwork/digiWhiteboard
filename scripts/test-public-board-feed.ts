@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { toPublicBoardDog, toPublicLiveBoardResponse, toPublicRawPayload, toStaffBoardDog } from "../lib/board-public-dog";
+import { toDisplayDogId, toPublicBoardDog, toPublicLiveBoardResponse, toPublicRawPayload, toStaffBoardDog } from "../lib/board-public-dog";
+import { projectWhiteboardStateResponse } from "../lib/whiteboard/public-state";
+import type { CastLiteDog, WhiteboardStateResponse } from "../lib/whiteboard/state";
 import { resolveDogPhotoUrl } from "../lib/board-utils";
 import { isFastWebhookTransition } from "../lib/board-checkout-merge";
 import { getCheckoutFilterReason, getCheckoutPromptKey, getCheckoutPromptTimestamp, isPromptedCheckoutDog } from "../lib/checkout-prompt";
@@ -81,7 +83,9 @@ assert.equal("raw_payload" in publicDog, false, "public board dog omits the Ging
 assert.equal("owner_name" in publicDog, false);
 assert.equal("notes" in publicDog, false);
 assert.equal("flags" in publicDog, false);
-assert.equal("id" in publicDog, false);
+assert.equal(publicDog.id, toDisplayDogId(["dog-1", "res-1", "animal-1", "Atlas"]));
+assert.notEqual(publicDog.id, "dog-1");
+assert.ok(!publicDog.id.includes("res-1") && !publicDog.id.includes("animal-1"), "display id hides internal ids");
 assert.equal("gingr_reservation_id" in publicDog, false);
 assert.equal("gingr_animal_id" in publicDog, false);
 assert.equal("room" in publicDog, false);
@@ -147,5 +151,96 @@ assert.ok(!responseJson.includes("Victoria"), "public live-board response omits 
 assert.ok(!responseJson.includes("raw_payload"), "public live-board response omits the Gingr payload");
 assert.equal(response.counts.total, 2);
 assert.ok(JSON.stringify(original).includes("sig-abc123"), "input row is not mutated");
+assert.equal(response.checking_out[0]?.id.startsWith("d_"), true);
+
+const whiteboard: WhiteboardStateResponse = {
+  version: "abc123version",
+  updatedAt: "2026-07-01T12:00:00.000Z",
+  boardType: "staff",
+  syncRevision: 4,
+  payload: {
+    boardType: "staff",
+    checkingInDogs: [
+      {
+        id: "dog-row-secret",
+        gingr_animal_id: "animal-77",
+        animal_name: "Atlas",
+        owner_name: "Victoria",
+        photo_url: "https://cdn.gingrapp.com/a/atlas.jpg",
+        room: "Front Desk",
+        display_status: "checking_in",
+        status_started_at: "2026-07-01T12:00:00.000Z",
+        display_until: "2026-07-01T12:10:00.000Z",
+        notes: "Takes medication twice daily",
+        hidden: true,
+        last_seen_from_gingr_at: "2026-07-01T12:00:00.000Z",
+        raw_payload: { owner_email: "owner@example.com", stripe_customer_id: "cus_secret_035" },
+        gingr_reservation_id: "res-77"
+      } as CastLiteDog
+    ],
+    checkingOutDogs: [],
+    activePushNotice: null,
+    activeGroomingPush: {
+      id: "groom-row-secret",
+      dog_id: "dog-row-secret",
+      dog_name: "Atlas",
+      dog_photo_url: "https://cdn.gingrapp.com/a/atlas.jpg",
+      owner_name: "Victoria",
+      owner_initial: "V",
+      service: "Bath",
+      groomer_name: "Avery",
+      action: "Ready",
+      notes: "grooming note about medication",
+      user_notes: "Call 555-0100 about the card",
+      safety_tags: ["chicken allergy"],
+      requested_at: "2026-07-01T12:00:00.000Z",
+      expires_at: "2026-07-01T13:00:00.000Z",
+      gingr_display_status: "checked_in"
+    },
+    activeDailyReminder: null,
+    activeVideoPush: null,
+    footerMessage: "Welcome",
+    lastUpdated: "2026-07-01T12:00:00.000Z"
+  }
+};
+
+const publicBoard = projectWhiteboardStateResponse(whiteboard, "public");
+const publicBoardJson = JSON.stringify(publicBoard);
+for (const marker of ["Victoria", "Front Desk", "dog-row-secret", "animal-77", "res-77", "groom-row-secret", "owner@example.com", "cus_secret_035", "Takes medication twice daily", "grooming note", "user_notes", "555-0100", "chicken allergy"]) {
+  assert.ok(!publicBoardJson.includes(marker), `public whiteboard state must not include ${marker}`);
+}
+assert.equal(publicBoard.payload.boardType, "staff");
+if (publicBoard.payload.boardType === "staff") {
+  const painted = publicBoard.payload.checkingInDogs[0];
+  assert.equal(painted.animal_name, "Atlas");
+  assert.equal(painted.photo_url, "https://cdn.gingrapp.com/a/atlas.jpg");
+  assert.equal(painted.display_status, "checking_in");
+  assert.equal(painted.status_started_at, "2026-07-01T12:00:00.000Z");
+  assert.ok(painted.id.startsWith("d_"));
+  assert.equal("owner_name" in painted, false);
+  assert.equal("room" in painted, false);
+  assert.equal("gingr_animal_id" in painted, false);
+  assert.equal("raw_payload" in painted, false);
+  assert.equal("notes" in painted, false);
+  const grooming = publicBoard.payload.activeGroomingPush;
+  assert.ok(grooming);
+  assert.equal(grooming.dog_name, "Atlas");
+  assert.equal(grooming.service, "Bath");
+  assert.equal("notes" in grooming, false);
+  assert.equal("user_notes" in grooming, false);
+  assert.equal("owner_name" in grooming, false);
+  assert.equal("dog_id" in grooming, false);
+  assert.equal("safety_tags" in grooming, false);
+}
+
+const staffBoard = projectWhiteboardStateResponse(whiteboard, "staff");
+if (staffBoard.payload.boardType === "staff") {
+  const staffPainted = staffBoard.payload.checkingInDogs[0];
+  assert.equal(staffPainted.id, "dog-row-secret");
+  assert.equal(staffPainted.owner_name, "Victoria");
+  assert.equal(staffPainted.room, "Front Desk");
+  assert.equal(staffBoard.payload.activeGroomingPush?.notes, "grooming note about medication");
+}
+assert.ok(JSON.stringify(whiteboard).includes("Victoria"), "whiteboard input is not mutated");
 
 console.log("public board feed tests passed");
