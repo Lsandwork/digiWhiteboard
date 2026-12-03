@@ -119,6 +119,10 @@ for (const file of ["instrumentation-client.ts", "sentry.server.config.ts", "sen
   assert.equal(source.includes("scrubSentryEvent"), true, `${file} scrubs events`);
   assert.equal(source.includes("sendDefaultPii: false"), true, `${file} disables default PII`);
 }
+const worker = readFileSync(new URL("../custom-worker.ts", import.meta.url), "utf8");
+assert.equal(worker.includes("scrubSentryEvent"), true, "worker scrubs events");
+assert.equal(worker.includes("scrubSentryBreadcrumb"), true, "worker scrubs breadcrumbs");
+assert.equal(worker.includes("userInfo: false"), true, "worker does not collect user info");
 const server = readFileSync(new URL("../sentry.server.config.ts", import.meta.url), "utf8");
 assert.equal(server.includes("includeLocalVariables: false"), true, "server does not attach local variables");
 const client = readFileSync(new URL("../instrumentation-client.ts", import.meta.url), "utf8");

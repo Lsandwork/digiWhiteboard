@@ -1,6 +1,7 @@
 // @ts-expect-error OpenNext generates this module before Wrangler bundles the Worker.
 import handler from "./.open-next/worker.js";
 import * as Sentry from "@sentry/cloudflare";
+import { scrubSentryBreadcrumb, scrubSentryEvent } from "./lib/sentry-scrub";
 
 export { FitdogBrowserBudget } from "./browser-budget-do";
 
@@ -29,6 +30,15 @@ export default Sentry.withSentry(
     enabled: Boolean(env.SENTRY_DSN),
     environment: env.ENVIRONMENT,
     tracesSampleRate: 0.1,
+    beforeSend(event) {
+      return scrubSentryEvent(event);
+    },
+    beforeSendTransaction(event) {
+      return scrubSentryEvent(event);
+    },
+    beforeBreadcrumb(breadcrumb) {
+      return scrubSentryBreadcrumb(breadcrumb);
+    },
     dataCollection: {
       userInfo: false,
       cookies: false,
