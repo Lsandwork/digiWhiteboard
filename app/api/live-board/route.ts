@@ -6,6 +6,7 @@ import { resolveDogPhotoUrl } from "@/lib/board-utils";
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { liveBoardAudienceFromSession } from "@/lib/board-audience";
 import { projectLiveBoardResponse, toPublicBoardError } from "@/lib/board-public-dog";
+import { projectBoardWithStaffHandling } from "@/lib/staff/staff-handling-profiles";
 import {
   buildGingrCheckoutKeySet,
   includePromptedCheckoutInBoard,
@@ -454,7 +455,8 @@ export async function GET(request: Request) {
       checkingOut: response.checking_out.length
     });
     // service_role reads notes, flags, and the Gingr record. Project at the HTTP edge so the cache can serve both audiences.
-    return NextResponse.json(projectLiveBoardResponse(response, audience), {
+    const projected = await projectBoardWithStaffHandling(request, response, projectLiveBoardResponse(response, audience));
+    return NextResponse.json(projected, {
       headers: { "cache-control": "private, no-store, max-age=0" }
     });
   } catch (error) {
@@ -464,7 +466,11 @@ export async function GET(request: Request) {
     debugBoardLog(debugBoard, "live-board failed", { error: message, hasLastGood: Boolean(lastGood) });
     if (lastGood) {
       return NextResponse.json(
-        projectLiveBoardResponse({ ...lastGood, stale: true, error: message }, audience),
+        await projectBoardWithStaffHandling(
+          request,
+          lastGood,
+          projectLiveBoardResponse({ ...lastGood, stale: true, error: message }, audience)
+        ),
         { status: 200, headers: { "cache-control": "private, max-age=1" } }
       );
     }

@@ -1,6 +1,7 @@
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { liveBoardAudienceFromSession } from "@/lib/board-audience";
-import { hasStaffDisplayCredential } from "@/lib/staff/staff-display-credential";
+import { readStaffDisplayCookie } from "@/lib/staff/staff-display-credential";
+import { isStaffDisplayEnrollmentActive } from "@/lib/staff/staff-display-enrollment";
 import {
   isFighterRotationNotice,
   parseFighterRotationNotice
@@ -24,13 +25,16 @@ export function noticeCarriesFighterRotationPrivatePayload(input: {
 }
 
 /**
- * A validated staff session, or the HttpOnly staff-display cookie.
- * Origin, Referer, Sec-Fetch-*, hostname, and query parameters do not authorize.
+ * A validated staff session, or an HttpOnly staff-display cookie whose
+ * enrollment is still active. The device secret, device id, Origin, Referer,
+ * Sec-Fetch-*, hostname, user agent, and query parameters do not authorize.
  */
-export function canRevealFighterRotationNotice(request: Request) {
+export async function canRevealFighterRotationNotice(request: Request) {
   const session = getAdminSessionFromRequest(request);
   if (liveBoardAudienceFromSession(session) === "staff") return true;
-  return hasStaffDisplayCredential(request);
+  const cookie = readStaffDisplayCookie(request);
+  if (!cookie) return false;
+  return isStaffDisplayEnrollmentActive(cookie.eid);
 }
 
 /** Drop the private notice entirely when the caller is not authorized. */

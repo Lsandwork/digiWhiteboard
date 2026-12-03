@@ -101,21 +101,6 @@ export async function markDisplayCommandsDelivered(
   if (error) throw error;
 }
 
-/** Type and age only. The device id is not returned. */
-export async function readDisplayDeviceInstall(supabase: SupabaseClient, deviceId: string) {
-  const { data, error } = await supabase
-    .from("display_devices")
-    .select("display_type, created_at")
-    .eq("id", deviceId)
-    .maybeSingle();
-  if (error || !data) return null;
-  const row = data as { display_type?: unknown; created_at?: unknown };
-  return {
-    displayType: typeof row.display_type === "string" ? row.display_type : null,
-    createdAt: typeof row.created_at === "string" ? row.created_at : null
-  };
-}
-
 export async function listDisplayDevices(supabase: SupabaseClient, displayType?: DisplayType) {
   let query = supabase.from("display_devices").select("*").order("last_seen_at", { ascending: false }).limit(100);
   if (displayType) query = query.eq("display_type", displayType);

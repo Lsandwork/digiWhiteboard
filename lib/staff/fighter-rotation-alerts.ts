@@ -16,6 +16,7 @@ import {
   type FighterRotationDogNotice
 } from "@/lib/staff/fighter-rotation-notice";
 import { upsertFighterRotationNoticeState, type StaffPushNoticeInput } from "@/lib/staff/push-notices";
+import { saveStaffHandlingProfile } from "@/lib/staff/staff-handling-profiles";
 import type { LiveDog } from "@/lib/types";
 
 type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServiceSupabase>;
@@ -211,6 +212,13 @@ export async function evaluateFighterRotationAlertForCheckIn(
   if (!instructions) {
     return { alerted: false as const, reason: "no_fighter_rotation_icon" as const, iconCount: icons.length };
   }
+
+  await saveStaffHandlingProfile(supabase, {
+    animalId: arrivingAnimalId,
+    fighter: instructions.fighter,
+    rotation: instructions.rotation,
+    comments: instructions.comments
+  }).catch(() => undefined);
 
   const incoming = buildFighterRotationDogNotice({
     animalId: arrivingAnimalId,

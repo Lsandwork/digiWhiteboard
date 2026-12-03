@@ -80,7 +80,7 @@ export async function GET(request: Request) {
     const body = projectWhiteboardStateResponseForRequest(
       state,
       audience,
-      canRevealFighterRotationNotice(request)
+      await canRevealFighterRotationNotice(request)
     );
 
     if (ifNoneMatch && ifNoneMatch === state.version) {
@@ -118,7 +118,7 @@ export async function GET(request: Request) {
       const projected = projectWhiteboardStateResponseForRequest(
         lastGood,
         audience,
-        canRevealFighterRotationNotice(request)
+        await canRevealFighterRotationNotice(request)
       );
       return NextResponse.json(
         {

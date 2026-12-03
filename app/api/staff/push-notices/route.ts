@@ -16,9 +16,10 @@ export async function GET(request: Request) {
       const supabase = getServiceSupabase();
       return loadActiveStaffPushNotice(supabase, { mutate: false });
     });
+    const reveal = await canRevealFighterRotationNotice(request);
     return NextResponse.json(
       {
-        activeNotice: gateFighterRotationNotice(activeNotice, canRevealFighterRotationNotice(request)),
+        activeNotice: gateFighterRotationNotice(activeNotice, reveal),
         healthy: true
       },
       { headers: { "cache-control": "private, max-age=2, stale-while-revalidate=8" } }
