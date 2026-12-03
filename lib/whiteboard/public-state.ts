@@ -1,5 +1,6 @@
 import { toDisplayDogId, toPublicNoticeText } from "@/lib/board-public-dog";
 import type { LiveBoardAudience } from "@/lib/board-audience";
+import { gateFighterRotationNotice } from "@/lib/staff/fighter-rotation-privacy";
 import type {
   CastLiteDog,
   CastLiteGroomingPush,
@@ -126,23 +127,26 @@ function audienceList(value: unknown, audience: LiveBoardAudience) {
 }
 
 /** Push notices and daily reminders. Extra keys such as notes and raw payloads are not copied. */
-function projectPushNotice(notice: NoticeSource, audience: LiveBoardAudience): CastLitePushNotice {
+function projectPushNotice(notice: NoticeSource, audience: LiveBoardAudience): CastLitePushNotice | null {
+  // Email/phone scrubbing is not enough for FRNOTICE animal ids and handling comments.
+  const gated = gateFighterRotationNotice(notice, audience === "staff");
+  if (!gated) return null;
   return {
-    id: noticeId(notice.id),
-    title: noticeText(notice.title, audience) ?? "",
-    message: noticeText(notice.message, audience),
-    image_url: stringOrNull(notice.image_url),
-    priority: pushPriority(notice.priority),
-    display_mode: pushDisplayMode(notice.display_mode),
-    notice_type: pushNoticeType(notice.notice_type),
-    complaint_category: complaintCategory(notice.complaint_category),
-    dog_handler_name: noticeText(notice.dog_handler_name, audience),
-    expires_at: stringOrNull(notice.expires_at),
-    is_daily_reminder: notice.is_daily_reminder === true,
-    daily_reminder_scheduled_time: stringOrNull(notice.daily_reminder_scheduled_time),
-    daily_reminder_audience: audienceList(notice.daily_reminder_audience, audience),
-    daily_reminder_sent_by_name: noticeText(notice.daily_reminder_sent_by_name, audience),
-    daily_reminder_footer: noticeText(notice.daily_reminder_footer, audience)
+    id: noticeId(gated.id),
+    title: noticeText(gated.title, audience) ?? "",
+    message: noticeText(gated.message, audience),
+    image_url: stringOrNull(gated.image_url),
+    priority: pushPriority(gated.priority),
+    display_mode: pushDisplayMode(gated.display_mode),
+    notice_type: pushNoticeType(gated.notice_type),
+    complaint_category: complaintCategory(gated.complaint_category),
+    dog_handler_name: noticeText(gated.dog_handler_name, audience),
+    expires_at: stringOrNull(gated.expires_at),
+    is_daily_reminder: gated.is_daily_reminder === true,
+    daily_reminder_scheduled_time: stringOrNull(gated.daily_reminder_scheduled_time),
+    daily_reminder_audience: audienceList(gated.daily_reminder_audience, audience),
+    daily_reminder_sent_by_name: noticeText(gated.daily_reminder_sent_by_name, audience),
+    daily_reminder_footer: noticeText(gated.daily_reminder_footer, audience)
   };
 }
 
@@ -194,5 +198,33 @@ export function projectWhiteboardStateResponse(
     boardType: state.boardType,
     syncRevision: state.syncRevision,
     payload: projectStaffPayload(state.payload, audience)
+  };
+}
+
+/**
+ * Public projection strips FRNOTICE. A same-origin staff TV may still reveal it
+ * without a signed-in cookie when the request is on the staff display channel.
+ */
+export function projectWhiteboardStateResponseForRequest(
+  state: WhiteboardStateResponse,
+  audience: LiveBoardAudience,
+  revealFighterRotation: boolean
+): WhiteboardStateResponse {
+  const projected = projectWhiteboardStateResponse(state, audience);
+  if (projected.payload.boardType !== "staff" || state.payload.boardType !== "staff") return projected;
+
+  let activePushNotice = projected.payload.activePushNotice;
+  if (revealFighterRotation && audience !== "staff") {
+    const staffProjected = projectWhiteboardStateResponse(state, "staff");
+    if (staffProjected.payload.boardType === "staff") {
+      activePushNotice = staffProjected.payload.activePushNotice;
+    }
+  }
+  return {
+    ...projected,
+    payload: {
+      ...projected.payload,
+      activePushNotice: gateFighterRotationNotice(activePushNotice, revealFighterRotation)
+    }
   };
 }

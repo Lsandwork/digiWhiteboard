@@ -62,31 +62,37 @@ export function useStaffBoardOverlays(options?: {
   enabled?: boolean;
   debug?: boolean;
   pollMs?: number;
+  displayToken?: string;
 }) {
   const department = options?.department ?? "staff_whiteboard";
   const enabled = options?.enabled !== false;
   const debug = Boolean(options?.debug);
   const pollMs = options?.pollMs ?? BOARD_OVERLAY_POLL_MS;
+  const displayToken = options?.displayToken?.trim() || "";
   const [overlays, setOverlays] = useState<StaffBoardOverlaysClient>(emptyOverlays);
 
   const load = useCallback(
     async (options?: { fresh?: boolean }) => {
       if (!enabled) return;
-      const url = `/api/staff/board-overlays?department=${encodeURIComponent(department)}${debug ? "&debugBoard=1" : ""}${options?.fresh ? "&fresh=1" : ""}`;
+      const params = new URLSearchParams({ department });
+      if (debug) params.set("debugBoard", "1");
+      if (options?.fresh) params.set("fresh", "1");
+      if (displayToken) params.set("token", displayToken);
+      const url = `/api/staff/board-overlays?${params.toString()}`;
       const result = await fetchBoardJson<StaffBoardOverlaysClient>({
         url,
         timeoutMs: BOARD_OVERLAY_TIMEOUT_MS,
         debug,
         // Fresh (event-driven) loads must not be answered by the board
         // fetch cache either — they exist to observe a just-saved change.
-        cacheKey: options?.fresh ? undefined : `staff-overlays:${department}`,
+        cacheKey: options?.fresh ? undefined : `staff-overlays:${department}:${displayToken ? "tok" : "open"}`,
         keepLastGood: true
       });
       if (result.data) {
         setOverlays(result.data);
       }
     },
-    [department, debug, enabled]
+    [department, debug, displayToken, enabled]
   );
 
   useEffect(() => {

@@ -1,8 +1,10 @@
 import { Suspense } from "react";
 import { BoardRenderErrorBoundary } from "@/components/board/BoardRenderErrorBoundary";
 import { StaffBoardPageClient } from "@/components/StaffBoardPageClient";
+import { getLobbyEmbeddedDisplayToken } from "@/lib/lobby/display-token";
 
 export default function Home() {
+  const embeddedDisplayToken = getLobbyEmbeddedDisplayToken();
   return (
     <BoardRenderErrorBoundary label="Staff Board">
       <Suspense
@@ -12,7 +14,7 @@ export default function Home() {
           </div>
         }
       >
-        <StaffBoardPageClient />
+        <StaffBoardPageClient embeddedDisplayToken={embeddedDisplayToken} />
       </Suspense>
     </BoardRenderErrorBoundary>
   );

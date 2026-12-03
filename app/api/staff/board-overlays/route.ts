@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { emptyStaffBoardOverlays, loadStaffBoardOverlays } from "@/lib/staff/board-overlays";
 import { claimFreshOverlayLoad, invalidateBoardOverlayCaches } from "@/lib/board-settings-cache";
+import {
+  canRevealFighterRotationNotice,
+  gateFighterRotationNotice
+} from "@/lib/staff/fighter-rotation-privacy";
 import { debugBoardLog } from "@/lib/server-ttl-cache";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
@@ -12,6 +16,7 @@ export async function GET(request: Request) {
   const fresh = url.searchParams.get("fresh") === "1";
   const department = url.searchParams.get("department")?.trim() || "staff_whiteboard";
   const startedAt = Date.now();
+  const revealFighter = canRevealFighterRotationNotice(request);
 
   try {
     // Event-driven fetch: drop this instance's overlay caches so a change
@@ -21,12 +26,16 @@ export async function GET(request: Request) {
     // `fresh=1` requests cannot bypass that cost protection.
     if (fresh && claimFreshOverlayLoad()) invalidateBoardOverlayCaches();
     const overlays = await loadStaffBoardOverlays(getServiceSupabase(), { department });
+    const body = {
+      ...overlays,
+      activePushNotice: gateFighterRotationNotice(overlays.activePushNotice, revealFighter)
+    };
     debugBoardLog(debugBoard, "board overlays ok", {
       department,
       durationMs: Date.now() - startedAt,
       healthy: overlays.healthy
     });
-    return NextResponse.json(overlays, {
+    return NextResponse.json(body, {
       headers: {
         "cache-control": fresh ? "private, no-store, max-age=0" : "private, max-age=2, stale-while-revalidate=8"
       }
