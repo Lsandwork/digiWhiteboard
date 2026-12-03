@@ -54,6 +54,18 @@ export async function verifyBreckenFeedback(
   db: Db,
   input: { feedbackId: string; verifierUserId: string }
 ) {
+  const { data: existing, error: loadError } = await db
+    .from("brecken_feedback_events")
+    .select("id, user_id, verified")
+    .eq("id", input.feedbackId)
+    .maybeSingle();
+  if (loadError) throw new Error(loadError.message || "Unable to load feedback.");
+  if (!existing) throw new BreckenRequestError("Feedback not found.", 404);
+  if (existing.verified) throw new BreckenRequestError("Feedback already verified.", 409);
+  if (existing.user_id && String(existing.user_id) === input.verifierUserId) {
+    throw new BreckenRequestError("A second staff member must verify this feedback.", 403);
+  }
+
   const { data, error } = await db
     .from("brecken_feedback_events")
     .update({
@@ -63,7 +75,7 @@ export async function verifyBreckenFeedback(
     })
     .eq("id", input.feedbackId)
     .eq("verified", false)
-    .select("id, verified, verified_at")
+    .select("id, verified, verified_at, verified_by_user_id")
     .maybeSingle();
   if (error) throw new Error(error.message || "Unable to verify feedback.");
   if (!data) throw new BreckenRequestError("Feedback not found or already verified.", 404);

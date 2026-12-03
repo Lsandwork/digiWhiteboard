@@ -4,19 +4,31 @@ import { hasPermission } from "@/lib/admin/permissions";
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { getUserAccess } from "@/lib/admin/user-access";
 import { BreckenRequestError } from "@/lib/brecken/assessment-input";
-import { listApprovedKnowledge, proposeKnowledge } from "@/lib/brecken/knowledge";
+import { listApprovedKnowledge, listProposedKnowledge, proposeKnowledge } from "@/lib/brecken/knowledge";
 import { resolveBreckenStaffId } from "@/lib/brecken/staff-identity";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-/** Approved knowledge only — proposed Grok content is never returned here. */
+/**
+ * Default: approved knowledge only (safe for prompts/UI display).
+ * `?status=proposed` lists review queue for staff with manage_ops_tasks.
+ */
 export async function GET(request: Request) {
   const session = getAdminSessionFromRequest(request);
   if (!session) return unauthorizedAdminResponse();
   try {
     const db = getServiceSupabase();
-    await resolveBreckenStaffId(db, session);
+    const userId = await resolveBreckenStaffId(db, session);
+    const status = new URL(request.url).searchParams.get("status");
+    if (status === "proposed") {
+      const access = await getUserAccess(db, userId, session.role, session.email);
+      if (!hasPermission(access, "manage_ops_tasks")) {
+        throw new BreckenRequestError("Your role cannot view knowledge proposals.", 403);
+      }
+      const rows = await listProposedKnowledge(db, 50);
+      return NextResponse.json({ knowledge: rows }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const rows = await listApprovedKnowledge(db, 50);
     return NextResponse.json({ knowledge: rows }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

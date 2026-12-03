@@ -12,7 +12,9 @@ import { GET as getAssessment } from "../app/api/brecken/assessments/[id]/route"
 import { POST as review } from "../app/api/brecken/assessments/[id]/review/route";
 import { POST as followUp } from "../app/api/brecken/assessments/[id]/messages/route";
 import { POST as feedback } from "../app/api/brecken/assessments/[id]/feedback/route";
+import { POST as verifyFeedback } from "../app/api/brecken/feedback/[id]/verify/route";
 import { GET as getKnowledge, POST as proposeKnowledge } from "../app/api/brecken/knowledge/route";
+import { POST as reviewKnowledge } from "../app/api/brecken/knowledge/[id]/review/route";
 import { GET as getModels } from "../app/api/brecken/models/route";
 import { MAX_BRECKEN_REQUEST_BYTES } from "../lib/brecken/media-policy";
 
@@ -283,12 +285,22 @@ async function main() {
     assert.equal(models.status, 200, await models.clone().text());
     assert.ok((await models.json()).models.length >= 2);
     assert.equal((await getKnowledge(fixtureRequest("/api/brecken/knowledge"))).status, 200);
-    assert.equal((await proposeKnowledge(fixtureRequest("/api/brecken/knowledge", {
+    const proposed = await proposeKnowledge(fixtureRequest("/api/brecken/knowledge", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ slug: "limp-observe", title: "Limp observation notes", body: "Document gait changes with time of day." })
-    }))).status, 201);
+    }));
+    assert.equal(proposed.status, 201, await proposed.clone().text());
+    const proposedBody = await proposed.json();
     assert.equal(rows("brecken_knowledge_versions")[0]?.status, "proposed");
+    assert.equal((await getKnowledge(fixtureRequest("/api/brecken/knowledge?status=proposed"))).status, 200);
+    const knowledgeReview = await reviewKnowledge(fixtureRequest(`/api/brecken/knowledge/${proposedBody.id}/review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approved" })
+    }), { params: Promise.resolve({ id: proposedBody.id }) });
+    assert.equal(knowledgeReview.status, 200, await knowledgeReview.clone().text());
+    assert.equal(rows("brecken_knowledge_versions").find((row) => row.id === proposedBody.id)?.status, "approved");
     const feedbackWrite = {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -298,7 +310,12 @@ async function main() {
     assert.equal((await feedback(fixtureRequest(`/api/brecken/assessments/${saved.id}/feedback`, feedbackWrite, otherActor), { params: Promise.resolve({ id: saved.id }) })).status, 404);
     const feedbackOk = await feedback(fixtureRequest(`/api/brecken/assessments/${saved.id}/feedback`, feedbackWrite), { params: Promise.resolve({ id: saved.id }) });
     assert.equal(feedbackOk.status, 201, await feedbackOk.clone().text());
-    assert.equal((await feedbackOk.json()).verified, false);
+    const feedbackBody = await feedbackOk.json();
+    assert.equal(feedbackBody.verified, false);
+    assert.equal((await verifyFeedback(fixtureRequest(`/api/brecken/feedback/${feedbackBody.id}/verify`, { method: "POST" }, actor), { params: Promise.resolve({ id: feedbackBody.id }) })).status, 403);
+    const verified = await verifyFeedback(fixtureRequest(`/api/brecken/feedback/${feedbackBody.id}/verify`, { method: "POST" }, otherActor), { params: Promise.resolve({ id: feedbackBody.id }) });
+    assert.equal(verified.status, 200, await verified.clone().text());
+    assert.equal((await verified.json()).verified, true);
 
     const assessmentParams = { params: Promise.resolve({ id: saved.id }) };
     const path = `/api/brecken/assessments/${saved.id}`;

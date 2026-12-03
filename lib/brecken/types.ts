@@ -36,6 +36,8 @@ export type BreckenAssessmentSummary = BreckenResult & {
   focusAreas?: BreckenFocusArea[];
   status: "draft" | "analyzed" | "reviewed" | "archived";
   createdAt: string;
+  routeTier?: "lite" | "standard" | "multimodal" | "advanced" | null;
+  orchestration?: Record<string, unknown> | null;
   media: Array<{ id: string; mimeType: string; originalFilename: string | null; signedUrl: string | null }>;
   messages: BreckenConversationMessage[];
   canReview?: boolean;
