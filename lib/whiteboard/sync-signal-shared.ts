@@ -5,18 +5,14 @@
  * a notice body. Displays refetch through the allowlisted board routes; they
  * do not render this payload.
  *
- * This module does not poll. `oakley/worker-request-optimization` owns the
- * only poller (`requestPagePollerRefresh` in `lib/page-poller.ts`).
+ * This module does not poll. Each open page calls `requestWhiteboardRefresh`
+ * from `lib/whiteboard-refresh.ts`, which runs the poller already mounted
+ * for that page.
  */
 
 export const WHITEBOARD_SYNC_TOPIC = "ruffops-whiteboard-sync";
 export const WHITEBOARD_SYNC_EVENT = "refetch";
 export const WHITEBOARD_SYNC_SCOPE = "dogs" as const;
-
-/** Dog-card poller ids. Not `display-sync`: that path reloads the TV shell. */
-export const WHITEBOARD_REFETCH_POLLER_IDS = ["staff-checkouts", "lobby-checkouts"] as const;
-
-export type WhiteboardRefetchPollerId = (typeof WHITEBOARD_REFETCH_POLLER_IDS)[number];
 
 export const WHITEBOARD_SYNC_REASONS = [
   "check_in",

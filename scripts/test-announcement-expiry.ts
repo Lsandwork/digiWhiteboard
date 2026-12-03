@@ -137,7 +137,7 @@ assert.equal(shouldExpireCheckinDog(occupancy, reopenNow), false);
 assert.equal(shouldExpireCheckoutDog(occupancy, reopenNow), false);
 assert.equal(getCheckinDisplayUntilAt(occupancy, laterSeenAt, reopenNow), null);
 
-const migration = readFileSync("supabase/migrations/121_whiteboard_sync_signal.sql", "utf8");
+const migration = readFileSync("supabase/migrations/123_whiteboard_sync_signal.sql", "utf8");
 assert.match(migration, /whiteboard_sync_signal_bump/);
 assert.doesNotMatch(migration, /add table public\.live_transition_dogs/i);
 assert.doesNotMatch(migration, /grant select on table public\.whiteboard_sync_signal to anon/i);

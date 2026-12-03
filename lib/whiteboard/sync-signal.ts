@@ -1,7 +1,7 @@
 /**
  * Publish one sanitized whiteboard wake-up.
  *
- * Prefer the database function `whiteboard_sync_signal_bump` (migration 121,
+ * Prefer the database function `whiteboard_sync_signal_bump` (migration 123,
  * not applied by this branch). That function broadcasts from the write
  * transaction. Until the migration is applied, this module sends the same
  * four fields over the Realtime HTTP broadcast API.
@@ -68,7 +68,7 @@ async function broadcastWhiteboardSyncSignal(signal: WhiteboardSyncSignal) {
 
 /**
  * Wake displays. Returns whether the HTTP broadcast was accepted.
- * The database bump broadcasts inside the write when migration 121 is
+ * The database bump broadcasts inside the write when migration 123 is
  * applied. Its send is best-effort, so the HTTP message is always sent
  * too. Both carry the same revision when the bump succeeded, and the
  * client drops the duplicate.
