@@ -1,7 +1,18 @@
 import type { BreckenResult, BreckenUrgency } from "@/lib/brecken/types";
 
-const CURRENT_EMERGENCY = /\b(collapse[ds]?|unresponsive|seiz(?:ure|ing)|can(?:not|'t) breathe|difficulty breathing|severe bleeding|poison(?:ed|ing)?|heat ?stroke|bloat|gdv|choking)\b/i;
-const NEGATION = /\b(no|not|never|without|denies|denied|history of|previous(?:ly)?|last year|months ago)\b[^.!?]{0,48}\b(collapse[ds]?|unresponsive|seiz(?:ure|ing)|can(?:not|'t) breathe|difficulty breathing|severe bleeding|poison(?:ed|ing)?|heat ?stroke|bloat|gdv|choking)\b/i;
+// Lexical pre-filter only — synonyms of existing emergency categories, not a diagnosis engine.
+const EMERGENCY_TERMS =
+  "collaps(?:e|ed|es|ing)|(?:passed out|pass(?:ed)? out)|unresponsive|unconscious|won'?t wake(?: up)?|" +
+  "seiz(?:ure|ures|ing)|convuls(?:e|ed|es|ing|ion|ions)|" +
+  "can(?:not|'t) breathe|(?:difficulty|trouble|labored) breathing|(?:not|stopped) breathing|unable to breathe|gasping|" +
+  "severe bleeding|(?:heavy|profuse) bleeding|bleeding heavily|" +
+  "poison(?:ed|ing)?|heat ?stroke|bloat|gdv|chok(?:e|ed|es|ing)";
+
+const CURRENT_EMERGENCY = new RegExp(`\\b(?:${EMERGENCY_TERMS})\\b`, "i");
+const NEGATION = new RegExp(
+  `\\b(?:no|not|never|without|denies|denied|history of|previous(?:ly)?|last year|months ago)\\b[^.!?]{0,48}\\b(?:${EMERGENCY_TERMS})\\b`,
+  "i"
+);
 
 export function emergencyUrgency(concern: string): BreckenUrgency | null {
   const normalized = concern.trim();

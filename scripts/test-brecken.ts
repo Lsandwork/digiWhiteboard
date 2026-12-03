@@ -12,8 +12,22 @@ import { validateBreckenMedia } from "../lib/brecken/storage";
 
 async function main() {
   assert.equal(emergencyUrgency("She collapsed and is having trouble breathing now."), "emergency");
+  assert.equal(emergencyUrgency("Dog is having trouble breathing"), "emergency");
+  assert.equal(emergencyUrgency("Multiple seizures tonight"), "emergency");
+  assert.equal(emergencyUrgency("Collapsing in the yard"), "emergency");
+  assert.equal(emergencyUrgency("Not breathing"), "emergency");
+  assert.equal(emergencyUrgency("Stopped breathing after the walk"), "emergency");
+  assert.equal(emergencyUrgency("Won't wake up"), "emergency");
+  assert.equal(emergencyUrgency("Unconscious on the floor"), "emergency");
+  assert.equal(emergencyUrgency("Passed out suddenly"), "emergency");
+  assert.equal(emergencyUrgency("Gasping for air"), "emergency");
+  assert.equal(emergencyUrgency("Bleeding heavily from a cut"), "emergency");
+  assert.equal(emergencyUrgency("Choked on a toy and is still struggling"), "emergency");
   assert.equal(emergencyUrgency("No collapse today; there was a seizure months ago."), null);
   assert.equal(emergencyUrgency("History of bloat, currently comfortable."), null);
+  assert.equal(emergencyUrgency("Not choking — just coughing after drinking."), null);
+  assert.equal(emergencyUrgency("Previously had seizures; comfortable now."), null);
+  assert.equal(emergencyUrgency("Mild limp after play, eating normally."), null);
   const normalized = normalizeBreckenResult({ summary: "  Clear summary  ", observations: ["Visible posture change", 4, ""], urgency: "urgent", followUp: "When did this start?" }, safeFallback());
   assert.equal(normalized.summary, "Clear summary");
   assert.deepEqual(normalized.observations, ["Visible posture change", "4"]);
