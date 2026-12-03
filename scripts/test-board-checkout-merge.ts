@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
+  areCheckoutListsEquivalent,
   buildGingrCheckoutKeySet,
   isDogInGingrCheckoutBasket,
   isWebhookCheckoutWithinCacheGrace,
+  mergeBoardResponse,
   mergeCheckoutDogs,
   reconcileGingrSourcedCheckouts,
   shouldShowCheckoutAgainstBasket
@@ -82,5 +85,64 @@ assert.equal(
   false,
   "client bridge is short-lived; the server owns the full display window"
 );
+
+const withoutHandling = dog("handling-1", "gingr_webhook");
+const withHandling: LiveDog = {
+  ...withoutHandling,
+  handling: {
+    fighter: true,
+    rotation: true,
+    instruction: "Keep separate from Buddy",
+    fighterIconClass: "fa fa-paw",
+    fighterIconTitle: "Fighter",
+    rotationIconClass: "fa fa-sync",
+    rotationIconTitle: "Rotation"
+  }
+};
+
+assert.equal(
+  areCheckoutListsEquivalent([withoutHandling], [withHandling]),
+  false,
+  "newly attached Fighter/Rotation handling must invalidate equivalence"
+);
+assert.equal(
+  areCheckoutListsEquivalent([withHandling], [withHandling]),
+  true,
+  "identical handling stays equivalent"
+);
+
+const stickyKeepsHandling = mergeCheckoutDogs(
+  [{ ...withoutHandling, photo_url: "https://example.com/a.jpg" }],
+  [withHandling]
+);
+assert.equal(stickyKeepsHandling[0]?.handling?.instruction, "Keep separate from Buddy");
+
+const boardAfterReveal = mergeBoardResponse(
+  {
+    checking_in: [withoutHandling],
+    checking_out: [],
+    counts: { checking_in: 1, checking_out: 0, total: 1 },
+    last_updated: "2026-07-01T16:00:00.000Z"
+  },
+  {
+    checking_in: [withHandling],
+    checking_out: [],
+    counts: { checking_in: 1, checking_out: 0, total: 1 },
+    last_updated: "2026-07-01T16:00:00.000Z"
+  }
+);
+assert.equal(
+  boardAfterReveal.checking_in[0]?.handling?.instruction,
+  "Keep separate from Buddy",
+  "post-enroll handling must replace the pre-cookie paint"
+);
+
+const boardClient = readFileSync(new URL("../components/BoardClient.tsx", import.meta.url), "utf8");
+assert.match(
+  boardClient,
+  /staffDisplayEnrollment\.enrolled/,
+  "BoardClient must refresh after staff-display enrollment issues the cookie"
+);
+assert.match(boardClient, /reloadOverlays\(\{ fresh: true \}\)/);
 
 console.log("board checkout merge tests passed");
