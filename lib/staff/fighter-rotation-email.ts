@@ -1,5 +1,6 @@
 import { getEmailProvider, type EmailProvider } from "@/lib/integrations/email/provider";
 import type { FighterRotationConflict } from "@/lib/staff/fighter-rotation-alerts";
+import { parseFighterRotationNotice } from "@/lib/staff/fighter-rotation-notice";
 
 /**
  * Fighter/Rotation icon alerts are emailed — never SMS'd — for EVERY dog
@@ -75,6 +76,17 @@ export function buildFighterRotationEmailFromNotice(notice: {
   title: string;
   message?: string | null;
 }): FighterRotationEmailContent {
+  const parsed = parseFighterRotationNotice(notice.message);
+  if (parsed) {
+    const names = parsed.dogs.map((dog) => dog.dogName);
+    return buildFighterRotationEmail({
+      arrivingDogName: names[0] ?? "Unknown dog",
+      relatedDogNames: names.slice(1),
+      comments: parsed.dogs.flatMap((dog) =>
+        dog.comments.map((comment) => (parsed.dogs.length > 1 ? `${dog.dogName}: ${comment.text}` : comment.text))
+      )
+    });
+  }
   const body = String(notice.message ?? "").trim();
   const firstLine = body.split("\n").map((line) => line.trim()).find(Boolean) ?? notice.title;
   const dogName = firstLine.replace(/\s+is checking in\.?$/i, "").trim() || "Unknown dog";

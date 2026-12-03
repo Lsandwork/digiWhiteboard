@@ -1,22 +1,30 @@
+import { getAnimalPhotosFromCachedBackOfHouse } from "@/lib/board-animal-photo-sources";
 import {
-  fetchCurrentlyCheckedInDogs,
-  fetchFighterRotationIcon,
+  fetchGingrCustomAnimalIcons,
   type CheckedInGingrDog,
   type FighterRotationIcon
 } from "@/lib/gingr-custom-animal-icons";
+import { getCachedGingrAnimalPhotoUrl } from "@/lib/gingr-animal-photo";
 import {
-  createAndPushStaffNotice,
-  loadActiveStaffPushNotice,
-  type StaffPushNoticeInput
-} from "@/lib/staff/push-notices";
+  collectHandlingInstructions,
+  FIGHTER_ROTATION_DURATION_MINUTES,
+  FIGHTER_ROTATION_DURATION_MS,
+  FIGHTER_ROTATION_NOTICE_SOURCE,
+  FIGHTER_ROTATION_NOTICE_TITLE,
+  safeFighterPhotoUrl,
+  serializeFighterRotationNotice,
+  type FighterRotationDogNotice
+} from "@/lib/staff/fighter-rotation-notice";
+import { upsertFighterRotationNoticeState, type StaffPushNoticeInput } from "@/lib/staff/push-notices";
 import type { LiveDog } from "@/lib/types";
-import { ANNOUNCEMENT_MAX_MS } from "@/lib/whiteboard/announcement-expiry";
 
 type SupabaseClient = ReturnType<typeof import("@/lib/supabase/server").getServiceSupabase>;
 
-export const FIGHTER_ROTATION_NOTICE_SOURCE = "fighter_rotation";
-export const FIGHTER_ROTATION_NOTICE_TITLE = "FIGHTER / ROTATIONS";
-const FIGHTER_ROTATION_DURATION_MINUTES = ANNOUNCEMENT_MAX_MS.dog_rotation / 60_000;
+export {
+  FIGHTER_ROTATION_DURATION_MS,
+  FIGHTER_ROTATION_NOTICE_SOURCE,
+  FIGHTER_ROTATION_NOTICE_TITLE
+};
 
 export type FighterRotationConflict = {
   arrivingAnimalId: string;
@@ -69,28 +77,60 @@ export function findDogsMentionedInComment(
   return matches;
 }
 
-export function buildFighterRotationNoticeInput(conflict: FighterRotationConflict): StaffPushNoticeInput {
-  const related = conflict.relatedDogs.map((dog) => dog.dogName).join(", ");
-  const commentBlock = conflict.comments.filter(Boolean).join("\n\n");
-  const message = [
-    `${conflict.arrivingDogName} is checking in.`,
-    related ? `Named in notes / also checked in: ${related}.` : "Other dogs are currently checked in.",
-    commentBlock ? `Fighter/Rotations: ${commentBlock}` : null
-  ]
-    .filter(Boolean)
-    .join("\n");
+export function buildFighterRotationDogNotice(input: {
+  animalId: string;
+  dogName: string;
+  photoUrl?: string | null;
+  fighter: boolean;
+  rotation: boolean;
+  comments: FighterRotationDogNotice["comments"];
+  nowMs?: number;
+}): FighterRotationDogNotice {
+  const nowMs = input.nowMs ?? Date.now();
+  return {
+    animalId: input.animalId,
+    dogName: input.dogName,
+    photoUrl: safeFighterPhotoUrl(input.photoUrl),
+    fighter: input.fighter,
+    rotation: input.rotation,
+    comments: input.comments,
+    startedAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(nowMs + FIGHTER_ROTATION_DURATION_MS).toISOString()
+  };
+}
 
-  const relatedIds = conflict.relatedDogs.map((dog) => dog.animalId).sort().join("-") || "present";
+export function buildFighterRotationNoticeInput(conflict: FighterRotationConflict, nowMs = Date.now()): StaffPushNoticeInput {
+  const dog = buildFighterRotationDogNotice({
+    animalId: conflict.arrivingAnimalId,
+    dogName: conflict.arrivingDogName,
+    fighter: true,
+    rotation: true,
+    comments: conflict.comments.filter(Boolean).map((text) => ({ kind: "combined" as const, text })),
+    nowMs
+  });
   return {
     title: FIGHTER_ROTATION_NOTICE_TITLE,
-    message,
+    message: serializeFighterRotationNotice([dog]),
     priority: "urgent",
     display_mode: "urgent",
     display_duration_minutes: FIGHTER_ROTATION_DURATION_MINUTES,
+    expires_at: dog.expiresAt,
     is_default: false,
     source: FIGHTER_ROTATION_NOTICE_SOURCE,
-    source_id: `${conflict.arrivingAnimalId}:${relatedIds}`.slice(0, 80)
+    source_id: conflict.arrivingAnimalId.slice(0, 80)
   };
+}
+
+function knownProfilePhoto(animalId: string, photoUrl: string | null | undefined) {
+  const direct = safeFighterPhotoUrl(photoUrl);
+  if (direct) return direct;
+  const cached = getCachedGingrAnimalPhotoUrl(animalId);
+  if (typeof cached === "string") {
+    const safeCached = safeFighterPhotoUrl(cached);
+    if (safeCached) return safeCached;
+  }
+  const fromBoard = getAnimalPhotosFromCachedBackOfHouse([animalId]).get(animalId);
+  return safeFighterPhotoUrl(fromBoard);
 }
 
 export function evaluateFighterRotationConflicts(input: {
@@ -139,22 +179,9 @@ export function evaluateFighterRotationConflicts(input: {
   };
 }
 
-async function mapPool<T, R>(items: T[], concurrency: number, worker: (item: T) => Promise<R>) {
-  const results: R[] = [];
-  let index = 0;
-  const runners = Array.from({ length: Math.max(1, concurrency) }, async () => {
-    while (index < items.length) {
-      const current = items[index++];
-      results.push(await worker(current));
-    }
-  });
-  await Promise.all(runners);
-  return results;
-}
-
 export async function evaluateFighterRotationAlertForCheckIn(
   supabase: SupabaseClient,
-  dog: Pick<LiveDog, "gingr_animal_id" | "animal_name" | "id">
+  dog: Pick<LiveDog, "gingr_animal_id" | "animal_name" | "id"> & { photo_url?: string | null }
 ) {
   const arrivingAnimalId = dog.gingr_animal_id ? String(dog.gingr_animal_id) : "";
   const arrivingDogName = String(dog.animal_name ?? "").trim();
@@ -162,69 +189,44 @@ export async function evaluateFighterRotationAlertForCheckIn(
     return { alerted: false as const, reason: "missing_animal" as const };
   }
 
-  let checkedInDogs: CheckedInGingrDog[];
+  let icons;
   try {
-    checkedInDogs = await fetchCurrentlyCheckedInDogs();
-  } catch (error) {
-    console.error("fighter-rotation: checked-in fetch failed", error);
-    return { alerted: false as const, reason: "checked_in_fetch_failed" as const };
-  }
-
-  // Ensure arriving dog is considered present even if Gingr stamp lags the webhook.
-  if (!checkedInDogs.some((row) => row.animalId === arrivingAnimalId)) {
-    checkedInDogs = [
-      ...checkedInDogs,
-      { animalId: arrivingAnimalId, dogName: arrivingDogName, ownerName: null, reservationId: null }
-    ];
-  }
-
-  const others = checkedInDogs.filter((row) => row.animalId !== arrivingAnimalId);
-  if (!others.length) {
-    return { alerted: false as const, reason: "no_other_checked_in" as const };
-  }
-
-  let arrivingIcon: FighterRotationIcon | null = null;
-  try {
-    arrivingIcon = await fetchFighterRotationIcon(arrivingAnimalId);
+    icons = await fetchGingrCustomAnimalIcons(arrivingAnimalId);
   } catch (error) {
     console.error("fighter-rotation: arriving icon fetch failed", error);
+    return { alerted: false as const, reason: "icon_fetch_failed" as const };
   }
 
-  const otherIcons = new Map<string, FighterRotationIcon | null>();
-  await mapPool(others, 4, async (other) => {
-    try {
-      otherIcons.set(other.animalId, await fetchFighterRotationIcon(other.animalId));
-    } catch (error) {
-      console.error("fighter-rotation: other icon fetch failed", other.animalId, error);
-      otherIcons.set(other.animalId, null);
-    }
-    return other.animalId;
+  const instructions = collectHandlingInstructions(icons, arrivingAnimalId);
+  if (!instructions) {
+    return { alerted: false as const, reason: "no_fighter_rotation_comments" as const };
+  }
+
+  const incoming = buildFighterRotationDogNotice({
+    animalId: arrivingAnimalId,
+    dogName: arrivingDogName,
+    photoUrl: knownProfilePhoto(arrivingAnimalId, dog.photo_url),
+    fighter: instructions.fighter,
+    rotation: instructions.rotation,
+    comments: instructions.comments
   });
 
-  const conflict = evaluateFighterRotationConflicts({
-    arrivingAnimalId,
-    arrivingDogName,
-    arrivingIcon,
-    checkedInDogs,
-    otherIcons
-  });
-
-  if (!conflict) {
-    return { alerted: false as const, reason: "no_conflict" as const };
+  const result = await upsertFighterRotationNoticeState(supabase, incoming, "gingr_checkin");
+  if (result.outcome === "duplicate" || result.outcome === "refreshed") {
+    return { alerted: false as const, reason: "already_active" as const, notice: result.notice };
   }
 
-  const noticeInput = buildFighterRotationNoticeInput(conflict);
-  const active = await loadActiveStaffPushNotice(supabase, { mutate: false }).catch(() => null);
-  if (
-    active?.is_active &&
-    active.source === FIGHTER_ROTATION_NOTICE_SOURCE &&
-    (active.source_id === noticeInput.source_id ||
-      (Boolean(active.message?.includes(arrivingDogName)) &&
-        conflict.relatedDogs.every((dog) => Boolean(active.message?.includes(dog.dogName)))))
-  ) {
-    return { alerted: false as const, reason: "already_active" as const, conflict };
+  if (result.outcome === "queued") {
+    const { sendFighterRotationEmail } = await import("@/lib/staff/fighter-rotation-email");
+    const { buildFighterRotationEmail } = await import("@/lib/staff/fighter-rotation-email");
+    void sendFighterRotationEmail(
+      buildFighterRotationEmail({
+        arrivingDogName,
+        relatedDogNames: [],
+        comments: instructions.comments.map((comment) => comment.text)
+      })
+    );
   }
 
-  const notice = await createAndPushStaffNotice(supabase, noticeInput, "gingr_checkin");
-  return { alerted: true as const, notice, conflict };
+  return { alerted: true as const, notice: result.notice };
 }
