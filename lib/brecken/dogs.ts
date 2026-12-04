@@ -22,9 +22,14 @@ export async function searchBreckenDogs(session: AdminSession, term: string) {
   const name = term.trim();
   if (name.length < 2) return [];
   if (name.length > 80 || /[%_*\\]/.test(name)) throw new BreckenRequestError("Enter up to 80 characters of a dog’s name.");
-  const { data, error } = await db.from("ops_dogs").select("id, name, breed").ilike("name", `%${name}%`).order("name").order("id").limit(15);
+  const { data, error } = await db.from("ops_dogs").select("id, name, breed, gingr_animal_id").ilike("name", `%${name}%`).order("name").order("id").limit(15);
   if (error) throw new Error("Unable to search operational dog records.");
-  return data ?? [];
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    name: String(row.name).slice(0, 160),
+    breed: row.breed ? String(row.breed).slice(0, 120) : null,
+    gingrAnimalId: row.gingr_animal_id ? String(row.gingr_animal_id) : null
+  }));
 }
 
 export async function resolveBreckenDog(db: Db, session: AdminSession, dogExternalId: string) {

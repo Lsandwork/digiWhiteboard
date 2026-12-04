@@ -218,8 +218,25 @@ async function browserChecks() {
     if (url.pathname === "/api/brecken/feedback/44444444-4444-4444-8444-444444444444/verify" && request.method === "POST") {
       return json({ error: "A second staff member must verify this feedback." }, 403);
     }
-    if (url.pathname === "/api/brecken/dogs") return json({ dogs: [{ id: dogId, name: "Fixture Dog", breed: "Fixture breed" }] });
+    if (url.pathname === "/api/brecken/dogs") {
+      return json({ dogs: [{ id: dogId, name: "Fixture Dog", breed: "Fixture breed", gingrAnimalId: "fixture-gingr-1" }] });
+    }
     if (url.pathname === `/api/brecken/dogs/${dogId}/photo`) return response.writeHead(200, { "Content-Type": "image/png" }).end(photo);
+    if (url.pathname === `/api/brecken/dogs/${dogId}/intelligence`) {
+      return json({
+        profile: {
+          opsDogId: dogId,
+          dogName: "Fixture Dog",
+          gingrAnimalId: "fixture-gingr-1",
+          capabilities: { audioAnalysis: false, activityFeed: false, trainingHistory: false, usageCostMetrics: false, gingrLinkedIdentity: true },
+          memorySummaries: [{ id: "mem-1", entryKind: "observation_summary", content: "Fixture prior memory.", createdAt: "2026-12-02T12:00:00.000Z", provenanceSource: "brecken_assessment" }],
+          priorAssessments: [],
+          bodyChecks: [{ id: "b1", inspectedAt: "2026-12-02T17:00:00.000Z", severity: "needs_follow_up", followUpStatus: "required", notes: "Fixture nail note.", findings: ["Long nails"] }],
+          incidents: [],
+          feedbackHistory: []
+        }
+      });
+    }
     if (url.pathname === "/api/brecken/knowledge" && url.searchParams.get("status") === "proposed") {
       return json({ error: "Your role cannot view knowledge proposals." }, 403);
     }
@@ -228,9 +245,6 @@ async function browserChecks() {
     }
     if (url.pathname === "/api/brecken/models") {
       return json({ models: [{ id: "fixture-model", multimodal: true, video: true, tiers: ["standard", "multimodal"] }] });
-    }
-    if (url.pathname === "/api/admin/body-checks/reports") {
-      return json({ reports: [{ id: "b1", dogName: "Fixture Dog", inspectedAt: "2026-12-02T17:00:00.000Z", severity: "needs_follow_up", followUpStatus: "required", notes: "Fixture nail note.", ears: [], nails: [{ id: "n1", label: "Long nails" }], bodyGrooming: [], bodyPhysical: [] }], total: 1 });
     }
     if (url.pathname.startsWith("/assets/")) {
       try {
@@ -290,7 +304,7 @@ async function browserChecks() {
     await page.getByRole("navigation", { name: "Brecken intelligence" }).getByRole("button", { name: "Dog profile", exact: true }).click();
     await page.getByRole("heading", { name: "Fixture Dog", exact: true }).waitFor();
     await page.getByText("Long nails").waitFor();
-    await page.getByText("An activity feed is not available.").waitFor();
+    await page.getByText("Activity feed is not available.").waitFor();
     await page.getByText("Staff observation").first().waitFor();
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.screenshot({ path: resolve(outputDir, "profile-768.png"), animations: "disabled" });

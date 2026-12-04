@@ -16,7 +16,7 @@ import { BreckenInsights, BreckenTrends } from "./BreckenTrends";
 import { mergeOpenedAssessment, proactiveSignalText, readRecordedOrchestration, urgencyLabel, type RecordedFeedback } from "./intelligence-view";
 import "./brecken.css";
 
-type Dog = { id: string; name: string; breed?: string | null };
+type Dog = { id: string; name: string; breed?: string | null; gingrAnimalId?: string | null };
 type Tab = "scan" | "history" | "compare" | "analytics" | "overview" | "profile" | "status" | "command";
 type HistoryState = "loading" | "ready" | "failed";
 type UploadState = { phase: "upload" | "analysis"; percent: number | null };
@@ -92,6 +92,18 @@ export function BreckenWorkspace() {
   const [comparisonKey, setComparisonKey] = useState("");
   const [capture, setCapture] = useState<"photo" | "video" | null>(null);
   const [feedback, setFeedback] = useState<RecordedFeedback[]>([]);
+  const mergeFeedbackHistory = useCallback((incoming: RecordedFeedback[]) => {
+    setFeedback((current) => {
+      const seen = new Set(current.map((item) => item.id));
+      const merged = [...current];
+      for (const item of incoming) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        merged.push(item);
+      }
+      return merged;
+    });
+  }, []);
   const [profileMounted, setProfileMounted] = useState(false);
   const [statusMounted, setStatusMounted] = useState(false);
   const [mobileEntry, setMobileEntry] = useState(false);
@@ -431,7 +443,14 @@ export function BreckenWorkspace() {
             {result && result.urgency !== "emergency" && assessmentPanel}
           </>}
           {tab === "overview" && <BreckenOverview assessments={history} state={historyState} partial={hasOlder} onOpen={(id) => void openAssessment(id)} onRetry={() => void loadHistory()} onLoadOlder={() => void loadHistory(history.length)} />}
-          {profileMounted && <div hidden={tab !== "profile"}><BreckenProfile active={tab === "profile"} dog={dog ?? (result?.dogExternalId ? { id: result.dogExternalId, name: result.dogName || "Associated dog" } : null)} assessments={mergeOpenedAssessment(history, result)} opened={result} feedback={feedback} onOpen={(id) => void openAssessment(id)} onChooseDog={() => openTab("scan", true)} /></div>}
+          {profileMounted && <div hidden={tab !== "profile"}><BreckenProfile active={tab === "profile"} dog={dog ?? (result?.dogExternalId ? { id: result.dogExternalId, name: result.dogName || "Associated dog" } : null)} assessments={mergeOpenedAssessment(history, result)} opened={result} feedback={feedback} onOpen={(id) => void openAssessment(id)} onChooseDog={() => openTab("scan", true)} onProfileLoaded={(profile) => mergeFeedbackHistory(profile.feedbackHistory.map((item) => ({
+            id: item.id,
+            assessmentId: item.assessmentId,
+            kind: item.kind,
+            notes: item.notes,
+            verified: item.verified,
+            createdAt: item.createdAt
+          })))} /></div>}
           {statusMounted && <div hidden={tab !== "status"}><BreckenStatus /></div>}
           {tab === "history" && <section className="bk-view">
             <h3>Assessment History</h3>{historyMessage}
