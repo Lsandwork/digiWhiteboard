@@ -71,11 +71,23 @@ export async function appendCanineMemory(
   return data?.id ? String(data.id) : null;
 }
 
+function memoryLabel(entryKind: string) {
+  if (entryKind === "staff_note") return "staff-attributed note";
+  return "AI interpretation (unverified)";
+}
+
 export function formatMemoryForPrompt(entries: BreckenMemoryEntry[]) {
   if (!entries.length) return "No prior canine memory entries for this animal.";
   return entries
     .slice()
     .reverse()
-    .map((entry) => `- (${entry.createdAt}) [${entry.entryKind}] ${entry.content}`)
+    .map((entry) => {
+      const source =
+        entry.provenance && typeof entry.provenance === "object" && "source" in entry.provenance
+          ? String(entry.provenance.source ?? "")
+          : "";
+      const provenance = source ? ` provenance=${source}` : "";
+      return `- (${entry.createdAt}) [${memoryLabel(entry.entryKind)} / ${entry.entryKind}]${provenance} ${entry.content}`;
+    })
     .join("\n");
 }
