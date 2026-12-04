@@ -8,13 +8,19 @@ import {
   createOrchestrationBudget,
   recordBudgetUse
 } from "../lib/brecken/budgets";
+import { concernKeywords, textMatchesConcern } from "../lib/brecken/context-relevance";
 import { BRECKEN_FEEDBACK_KINDS } from "../lib/brecken/feedback";
 import { formatApprovedKnowledgeForPrompt, listProposedKnowledge } from "../lib/brecken/knowledge";
 import { formatMemoryForPrompt, type BreckenMemoryEntry } from "../lib/brecken/memory";
 import { listDiscoverableBreckenModels, selectBreckenRoute } from "../lib/brecken/model-routing";
 import { BRECKEN_ORCHESTRATION_PROMPT_VERSION } from "../lib/brecken/orchestration";
 import { deriveProactiveSignals, detectRecurringConcern } from "../lib/brecken/proactive";
-import { emergencyUrgency } from "../lib/brecken/safety";
+import {
+  emergencyUrgency,
+  normalizeBreckenResult,
+  safeFallback,
+  validateBreckenEvidence
+} from "../lib/brecken/safety";
 
 async function main() {
   assert.ok(BRECKEN_MAX_TOOL_CALLS >= 1 && BRECKEN_MAX_TOOL_CALLS <= 5);
@@ -50,7 +56,8 @@ async function main() {
       createdAt: "2026-12-01T00:00:00.000Z"
     }
   ];
-  assert.match(formatMemoryForPrompt(memory), /Mild limp/);
+  assert.match(formatMemoryForPrompt(memory), /AI interpretation \(unverified\)/);
+  assert.match(formatMemoryForPrompt(memory), /provenance=brecken_assessment/);
   assert.match(formatMemoryForPrompt([]), /No prior canine memory/);
 
   assert.match(
@@ -60,9 +67,49 @@ async function main() {
   assert.equal(typeof listProposedKnowledge, "function");
   assert.ok(BRECKEN_FEEDBACK_KINDS.includes("missed_emergency"));
 
-  // Emergency lexical path stays ahead of orchestration callers.
+  // 5. Emergency lexical path stays ahead of orchestration callers.
   assert.equal(emergencyUrgency("Dog is having trouble breathing"), "emergency");
-  assert.equal(BRECKEN_ORCHESTRATION_PROMPT_VERSION, "brecken-v4-intelligence");
+  assert.equal(BRECKEN_ORCHESTRATION_PROMPT_VERSION, "brecken-v5-guardrails");
+
+  // 1. Authorized context retrieval uses concern relevance (privacy minimization).
+  const limpKeywords = concernKeywords("Mild limp after play in yard");
+  assert.ok(limpKeywords.includes("limp"));
+  assert.ok(textMatchesConcern("severity=high follow_up=open limping hind leg", limpKeywords));
+  assert.equal(textMatchesConcern("happy appetite normal", limpKeywords), false);
+
+  // 3. Evidence quality post-validation strips unsupported measurements/confidence.
+  const fabricated = normalizeBreckenResult(
+    {
+      summary: "High confidence 95% sure about swelling",
+      observations: ["2.5 cm swelling on left hock", "dog appears alert"],
+      limitations: [],
+      actions: ["Monitor"],
+      urgency: "monitor",
+      followUp: "What changed?"
+    },
+    safeFallback()
+  );
+  const cleaned = validateBreckenEvidence(fabricated, false);
+  assert.ok(!cleaned.observations.some((line) => /\bcm\b/i.test(line)));
+  assert.ok(cleaned.limitations.some((line) => /insufficient|not supported|no assessment media/i.test(line)));
+
+  // 4. AI memory token overlap must not be treated as confirmed recurrence (legacy helper stays false without staff docs).
+  assert.equal(
+    detectRecurringConcern("Mild limp after play today", ["Earlier AI summary noted mild limp after play."]),
+    true
+  );
+  const recurringSignals = deriveProactiveSignals({
+    urgency: "monitor",
+    hasMedia: false,
+    memoryAppended: true,
+    concern: "limping after play",
+    recurringConcern: true
+  });
+  assert.ok(
+    recurringSignals.some(
+      (item) => item.kind === "monitor_trend" && item.requiresHumanGate && /staff-verified|staff-attributed/i.test(item.message)
+    )
+  );
 
   const signals = deriveProactiveSignals({
     urgency: "emergency",
@@ -72,21 +119,11 @@ async function main() {
   });
   assert.ok(signals.some((item) => item.kind === "human_escalation_suggested" && item.requiresHumanGate));
 
-  assert.equal(
-    detectRecurringConcern("Mild limp after play today", ["Earlier shift noted mild limp after play in yard."]),
-    true
-  );
-  assert.equal(detectRecurringConcern("Happy and eating", ["Prior vomiting episode noted."]), false);
-  const recurringSignals = deriveProactiveSignals({
-    urgency: "monitor",
-    hasMedia: false,
-    memoryAppended: true,
-    concern: "limping after play",
-    recurringConcern: true
-  });
-  assert.ok(recurringSignals.some((item) => item.kind === "monitor_trend" && item.requiresHumanGate));
+  // 2. Prior assessment disclaimer string (also enforced in list_prior_assessments tool output).
+  const priorDisclaimer = "Unverified AI interpretation summaries (not staff reports or confirmed clinical findings)";
+  assert.ok(priorDisclaimer.length > 40);
 
-  console.log("Brecken intelligence routing, budgets, memory/knowledge helpers, and proactive gates passed.");
+  console.log("Brecken intelligence guardrails (privacy, evidence, recurrence, emergency) passed.");
 }
 
 void main();

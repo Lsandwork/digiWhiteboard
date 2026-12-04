@@ -7,9 +7,9 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import { BreckenRequestError, breckenUuid, decodeAssessmentPreferences, encodeAssessmentPreferences, type parseAssessmentPreferences } from "@/lib/brecken/assessment-input";
 import { gingrAnimalIdForOpsDog } from "@/lib/brecken/authorized-context";
 import { resolveBreckenDog } from "@/lib/brecken/dogs";
-import { retrieveCanineMemory } from "@/lib/brecken/memory";
 import { BRECKEN_ORCHESTRATION_PROMPT_VERSION, orchestrateBreckenAssessment } from "@/lib/brecken/orchestration";
-import { deriveProactiveSignals, detectRecurringConcern } from "@/lib/brecken/proactive";
+import { deriveProactiveSignals } from "@/lib/brecken/proactive";
+import { detectAttributedRecurringConcern } from "@/lib/brecken/recurring-attributed";
 import { emergencyUrgency, safeFallback } from "@/lib/brecken/safety";
 import { removePrivateBreckenMedia, signedBreckenMediaUrl, signedBreckenMediaUrls, uploadPrivateBreckenMedia, validateBreckenMedia } from "@/lib/brecken/storage";
 import type { BreckenAnalysisMode, BreckenAssessmentSummary, BreckenConversationMessage, BreckenResult, BreckenReview } from "@/lib/brecken/types";
@@ -221,7 +221,7 @@ export async function createBreckenAssessment(input: CreateAssessment) {
       focusAreas: input.preferences.focusAreas,
       gingrAnimalId,
       media: media ? { buffer: media.buffer, mimeType: media.mimeType } : null,
-      compareMode: Boolean(gingrAnimalId),
+      compareMode: false,
       emergencyUrgency: urgency,
       assessmentId,
       abortSignal: input.abortSignal
@@ -229,13 +229,9 @@ export async function createBreckenAssessment(input: CreateAssessment) {
     model = orchestrated.model;
     const result = orchestrated.result;
     let recurringConcern = false;
-    if (gingrAnimalId && concern.trim()) {
+    if (!urgency && gingrAnimalId && concern.trim()) {
       try {
-        const priorMemory = await retrieveCanineMemory(db, gingrAnimalId, 6);
-        recurringConcern = detectRecurringConcern(
-          concern,
-          priorMemory.map((entry) => entry.content)
-        );
+        recurringConcern = await detectAttributedRecurringConcern(db, gingrAnimalId, concern);
       } catch {
         recurringConcern = false;
       }

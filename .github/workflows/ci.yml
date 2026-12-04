@@ -47,6 +47,9 @@ jobs:
           npm run test:security-auth-gates
           npm run test:sentry-scrub
 
+      - name: Install Playwright Chromium for Brecken UI fixtures
+        run: npx playwright install chromium
+
       - name: Brecken assessment and authorization tests
         run: npm run test:brecken && npm run test:brecken-access
 

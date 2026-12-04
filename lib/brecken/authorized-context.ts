@@ -1,4 +1,5 @@
 import type { getServiceSupabase } from "@/lib/supabase/server";
+import { concernKeywords, textMatchesConcern } from "@/lib/brecken/context-relevance";
 
 type Db = ReturnType<typeof getServiceSupabase>;
 
@@ -25,9 +26,18 @@ export async function opsDogIdsForGingrAnimal(db: Db, gingrAnimalId: string): Pr
  * Server-authorized RuffOps + Gingr-linked history for prompts.
  * Returns plain text only; omits sections when data is unavailable.
  */
-export async function formatAuthorizedRuffOpsContext(db: Db, gingrAnimalId: string): Promise<string> {
+export async function formatAuthorizedRuffOpsContext(
+  db: Db,
+  gingrAnimalId: string,
+  concern = ""
+): Promise<string> {
   const animalId = gingrAnimalId.trim();
   if (!animalId) return "No linked Gingr animal; authorized ops history skipped.";
+
+  const keywords = concernKeywords(concern);
+  if (!keywords.length) {
+    return "Authorized ops history not bulk-loaded: add a specific concern before retrieving body checks or incidents.";
+  }
 
   const sections: string[] = [];
 
@@ -39,15 +49,20 @@ export async function formatAuthorizedRuffOpsContext(db: Db, gingrAnimalId: stri
       .order("inspected_at", { ascending: false })
       .limit(3);
     if (!error && bodyChecks?.length) {
-      sections.push(
-        "Recent body checks (staff-submitted, same Gingr animal):\n" +
-          bodyChecks
-            .map((row) => {
-              const note = row.notes ? ` notes="${String(row.notes).slice(0, 120)}"` : "";
-              return `- ${row.inspected_at} severity=${row.severity} follow_up=${row.follow_up_status} by ${row.staff_name}${note}`;
-            })
-            .join("\n")
+      const relevant = bodyChecks.filter((row) =>
+        textMatchesConcern(`${row.severity} ${row.follow_up_status} ${row.notes ?? ""}`, keywords)
       );
+      if (relevant.length) {
+        sections.push(
+          "Concern-relevant body checks (staff-submitted, Gingr animal scoped):\n" +
+            relevant
+              .map((row) => {
+                const note = row.notes ? ` note="${String(row.notes).slice(0, 80)}"` : "";
+                return `- ${row.inspected_at} severity=${row.severity} follow_up=${row.follow_up_status}${note}`;
+              })
+              .join("\n")
+        );
+      }
     }
   } catch {
     // body_check_reports may be absent in partial environments.
@@ -63,15 +78,20 @@ export async function formatAuthorizedRuffOpsContext(db: Db, gingrAnimalId: stri
     if (!error && incidents?.length) {
       const open = incidents.filter((row) => OPEN_INCIDENT_STATUSES.has(String(row.status ?? "").toLowerCase()));
       const rows = (open.length ? open : incidents).slice(0, 3);
-      sections.push(
-        "Track incidents (Gingr-linked, same animal):\n" +
-          rows
-            .map((row) => {
-              const note = row.notes ? ` notes="${String(row.notes).slice(0, 120)}"` : "";
-              return `- ${row.occurred_at ?? "unknown"} ${row.incident_type} status=${row.status} priority=${row.priority}${note}`;
-            })
-            .join("\n")
+      const relevant = rows.filter((row) =>
+        textMatchesConcern(`${row.incident_type} ${row.status} ${row.priority} ${row.notes ?? ""}`, keywords)
       );
+      if (relevant.length) {
+        sections.push(
+          "Concern-relevant track incidents (Gingr animal scoped):\n" +
+            relevant
+              .map((row) => {
+                const note = row.notes ? ` note="${String(row.notes).slice(0, 80)}"` : "";
+                return `- ${row.occurred_at ?? "unknown"} ${row.incident_type} status=${row.status}${note}`;
+              })
+              .join("\n")
+        );
+      }
     }
   } catch {
     // track_incidents optional.
@@ -97,12 +117,17 @@ export async function formatAuthorizedRuffOpsContext(db: Db, gingrAnimalId: stri
           .order("created_at", { ascending: false })
           .limit(3);
         if (!error && feedback?.length) {
-          sections.push(
-            "Verified Brecken feedback (org staff, same dog):\n" +
-              feedback
-                .map((row) => `- ${row.created_at} ${row.feedback_kind}${row.notes ? `: ${String(row.notes).slice(0, 100)}` : ""}`)
-                .join("\n")
+          const relevant = feedback.filter((row) =>
+            textMatchesConcern(`${row.feedback_kind} ${row.notes ?? ""}`, keywords)
           );
+          if (relevant.length) {
+            sections.push(
+              "Verified staff feedback (same Gingr animal / org; not AI interpretation):\n" +
+                relevant
+                  .map((row) => `- ${row.created_at} ${row.feedback_kind}${row.notes ? `: ${String(row.notes).slice(0, 80)}` : ""}`)
+                  .join("\n")
+            );
+          }
         }
       }
     }
@@ -110,6 +135,8 @@ export async function formatAuthorizedRuffOpsContext(db: Db, gingrAnimalId: stri
     // feedback tables optional until migration 124.
   }
 
-  if (!sections.length) return "No authorized body-check, incident, or verified-feedback history for this Gingr animal.";
+  if (!sections.length) {
+    return "No concern-relevant authorized ops records for this Gingr animal (unrelated history was not loaded).";
+  }
   return sections.join("\n\n");
 }

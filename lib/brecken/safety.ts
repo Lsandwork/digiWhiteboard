@@ -179,3 +179,56 @@ export function normalizeBreckenResult(raw: Record<string, unknown>, fallback: B
     followUp: String(raw.followUp ?? raw.follow_up ?? fallback.followUp).trim().slice(0, 600) || fallback.followUp
   };
 }
+
+const MEASUREMENT_RE =
+  /\b\d+(\.\d+)?\s*(%|degrees|°|cm|mm|mg\/kg|mg|kg|lb|pounds?|fahrenheit|celsius)\b|\b\d+\s*\/\s*\d+\b/i;
+const CONFIDENCE_RE = /\b(high|low|moderate)\s+confidence\b|\b\d{1,3}\s*%\s+(sure|certain|confident)\b|\bcertainty\s*(score|level)?\b/i;
+
+function scrubFabricatedClaims(text: string) {
+  return text
+    .replace(MEASUREMENT_RE, "[unsupported measurement removed]")
+    .replace(CONFIDENCE_RE, "[unsupported certainty removed]")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/** Post-inference strip of unsupported measurements/confidence; record insufficient evidence explicitly. */
+export function validateBreckenEvidence(result: BreckenResult, hasMedia: boolean): BreckenResult {
+  let removed = false;
+  const observations: string[] = [];
+  for (const line of result.observations) {
+    const scrubbed = scrubFabricatedClaims(line);
+    if (!scrubbed || MEASUREMENT_RE.test(line) || CONFIDENCE_RE.test(line)) {
+      removed = true;
+      if (scrubbed && scrubbed !== line) observations.push(scrubbed);
+      continue;
+    }
+    observations.push(scrubbed);
+  }
+
+  let summary = scrubFabricatedClaims(result.summary);
+  if (summary !== result.summary) removed = true;
+
+  const limitations = [...result.limitations];
+  if (!hasMedia && observations.length === 0 && result.observations.length > 0) {
+    removed = true;
+    limitations.push(
+      "Supplied evidence was insufficient to retain specific visible observations; none are presented as confirmed findings."
+    );
+  }
+  if (removed && !limitations.some((item) => /unsupported|insufficient|not supported/i.test(item))) {
+    limitations.push(
+      "Some model phrasing was removed because it was not supported by supplied media or authorized context."
+    );
+  }
+  if (!hasMedia && !observations.length && !limitations.some((item) => /no media|insufficient evidence/i.test(item))) {
+    limitations.push("No assessment media was supplied; visible findings cannot be verified from video or photos.");
+  }
+
+  return {
+    ...result,
+    summary: summary || result.summary,
+    observations,
+    limitations: limitations.slice(0, 8)
+  };
+}

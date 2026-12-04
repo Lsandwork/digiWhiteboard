@@ -40,7 +40,7 @@ export function deriveProactiveSignals(input: {
     signals.push({
       kind: "monitor_trend",
       message:
-        "Similar concern language appears in prior canine memory for this Gingr animal. Coordinate a staff follow-up; Brecken does not open incidents automatically.",
+        "Documented staff-verified feedback or staff-attributed notes suggest a similar concern for this Gingr animal. Coordinate follow-up with on-site staff; Brecken does not open incidents automatically.",
       requiresHumanGate: true
     });
   }

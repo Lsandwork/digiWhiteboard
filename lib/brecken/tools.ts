@@ -5,6 +5,7 @@ import {
   type BreckenOrchestrationBudget
 } from "@/lib/brecken/budgets";
 import { formatAuthorizedRuffOpsContext, opsDogIdsForGingrAnimal } from "@/lib/brecken/authorized-context";
+import { concernKeywords, textMatchesConcern } from "@/lib/brecken/context-relevance";
 import { formatMemoryForPrompt, retrieveCanineMemory } from "@/lib/brecken/memory";
 
 type Db = ReturnType<typeof getServiceSupabase>;
@@ -31,6 +32,8 @@ export async function runBreckenTool(
     userId: string;
     gingrAnimalId?: string | null;
     urgency?: string | null;
+    concern?: string;
+    focusAreas?: string[];
   }
 ): Promise<BreckenToolResult> {
   assertBudgetAllows(budget, "tool");
@@ -39,14 +42,32 @@ export async function runBreckenTool(
   if (tool === "retrieve_canine_memory") {
     const animalId = input.gingrAnimalId?.trim();
     if (!animalId) return { tool, ok: true, content: "No dog associated; memory skipped." };
-    const entries = await retrieveCanineMemory(db, animalId);
-    return { tool, ok: true, content: formatMemoryForPrompt(entries) };
+    const concern = `${input.concern ?? ""} ${(input.focusAreas ?? []).join(" ")}`.trim();
+    const keywords = concernKeywords(concern);
+    const entries = await retrieveCanineMemory(db, animalId, 8);
+    const relevant = keywords.length
+      ? entries.filter((entry) =>
+          entry.entryKind === "staff_note"
+            ? textMatchesConcern(entry.content, keywords)
+            : textMatchesConcern(entry.content, keywords)
+        )
+      : entries.filter((entry) => entry.entryKind === "staff_note").slice(0, 2);
+    if (!relevant.length) {
+      return {
+        tool,
+        ok: true,
+        content:
+          "No concern-relevant canine memory loaded (AI summaries are interpretations only; unrelated memory omitted)."
+      };
+    }
+    return { tool, ok: true, content: formatMemoryForPrompt(relevant.slice(0, 4)) };
   }
 
   if (tool === "retrieve_ruffops_context") {
     const animalId = input.gingrAnimalId?.trim();
     if (!animalId) return { tool, ok: true, content: "No Gingr animal linked; RuffOps context skipped." };
-    return { tool, ok: true, content: await formatAuthorizedRuffOpsContext(db, animalId) };
+    const concern = `${input.concern ?? ""} ${(input.focusAreas ?? []).join(" ")}`.trim();
+    return { tool, ok: true, content: await formatAuthorizedRuffOpsContext(db, animalId, concern) };
   }
 
   if (tool === "list_prior_assessments") {
@@ -65,15 +86,19 @@ export async function runBreckenTool(
       .limit(8);
     if (error) throw new Error(error.message || "Unable to list prior assessments.");
     if (!data?.length) return { tool, ok: true, content: "No prior saved assessments for this dog at this organization." };
+    const header =
+      "Unverified AI interpretation summaries (not staff reports or confirmed clinical findings):\n";
     return {
       tool,
       ok: true,
-      content: data
-        .map((row) => {
-          const bySelf = row.created_by_user_id === input.userId ? "" : " (another staff member)";
-          return `- ${row.created_at} [${row.urgency_level}/${row.status}]${bySelf} ${String(row.summary ?? "").slice(0, 180)}`;
-        })
-        .join("\n")
+      content:
+        header +
+        data
+          .map((row) => {
+            const bySelf = row.created_by_user_id === input.userId ? "" : " (another staff member)";
+            return `- ${row.created_at} [${row.urgency_level}/${row.status}]${bySelf} ${String(row.summary ?? "").slice(0, 180)}`;
+          })
+          .join("\n")
     };
   }
 

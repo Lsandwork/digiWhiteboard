@@ -4,16 +4,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, BriefcaseMedical, CalendarDays, Camera, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardList, Clock3, Columns2, Ellipsis, FolderOpen, ImagePlus, Link2, MessageCircle, PawPrint, Play, ShieldCheck, Smartphone, Sparkles, UploadCloud, Video, X, Zap } from "lucide-react";
 import { buildBreckenComparisonGroups } from "@/lib/brecken/history";
 import { BRECKEN_ASSESSMENT_TYPES, BRECKEN_FOCUS_AREAS, type BreckenAssessmentType, type BreckenFocusArea } from "@/lib/brecken/assessment-input";
-import { BRECKEN_FEEDBACK_KINDS } from "@/lib/brecken/feedback";
 import { BRECKEN_MEDIA_ACCEPT, BRECKEN_MEDIA_LIMIT_LABEL, breckenMediaError } from "@/lib/brecken/media-policy";
 import type { BreckenAssessmentSummary } from "@/lib/brecken/types";
+import { BRECKEN_FEEDBACK_KINDS, type BreckenFeedbackKind } from "@/lib/brecken/feedback";
 import { BreckenCapture } from "./BreckenCapture";
 import { BreckenCommandCenter } from "./BreckenCommandCenter";
+import { BreckenOverview } from "./BreckenOverview";
+import { BreckenProfile } from "./BreckenProfile";
+import { BreckenStatus } from "./BreckenStatus";
 import { BreckenInsights, BreckenTrends } from "./BreckenTrends";
+import { mergeOpenedAssessment, proactiveSignalText, readRecordedOrchestration, urgencyLabel, type RecordedFeedback } from "./intelligence-view";
 import "./brecken.css";
 
-type Dog = { id: string; name: string; breed?: string | null };
-type Tab = "scan" | "history" | "compare" | "analytics" | "command";
+type Dog = { id: string; name: string; breed?: string | null; gingrAnimalId?: string | null };
+type Tab = "scan" | "history" | "compare" | "analytics" | "overview" | "profile" | "status" | "command";
 type HistoryState = "loading" | "ready" | "failed";
 type UploadState = { phase: "upload" | "analysis"; percent: number | null };
 const TABS = [
@@ -87,6 +91,21 @@ export function BreckenWorkspace() {
   const [sending, setSending] = useState(false);
   const [comparisonKey, setComparisonKey] = useState("");
   const [capture, setCapture] = useState<"photo" | "video" | null>(null);
+  const [feedback, setFeedback] = useState<RecordedFeedback[]>([]);
+  const mergeFeedbackHistory = useCallback((incoming: RecordedFeedback[]) => {
+    setFeedback((current) => {
+      const seen = new Set(current.map((item) => item.id));
+      const merged = [...current];
+      for (const item of incoming) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        merged.push(item);
+      }
+      return merged;
+    });
+  }, []);
+  const [profileMounted, setProfileMounted] = useState(false);
+  const [statusMounted, setStatusMounted] = useState(false);
   const [mobileEntry, setMobileEntry] = useState(false);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -182,6 +201,8 @@ export function BreckenWorkspace() {
 
   function openTab(next: Tab, focus = false) {
     setTab(next);
+    if (next === "profile") setProfileMounted(true);
+    if (next === "status") setStatusMounted(true);
     if (focus) window.requestAnimationFrame(() => work.current?.focus({ preventScroll: false }));
   }
 
@@ -310,13 +331,14 @@ export function BreckenWorkspace() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [concern, file]);
   const historyMessage = <HistoryMessage state={historyState} onRetry={() => void loadHistory()} />;
+  const assessmentPanel = result ? <AssessmentResult result={result} followUp={followUp} setFollowUp={setFollowUp} sending={sending || Boolean(opening)} feedback={feedback.filter((item) => item.assessmentId === result.id)} onFeedback={setFeedback} onSend={() => void sendFollowUp()} onReviewed={(saved) => { setResult((current) => current?.id === saved.id ? saved : current); void loadHistory(); }} /> : null;
 
   return <main className="brecken-workspace">
     <header className="bk-hero">
       <div className="bk-hero-panel">
         <div className="bk-hero-inner">
-          <h2>Meet <em>Brecken</em></h2>
-          <p>Your AI companion for smarter, more informed canine care. Analyze photos and videos, track assessments, and uncover insights over time.</p>
+          <h2>Brecken <em>Intelligence</em></h2>
+          <p>Staff assessments, evidence, and human review for canine care. Observational guidance only. Brecken is not a veterinarian.</p>
         </div>
         <figure className="bk-hero-portrait">
           <img src="/assets/brecken/brecken-portrait.png" alt="" width={320} height={320} />
@@ -336,7 +358,13 @@ export function BreckenWorkspace() {
           <nav className="bk-tabs" aria-label="Brecken workspace">
             {TABS.map(([key, title, Icon]) => <button key={key} type="button" aria-current={tab === key ? "page" : undefined} onClick={() => openTab(key)}><Icon />{title}</button>)}
           </nav>
+          <nav className="bk-intel-nav" aria-label="Brecken intelligence">
+            <button type="button" aria-current={tab === "overview" ? "page" : undefined} onClick={() => openTab("overview")}>Overview</button>
+            <button type="button" aria-current={tab === "profile" ? "page" : undefined} onClick={() => openTab("profile")}>Dog profile</button>
+            <button type="button" aria-current={tab === "status" ? "page" : undefined} onClick={() => openTab("status")}>Knowledge</button>
+          </nav>
           {tab === "scan" && <>
+            {result?.urgency === "emergency" && assessmentPanel}
             <form className="bk-form" onSubmit={(event) => { event.preventDefault(); analyze(); }}>
               <fieldset disabled={locked} className="bk-fields">
                 <legend className="sr-only">New assessment details</legend>
@@ -376,6 +404,7 @@ export function BreckenWorkspace() {
                     <button type="button" aria-expanded={mobileEntry} aria-controls="bk-mobile-upload" onClick={() => setMobileEntry((shown) => !shown)}><Smartphone />Upload from Mobile</button>
                     <button type="button" onClick={() => dog ? void importGingrPhoto() : setStatusNotice("Choose a dog to attach its Gingr profile photo.")}><Link2 />From Gingr</button>
                   </div>
+                  <p className="bk-muted" id="bk-audio-support">Audio files are not accepted. The media policy allows a photo or a short video.</p>
                 </div>
                 <div className="bk-form-row">
                   <DogPicker selected={dog} onSelect={setDog} unassigned={unassigned} onUnassigned={setUnassigned} />
@@ -411,8 +440,18 @@ export function BreckenWorkspace() {
               {statusNotice && <p role="status" className="bk-notice">{statusNotice}</p>}
             </form>
             {capture && <BreckenCapture mode={capture} onClose={() => setCapture(null)} onFile={(captured) => { selectFile(captured); setCapture(null); }} />}
-            {result && <AssessmentResult result={result} followUp={followUp} setFollowUp={setFollowUp} sending={sending || Boolean(opening)} onSend={() => void sendFollowUp()} onReviewed={(saved) => { setResult((current) => current?.id === saved.id ? saved : current); void loadHistory(); }} />}
+            {result && result.urgency !== "emergency" && assessmentPanel}
           </>}
+          {tab === "overview" && <BreckenOverview assessments={history} state={historyState} partial={hasOlder} onOpen={(id) => void openAssessment(id)} onRetry={() => void loadHistory()} onLoadOlder={() => void loadHistory(history.length)} />}
+          {profileMounted && <div hidden={tab !== "profile"}><BreckenProfile active={tab === "profile"} dog={dog ?? (result?.dogExternalId ? { id: result.dogExternalId, name: result.dogName || "Associated dog" } : null)} assessments={mergeOpenedAssessment(history, result)} opened={result} feedback={feedback} onOpen={(id) => void openAssessment(id)} onChooseDog={() => openTab("scan", true)} onProfileLoaded={(profile) => mergeFeedbackHistory(profile.feedbackHistory.map((item) => ({
+            id: item.id,
+            assessmentId: item.assessmentId,
+            kind: item.kind,
+            notes: item.notes,
+            verified: item.verified,
+            createdAt: item.createdAt
+          })))} /></div>}
+          {statusMounted && <div hidden={tab !== "status"}><BreckenStatus /></div>}
           {tab === "history" && <section className="bk-view">
             <h3>Assessment History</h3>{historyMessage}
             <label className="bk-field">Filter saved assessments<input value={historyFilter} onChange={(event) => { setHistoryFilter(event.target.value); setPage(0); }} placeholder="Search by dog or observation" /></label>
@@ -449,7 +488,7 @@ export function BreckenWorkspace() {
               <button type="button" disabled={locked} onClick={() => quickAction("behavior")}><PawPrint />Behavior Check</button>
               <button type="button" disabled={locked} onClick={() => quickAction("mobility")}><ChartNoAxesColumnIncreasing />Mobility Review</button>
               <button type="button" disabled={locked} onClick={() => quickAction("condition")}><BriefcaseMedical />Condition Review</button>
-              <button type="button" onClick={() => openTab("history", true)}><CalendarDays />Follow-up</button>
+              <button type="button" onClick={() => openTab("overview", true)}><CalendarDays />Follow-up</button>
             </div>
           </section>
         </aside>
@@ -556,7 +595,7 @@ function AssessmentList({ items, opening, onOpen }: { items: BreckenAssessmentSu
     <button className="bk-assessment-row" type="button" onClick={() => onOpen(item.id)} disabled={Boolean(opening)}>
       <span className="bk-assessment-icon"><PawPrint /></span>
       <span><strong>{item.dogName || "Unassigned dog"}</strong><small>{item.summary || item.concern || "Media-only assessment"}</small><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleDateString()}</time></span>
-      <span className="bk-record-status" data-state={item.status}>{opening === item.id ? "Opening…" : item.status === "analyzed" ? "Complete" : item.status}</span>
+      <span className="bk-record-status" data-state={item.status} data-level={item.urgency}>{opening === item.id ? "Opening…" : urgencyLabel(item.urgency)}</span>
     </button>
     <details className="bk-row-menu"><summary aria-label={`Actions for ${item.dogName || "unassigned dog"} assessment`}><Ellipsis /></summary><button type="button" disabled={Boolean(opening)} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onOpen(item.id); }}>Open assessment</button></details>
   </li>)}</ul>;
@@ -566,91 +605,60 @@ function ResultItems({ title, items }: { title: string; items: string[] }) {
   return <section className="bk-result-items"><h4>{title}</h4>{items.length ? <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>None recorded.</p>}</section>;
 }
 
-function AssessmentResult({ result, followUp, setFollowUp, sending, onSend, onReviewed }: {
-  result: BreckenAssessmentSummary; followUp: string; setFollowUp: (value: string) => void; sending: boolean; onSend: () => void;
-  onReviewed: (saved: BreckenAssessmentSummary) => void;
+function AssessmentResult({ result, followUp, setFollowUp, sending, feedback, onFeedback, onSend, onReviewed }: {
+  result: BreckenAssessmentSummary; followUp: string; setFollowUp: (value: string) => void; sending: boolean;
+  feedback: RecordedFeedback[]; onFeedback: (update: (current: RecordedFeedback[]) => RecordedFeedback[]) => void;
+  onSend: () => void; onReviewed: (saved: BreckenAssessmentSummary) => void;
 }) {
-  const media = result.media?.[0];
-  const proactive = Array.isArray(result.orchestration?.proactive)
-    ? (result.orchestration?.proactive as Array<{ kind?: string; message?: string; requiresHumanGate?: boolean }>)
-    : [];
+  const media = result.media ?? [];
+  const emergency = result.urgency === "emergency";
+  const urgent = result.urgency === "urgent";
+  const recorded = readRecordedOrchestration(result.orchestration);
+  const showServiceRecord = Boolean(result.routeTier || recorded);
   return <section className="bk-view bk-result" id="bk-result" tabIndex={-1} aria-labelledby="bk-result-heading">
+    {emergency && <div className="bk-emergency" role="alert">
+      <strong>Emergency. Contact a veterinarian now.</strong>
+      <p>This assessment is marked emergency. Brecken is not a licensed veterinarian and does not open an incident. Do not leave this for later.</p>
+      {result.actions.length > 0 && <ul>{result.actions.map((item) => <li key={item}>{item}</li>)}</ul>}
+    </div>}
+    {urgent && <div className="bk-urgent" role="status">
+      <strong>Urgent review.</strong>
+      <p>This needs a person soon. It is not the same as an emergency, and Brecken is not a veterinarian.</p>
+    </div>}
     <h3 id="bk-result-heading"><MessageCircle />Brecken’s Assessment</h3>
-    <p className="bk-urgency" data-level={result.urgency}>{result.urgency.replaceAll("_", " ")}</p>
-    {(result.routeTier || result.orchestration) && <p className="bk-muted">
-      {result.routeTier ? <>Route tier: <strong>{result.routeTier}</strong>. </> : null}
-      {typeof result.orchestration?.route === "object" && result.orchestration.route && "reason" in (result.orchestration.route as object)
-        ? <>Routing reason: {String((result.orchestration.route as { reason?: string }).reason ?? "n/a")}.</>
-        : null}
-    </p>}
+    <p className="bk-context">Context: {result.dogName || "Unassigned dog"} · saved <time dateTime={result.createdAt}>{new Date(result.createdAt).toLocaleString()}</time> · {result.analysisMode} · {result.status}. A follow-up stays on this assessment. You do not upload the media again.</p>
+    <p className="bk-urgency" data-level={result.urgency}>{urgencyLabel(result.urgency)}</p>
+    {showServiceRecord && <section className="bk-result-items" aria-label="Recorded service data">
+      <h4>Recorded service data</h4>
+      <p className="bk-muted">This is what the assessment service stored. It is not a diagnosis and it is not a confidence score.</p>
+      {result.routeTier && <p>Route tier: <strong>{result.routeTier}</strong></p>}
+      {recorded?.routeReason && <p>Routing reason: {recorded.routeReason}</p>}
+      {recorded && recorded.contextUsed.length > 0 && <p>Authorized context this run used: {recorded.contextUsed.join(", ")}.</p>}
+      {recorded?.memoryAppended === true && <p>Canine memory was updated for this assessment.</p>}
+      {recorded?.memoryAppended === false && <p>Canine memory was not updated for this assessment.</p>}
+      {recorded?.cancelled && <p>Analysis did not complete.</p>}
+    </section>}
     <p>{result.summary || "No analysis summary is available for this assessment."}</p>
-    {media && (media.signedUrl ? media.mimeType.startsWith("video/")
-      ? <video src={media.signedUrl} controls playsInline aria-label="Saved assessment video" />
-      : <img src={media.signedUrl} alt="Saved assessment photo" />
-      : <p className="bk-notice"><ImagePlus /> Private media is temporarily unavailable. Reopen the assessment to request a fresh preview.</p>)}
-    <ResultItems title="What I’m seeing" items={result.observations} />
-    <ResultItems title="What I can’t determine" items={result.limitations} />
+    <p className="bk-muted">The summary and observations are the assessment’s interpretation of what was submitted. They are not a diagnosis, and no confidence percentage is shown because the API does not return one.</p>
+    {media.length ? media.map((item) => item.signedUrl ? (item.mimeType.startsWith("video/")
+      ? <video key={item.id} src={item.signedUrl} controls playsInline aria-label="Saved assessment video" />
+      : <img key={item.id} src={item.signedUrl} alt={`${result.dogName || "Dog"} assessment photo`} />)
+      : <p key={item.id} className="bk-notice"><ImagePlus /> Private media is temporarily unavailable. Reopen the assessment to request a fresh preview.</p>) : null}
+    <section className="bk-result-items"><h4>What staff reported</h4><p>{result.concern.trim() || "No written observation was saved with this assessment."}</p></section>
+    <ResultItems title="Recorded observations" items={result.observations} />
+    <ResultItems title="Not determined" items={result.limitations} />
     <ResultItems title="Recommended next steps" items={result.actions} />
-    {proactive.length > 0 && <ResultItems title="Proactive signals (human-gated)" items={proactive.map((item) => `${item.kind ?? "signal"}: ${item.message ?? ""}${item.requiresHumanGate ? " [requires staff action]" : ""}`)} />}
-    {result.messages?.length > 0 && <section className="bk-conversation"><h4>Conversation</h4>{result.messages.map((message) => <article key={message.id} data-author={message.authorType}><strong>{message.authorType === "brecken" ? "Brecken" : message.authorType === "reviewer" ? "Reviewer" : "You"}</strong><p>{message.content}</p></article>)}</section>}
-    <AssessmentReview key={`review-${result.id}`} result={result} onReviewed={onReviewed} />
-    <AssessmentFeedback key={`feedback-${result.id}`} assessmentId={result.id} />
+    {recorded && recorded.proactive.length > 0 && <section className="bk-result-items"><h4>Recorded proactive signals</h4><ul>{recorded.proactive.map((item) => <li key={`${item.kind}:${item.message}`}>{proactiveSignalText(item)}</li>)}</ul></section>}
+    <p className="bk-safety">Brecken provides observational guidance for staff review. If a dog may need emergency care, contact a veterinarian promptly.</p>
+    {result.messages?.length > 0 && <section className="bk-conversation" aria-label="Conversation on this assessment"><h4>Conversation</h4>{result.messages.map((message) => <article key={message.id} data-author={message.authorType}><strong>{message.authorType === "brecken" ? "Brecken" : message.authorType === "reviewer" ? "Reviewer" : "You"}</strong><time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleString()}</time><p>{message.content}</p></article>)}</section>}
+    <AssessmentReview key={result.id} result={result} onReviewed={onReviewed} />
+    <AssessmentFeedback assessmentId={result.id} recorded={feedback} onFeedback={onFeedback} />
     <form className="bk-follow" onSubmit={(event) => { event.preventDefault(); onSend(); }}>
       {result.followUp && <p>{result.followUp}</p>}
       <label className="bk-field">Follow-up question<textarea value={followUp} maxLength={2000} disabled={sending} onChange={(event) => setFollowUp(event.target.value)} /></label>
       <button className="bk-primary" type="submit" disabled={sending || !followUp.trim()}>{sending ? "Sending…" : "Ask Brecken"}</button>
     </form>
   </section>;
-}
-
-function AssessmentFeedback({ assessmentId }: { assessmentId: string }) {
-  const [kind, setKind] = useState<(typeof BRECKEN_FEEDBACK_KINDS)[number]>("helpful");
-  const [notes, setNotes] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState<{ id: string; verified: boolean } | null>(null);
-  const request = useRef<AbortController | null>(null);
-
-  useEffect(() => () => request.current?.abort(), []);
-
-  async function save() {
-    if (request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setPending(true);
-    setError("");
-    try {
-      const result = await getData<{ id: string; verified: boolean }>(`/api/brecken/assessments/${encodeURIComponent(assessmentId)}/feedback`, {
-        method: "POST",
-        signal: controller.signal,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind, notes: notes.trim() || undefined }),
-      });
-      if (!controller.signal.aborted) setSaved(result);
-    } catch (cause) {
-      if (!controller.signal.aborted) setError(errorMessage(cause, "Unable to record feedback."));
-    } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setPending(false);
-    }
-  }
-
-  if (saved) {
-    return <section className="bk-result-items">
-      <h4>Staff feedback</h4>
-      <p role="status">Feedback recorded{saved.verified ? " and verified" : " (unverified — a second staff member must verify)"}.</p>
-    </section>;
-  }
-
-  return <form className="bk-follow bk-result-items" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-    <h4>Staff feedback</h4>
-    <label className="bk-field">Feedback kind<select value={kind} disabled={pending} onChange={(event) => setKind(event.target.value as (typeof BRECKEN_FEEDBACK_KINDS)[number])}>
-      {BRECKEN_FEEDBACK_KINDS.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}
-    </select></label>
-    <label className="bk-field">Notes <small>(optional)</small><textarea value={notes} maxLength={2000} disabled={pending} onChange={(event) => setNotes(event.target.value)} /></label>
-    <button type="submit" className="bk-primary" disabled={pending}>{pending ? "Saving feedback…" : "Submit feedback"}</button>
-    {error && <p className="bk-error" role="alert">{error}</p>}
-  </form>;
 }
 
 function AssessmentReview({ result, onReviewed }: { result: BreckenAssessmentSummary; onReviewed: (saved: BreckenAssessmentSummary) => void }) {
@@ -683,14 +691,121 @@ function AssessmentReview({ result, onReviewed }: { result: BreckenAssessmentSum
 
   if (result.review) return <section className="bk-result-items">
     <h4>Human review</h4>
+    <p className="bk-muted">These notes are the recorded review. They are not a veterinary diagnosis.</p>
     <time dateTime={result.review.reviewedAt}>{new Date(result.review.reviewedAt).toLocaleString()}</time>
     <p>{result.review.notes}</p>
   </section>;
-  if (!result.canReview) return null;
+  if (!result.canReview) return <p className="bk-muted">Human review is available when this sign-in is allowed to review a completed assessment. This assessment is not open for review.</p>;
   return <form className="bk-follow bk-result-items" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <h4>Record human review</h4>
+    <p className="bk-muted">Review notes are how an authorized reviewer confirms what they checked, corrects the record, or writes the outcome. Saving does not diagnose the dog.</p>
     <label className="bk-field">Human review notes<textarea value={notes} maxLength={2000} disabled={pending} onChange={(event) => setNotes(event.target.value)} /></label>
     <button type="submit" className="bk-primary" disabled={pending || !notes.trim()}>{pending ? "Saving review…" : "Save human review"}</button>
     {error && <p className="bk-error" role="alert">{error}</p>}
+  </form>;
+}
+
+const FEEDBACK_LABELS: Record<BreckenFeedbackKind, string> = {
+  helpful: "Helpful",
+  inaccurate: "Correct a finding",
+  missed_emergency: "Emergency was missed",
+  clinical_concern: "Clinical concern",
+  other: "Other note"
+};
+
+function AssessmentFeedback({ assessmentId, recorded, onFeedback }: {
+  assessmentId: string;
+  recorded: RecordedFeedback[];
+  onFeedback: (update: (current: RecordedFeedback[]) => RecordedFeedback[]) => void;
+}) {
+  const [kind, setKind] = useState<BreckenFeedbackKind>("helpful");
+  const [notes, setNotes] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [verifying, setVerifying] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  function verifyError(cause: unknown) {
+    if (cause instanceof BreckenHttpError && cause.status === 403) {
+      const text = cause.message.toLowerCase();
+      if (text.includes("second staff") || text.includes("own")) return "You cannot verify your own feedback.";
+      return "Your role cannot verify feedback.";
+    }
+    return errorMessage(cause, "Unable to verify feedback.");
+  }
+
+  async function save() {
+    if (request.current || verifying) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await getData<{ id?: string; feedback_kind?: string; verified?: boolean; created_at?: string }>(`/api/brecken/assessments/${encodeURIComponent(assessmentId)}/feedback`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind, notes: notes.trim() })
+      });
+      if (controller.signal.aborted) return;
+      const verified = saved.verified === true;
+      if (saved.id) {
+        onFeedback((current) => [...current, {
+          id: saved.id as string,
+          assessmentId,
+          kind: saved.feedback_kind || kind,
+          notes: notes.trim(),
+          createdAt: saved.created_at || new Date().toISOString(),
+          verified
+        }]);
+      }
+      setNotes("");
+      setNotice(verified ? "Feedback recorded and the API marked it verified." : saved.id ? "Feedback recorded. It is not verified." : "Feedback recorded. The response did not include an id, so verification cannot be requested.");
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(errorMessage(cause, "Unable to record feedback."));
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  async function verify(id: string) {
+    if (verifying || request.current) return;
+    setVerifying(id);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await getData<{ id?: string; verified?: boolean }>(`/api/brecken/feedback/${encodeURIComponent(id)}/verify`, { method: "POST" });
+      if (saved.verified !== true) {
+        setError("The verify response did not mark this feedback verified.");
+        return;
+      }
+      onFeedback((current) => current.map((item) => item.id === id ? { ...item, verified: true } : item));
+      setNotice("Feedback verified.");
+    } catch (cause) {
+      setError(verifyError(cause));
+    } finally {
+      setVerifying(null);
+    }
+  }
+
+  return <form className="bk-follow bk-result-items" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <h4>Assessment feedback</h4>
+    <p className="bk-muted">Record one of the feedback kinds the API accepts. Verify is a second-staff action. A refusal stays unverified.</p>
+    <label className="bk-field">Feedback kind<select value={kind} disabled={pending || Boolean(verifying)} onChange={(event) => setKind(event.target.value as BreckenFeedbackKind)}>
+      {BRECKEN_FEEDBACK_KINDS.map((value) => <option key={value} value={value}>{FEEDBACK_LABELS[value]}</option>)}
+    </select></label>
+    <label className="bk-field">Feedback note<textarea value={notes} maxLength={2000} disabled={pending} onChange={(event) => setNotes(event.target.value)} /></label>
+    <button type="submit" className="bk-primary" disabled={pending || Boolean(verifying)}>{pending ? "Recording feedback…" : "Record feedback"}</button>
+    {notice && <p role="status" className="bk-notice">{notice}</p>}
+    {error && <p className="bk-error" role="alert">{error}</p>}
+    {recorded.length > 0 && <ul>{recorded.map((item) => <li key={item.id}>
+      {FEEDBACK_LABELS[item.kind as BreckenFeedbackKind] || item.kind} · {item.verified ? "verified finding" : "recorded, not verified"}{item.notes ? ` · ${item.notes}` : ""}
+      {!item.verified && <button type="button" disabled={Boolean(verifying)} onClick={() => void verify(item.id)}>{verifying === item.id ? "Verifying…" : "Verify feedback"}</button>}
+    </li>)}</ul>}
   </form>;
 }
 
@@ -711,7 +826,18 @@ function ComparisonPanel({ groups, selectedKey, onSelect }: {
       <label className="bk-field">Second assessment<select value={latest.id} onChange={(event) => setPair({ key: group.key, first: earlier.id, second: event.target.value })}>
         {group.assessments.map((item) => <option key={item.id} value={item.id} disabled={item.id === earlier.id}>{new Date(item.createdAt).toLocaleString()}</option>)}</select></label>
     </div>
-    <div className="bk-comparison">{[earlier, latest].map((item) => <article key={item.id}><h4>{item.summary || "No summary recorded"}</h4>
-      <ResultItems title="Recorded observations" items={item.observations} /><ResultItems title="Limitations" items={item.limitations} /><ResultItems title="Actions" items={item.actions} /></article>)}</div>
+    <div className="bk-comparison">{[earlier, latest].map((item) => <article key={item.id}>
+      <h4>{item.summary || "No summary recorded"}</h4>
+      <time dateTime={item.createdAt}>Saved {new Date(item.createdAt).toLocaleString()}</time>
+      <p className="bk-muted">{urgencyLabel(item.urgency)} · {item.analysisMode}</p>
+      {(item.media ?? []).length ? item.media.map((media) => <figure key={media.id} className="bk-compare-media">
+        {media.signedUrl ? (media.mimeType.startsWith("video/")
+          ? <video src={media.signedUrl} controls playsInline aria-label={`Saved video from ${new Date(item.createdAt).toLocaleString()}`} />
+          : <img src={media.signedUrl} alt={`Saved photo from ${new Date(item.createdAt).toLocaleString()}`} />)
+          : <figcaption>Private media preview is unavailable. Open the assessment to request a fresh link.</figcaption>}
+        {media.originalFilename && <figcaption>{media.originalFilename}</figcaption>}
+      </figure>) : <p className="bk-muted">No media was saved with this assessment.</p>}
+      <ResultItems title="Recorded observations" items={item.observations} /><ResultItems title="Not determined" items={item.limitations} /><ResultItems title="Recommended next steps" items={item.actions} />
+    </article>)}</div>
   </>;
 }

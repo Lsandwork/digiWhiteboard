@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import ffmpegPath from "ffmpeg-static";
 import { ADMIN_SESSION_COOKIE, createAdminSessionToken } from "../lib/admin/session";
 import { GET as getDogPhoto } from "../app/api/brecken/dogs/[dogId]/photo/route";
+import { GET as getDogIntelligence } from "../app/api/brecken/dogs/[dogId]/intelligence/route";
 import { GET as getDogs } from "../app/api/brecken/dogs/route";
 import { POST as analyze } from "../app/api/brecken/analyze/route";
 import { GET as getHistory } from "../app/api/brecken/assessments/route";
@@ -182,7 +183,8 @@ function fallbackFetch(): typeof fetch {
     assert.ok(url.pathname.startsWith("/rest/v1/"));
     const table = url.pathname.split("/").at(-1)!;
     if (table === "ops_dogs") return json(matches(dog, url.searchParams) ? [dog] : []);
-    if (!table.startsWith("brecken_")) return json([]);
+    const extraTables = new Set(["body_check_reports", "track_incidents", "admin_users"]);
+    if (!table.startsWith("brecken_") && !extraTables.has(table)) return json([]);
 
     const tableRows = rows(table);
     const selected = tableRows.filter((row) => matches(row, url.searchParams));
@@ -231,7 +233,38 @@ async function main() {
     assert.equal((await getDogs(fixtureRequest("/api/brecken/dogs?q=Example", {}, otherActor, "marketing"))).status, 403);
     const directory = await getDogs(fixtureRequest("/api/brecken/dogs?q=Example"));
     assert.equal(directory.status, 200, await directory.clone().text());
-    assert.equal((await directory.json()).dogs[0].id, dog.id);
+    const directoryBody = await directory.json();
+    assert.equal(directoryBody.dogs[0].id, dog.id);
+    assert.equal(directoryBody.dogs[0].gingrAnimalId, dog.gingr_animal_id);
+    rows("body_check_reports").push({
+      id: randomUUID(),
+      gingr_animal_id: dog.gingr_animal_id,
+      inspected_at: "2026-12-01T12:00:00.000Z",
+      severity: "minor",
+      follow_up_status: "none",
+      notes: "Fixture note",
+      ears: [],
+      nails: [],
+      body_grooming: [],
+      body_physical: [{ label: "Clean coat" }]
+    });
+    rows("brecken_canine_memory").push({
+      id: randomUUID(),
+      gingr_animal_id: dog.gingr_animal_id,
+      org_scope: "ruffops",
+      entry_kind: "observation_summary",
+      content: "Fixture memory line.",
+      provenance: { source: "brecken_assessment" },
+      created_at: "2026-12-01T10:00:00.000Z"
+    });
+    const intelParams = { params: Promise.resolve({ dogId: dog.id }) };
+    const intel = await getDogIntelligence(fixtureRequest(`/api/brecken/dogs/${dog.id}/intelligence`), intelParams);
+    assert.equal(intel.status, 200, await intel.clone().text());
+    const intelBody = await intel.json();
+    assert.equal(intelBody.profile.gingrAnimalId, dog.gingr_animal_id);
+    assert.equal(intelBody.profile.bodyChecks.length, 1);
+    assert.equal(intelBody.profile.memorySummaries.length, 1);
+    assert.equal(intelBody.profile.capabilities.audioAnalysis, false);
     const photoParams = { params: Promise.resolve({ dogId: dog.id }) };
     assert.equal((await getDogPhoto(fixtureRequest("/api/brecken/dogs/dog/photo", {}, otherActor, "marketing"), photoParams)).status, 403);
     const imported = await getDogPhoto(fixtureRequest("/api/brecken/dogs/dog/photo"), photoParams);
