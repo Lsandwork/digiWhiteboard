@@ -320,9 +320,11 @@ function buildDogsForRoute(params: {
 /**
  * Build the full Live Fleet snapshot for authorized internal users.
  * Triggers a controlled Samsara sync when due; browsers only hit RuffOps.
+ * Pass skipSync for read-only consumers (e.g. intelligence) so they never increase Samsara poll rate.
  */
 export async function getLiveFleetSnapshot(options?: {
   forceSync?: boolean;
+  skipSync?: boolean;
 }): Promise<LiveFleetSnapshot> {
   const operatingDate = todayInLosAngeles();
   const supabase = getServiceSupabase();
@@ -336,8 +338,24 @@ export async function getLiveFleetSnapshot(options?: {
       })
     );
   }
-  const sync = await syncLiveFleetTelemetry({ force: options?.forceSync });
   const syncMeta = await getLiveFleetSyncMeta();
+  const sync = options?.skipSync
+    ? {
+        configured: syncMeta.configured,
+        simulated: syncMeta.simulated,
+        synced: false,
+        skipped: true,
+        skipReason: "skip_sync",
+        updateCount: syncMeta.lastUpdateCount,
+        endCursor: null,
+        hasNextPage: syncMeta.hasNextPage,
+        lastSyncAt: syncMeta.lastSyncAt,
+        lastSuccessAt: syncMeta.lastSuccessAt,
+        lastError: syncMeta.lastError,
+        lastErrorStatus: syncMeta.lastErrorStatus,
+        mappingFailures: [] as string[]
+      }
+    : await syncLiveFleetTelemetry({ force: options?.forceSync });
   const configs = await loadVehicleConfigs();
   const activeConfigs = configs.filter((c) => c.active);
 

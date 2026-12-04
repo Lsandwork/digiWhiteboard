@@ -32,6 +32,7 @@
     "test:marketing-domain": "tsx scripts/test-marketing-domain-routing.ts",
     "test:admin-session-cookies": "tsx scripts/test-admin-session-cookies.ts",
     "test:session-edge-node-parity": "tsx scripts/test-session-edge-node-parity.ts",
+    "test:ruffops-intelligence": "tsx scripts/test-ruffops-intelligence.ts",
     "test:security-auth-gates": "tsx scripts/test-security-auth-gates.ts",
     "test:sentry-scrub": "tsx scripts/test-sentry-scrub.ts",
     "test:public-board-feed": "tsx scripts/test-public-board-feed.ts",

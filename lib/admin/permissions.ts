@@ -106,6 +106,10 @@ export type PermissionKey =
   | "view_staff_training"
   | "view_staff_training_reports"
   | "view_ops_command_center"
+  | "view_intelligence_command_center"
+  | "manage_intelligence_agents"
+  | "ask_intelligence_grok"
+  | "approve_intelligence_actions"
   | "view_ops_dog_profile"
   | "manage_ops_tasks"
   | "receive_walks_board_reminders"
@@ -363,6 +367,10 @@ const ALL_PERMISSIONS = Object.freeze([
   "view_admin_logs",
   "view_my_shift",
   "view_ops_command_center",
+  "view_intelligence_command_center",
+  "manage_intelligence_agents",
+  "ask_intelligence_grok",
+  "approve_intelligence_actions",
   "view_ops_dog_profile",
   "manage_ops_tasks",
   "receive_walks_board_reminders",
@@ -652,6 +660,10 @@ const MANAGEMENT_PERMISSIONS: PermissionKey[] = [
   "ruffly.ai.manage",
   "view_my_shift",
   "view_ops_command_center",
+  "view_intelligence_command_center",
+  "manage_intelligence_agents",
+  "ask_intelligence_grok",
+  "approve_intelligence_actions",
   "view_ops_dog_profile",
   "manage_ops_tasks",
   ...ENGAGEMENT_PARTICIPANT_PERMISSIONS,
@@ -1190,6 +1202,7 @@ export const TAB_PERMISSIONS: Partial<Record<string, PermissionKey>> = {
   live_fleet: "route_generator.view",
   my_shift: "view_my_shift",
   ops_command_center: "view_ops_command_center",
+  intelligence_command_center: "view_intelligence_command_center",
   front_desk_command: "view_my_shift",
   yard_command: "view_my_shift",
   driver_mode: "view_my_shift",
@@ -1255,7 +1268,10 @@ export const PERMISSION_PREVIEW_LABELS: Partial<Record<PermissionKey, string>> =
   view_integration_status: "Integrations Status",
   manage_templates: "Templates",
   receive_admin_alerts: "Management Alerts",
-  "route_generator.view": "Route Generator / Live Fleet"
+  "route_generator.view": "Route Generator / Live Fleet",
+  view_intelligence_command_center: "Intelligence Command Center",
+  ask_intelligence_grok: "Ask Grok (Intelligence)",
+  approve_intelligence_actions: "Approve Intelligence Actions"
 };
 
 export function previewLabelsForAccess(access: UserAccess): string[] {

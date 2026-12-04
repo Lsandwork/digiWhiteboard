@@ -222,6 +222,11 @@ export const SUPER_ADMIN_HUBS: Record<(typeof SUPER_ADMIN_HUB_TABS)[number], Sup
             "Generate operational routes directly from Gingr schedules."
           ),
           tabLink("ops_system_health", "System Health & Debugging", "System health, audits, and debug evidence."),
+          tabLink(
+            "intelligence_command_center",
+            "Intelligence Command Center",
+            "Grok-powered multi-agent operational intelligence with evidence-backed findings."
+          ),
           routeLink(
             "automatic-blog",
             "/admin/automatic-blog",
@@ -262,6 +267,11 @@ export const SUPER_ADMIN_HUBS: Record<(typeof SUPER_ADMIN_HUB_TABS)[number], Sup
         title: "Insights",
         links: [
           tabLink("overview", "Overview", "Alerts, HR, PIP, tasks, and board health snapshot."),
+          tabLink(
+            "intelligence_command_center",
+            "Intelligence Command Center",
+            "Executive briefings, agent studio, findings, and Ask Grok."
+          ),
           tabLink("reports", "Reports", "Checklist, photos, logins, Walks Board, Team Log, and support analytics."),
           tabLink("analytics", "Analytics", "Operational metrics summary.")
         ]
