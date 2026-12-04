@@ -74,13 +74,22 @@ async function gatherAuthorizedContext(
     parts.push(`Authorized canine memory:\n${memory.content}`);
   }
 
+  if (input.gingrAnimalId && budget.toolCalls < BRECKEN_MAX_TOOL_CALLS) {
+    const ops = await runBreckenTool(db, budget, "retrieve_ruffops_context", {
+      userId: input.userId,
+      gingrAnimalId: input.gingrAnimalId
+    });
+    toolsUsed.push(ops.tool);
+    parts.push(`Authorized RuffOps / Gingr-linked context:\n${ops.content}`);
+  }
+
   if (input.compareMode && input.gingrAnimalId && budget.toolCalls < BRECKEN_MAX_TOOL_CALLS) {
     const prior = await runBreckenTool(db, budget, "list_prior_assessments", {
       userId: input.userId,
       gingrAnimalId: input.gingrAnimalId
     });
     toolsUsed.push(prior.tool);
-    parts.push(`Prior assessments (creator-scoped):\n${prior.content}`);
+    parts.push(`Prior assessments (organization-scoped, same dog):\n${prior.content}`);
   }
 
   let knowledgeCount = 0;
