@@ -198,13 +198,24 @@
 .bk-follow { display: grid; gap: 6px; } .bk-follow .bk-primary { width: 100%; margin: 0; }
 .bk-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 9px; }
 .bk-comparison article { min-width: 0; border: 1px solid var(--bk-border); border-radius: 9px; padding: 8px; }
-.bk-capture { width: min(490px, calc(100vw - 24px)); padding: 14px; border: 1px solid var(--bk-border); border-radius: 14px; background: var(--bk-surface); color: var(--bk-ink); box-shadow: var(--bk-shadow); }
+.bk-capture {
+  width: min(490px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  margin: max(12px, env(safe-area-inset-top, 0px)) auto max(12px, env(safe-area-inset-bottom, 0px));
+  padding: 14px;
+  border: 1px solid var(--bk-border);
+  border-radius: 14px;
+  background: var(--bk-surface);
+  color: var(--bk-ink);
+  box-shadow: var(--bk-shadow);
+  overflow: auto;
+}
 .bk-capture::backdrop { background: #070c20a8; }
 .bk-capture :is(header,footer) { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
-.bk-capture footer { justify-content: flex-end; }
-.bk-capture button { display: inline-flex; align-items: center; gap: 6px; }
+.bk-capture footer { justify-content: flex-end; flex-wrap: wrap; }
+.bk-capture button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 10px 14px; }
 .bk-capture button:disabled { opacity: .55; }
-.bk-capture video { width: 100%; max-height: 50vh; background: #14162c; border-radius: 9px; margin: 7px 0; }
+.bk-capture video { width: 100%; max-height: min(50vh, 360px); background: #14162c; border-radius: 9px; margin: 7px 0; object-fit: cover; }
 .bk-capture p { margin-bottom: 8px; }
 
 @media (min-width: 1101px) {
@@ -400,8 +411,8 @@ html[data-theme] .admin-theme .admin-layout--brecken .admin-sidebar .admin-nav-s
   .bk-media-actions button svg { margin-right: 0; }
   .bk-form-row { grid-template-columns: 1fr; margin-inline: 0; }
   .bk-field :is(input,select), .bk-focus,.bk-selected-dog { min-height: 44px; }
-  .bk-focus button { min-height: 32px; }
-  .bk-focus select { min-height: 32px; }
+  .bk-focus button { min-height: 44px; }
+  .bk-focus select { min-height: 44px; }
   .bk-observation { margin-inline: 0; }
   .bk-observation textarea { min-height: 72px; }
   .bk-primary { width: 100%; margin-inline: 0; min-height: 48px; }

@@ -13,7 +13,7 @@ import { formatApprovedKnowledgeForPrompt, listProposedKnowledge } from "../lib/
 import { formatMemoryForPrompt, type BreckenMemoryEntry } from "../lib/brecken/memory";
 import { listDiscoverableBreckenModels, selectBreckenRoute } from "../lib/brecken/model-routing";
 import { BRECKEN_ORCHESTRATION_PROMPT_VERSION } from "../lib/brecken/orchestration";
-import { deriveProactiveSignals } from "../lib/brecken/proactive";
+import { deriveProactiveSignals, detectRecurringConcern } from "../lib/brecken/proactive";
 import { emergencyUrgency } from "../lib/brecken/safety";
 
 async function main() {
@@ -22,9 +22,7 @@ async function main() {
   assert.ok(BRECKEN_MAX_CONTEXT_CHARS >= 4000);
 
   const budget = createOrchestrationBudget();
-  recordBudgetUse(budget, "tool");
-  recordBudgetUse(budget, "tool");
-  recordBudgetUse(budget, "tool");
+  for (let index = 0; index < BRECKEN_MAX_TOOL_CALLS; index += 1) recordBudgetUse(budget, "tool");
   assert.throws(() => assertBudgetAllows(budget, "tool"), /tool budget exhausted/i);
   recordBudgetUse(budget, "inference");
   recordBudgetUse(budget, "inference");
@@ -73,6 +71,20 @@ async function main() {
     concern: "collapsed"
   });
   assert.ok(signals.some((item) => item.kind === "human_escalation_suggested" && item.requiresHumanGate));
+
+  assert.equal(
+    detectRecurringConcern("Mild limp after play today", ["Earlier shift noted mild limp after play in yard."]),
+    true
+  );
+  assert.equal(detectRecurringConcern("Happy and eating", ["Prior vomiting episode noted."]), false);
+  const recurringSignals = deriveProactiveSignals({
+    urgency: "monitor",
+    hasMedia: false,
+    memoryAppended: true,
+    concern: "limping after play",
+    recurringConcern: true
+  });
+  assert.ok(recurringSignals.some((item) => item.kind === "monitor_trend" && item.requiresHumanGate));
 
   console.log("Brecken intelligence routing, budgets, memory/knowledge helpers, and proactive gates passed.");
 }

@@ -1,5 +1,5 @@
 /** Hard bounds for Brecken orchestration — no recursive agent loops. */
-export const BRECKEN_MAX_TOOL_CALLS = 3;
+export const BRECKEN_MAX_TOOL_CALLS = 4;
 export const BRECKEN_MAX_INFERENCE_ATTEMPTS = 2;
 export const BRECKEN_MAX_CONTEXT_CHARS = 12_000;
 export const BRECKEN_MAX_MEMORY_ENTRIES = 8;

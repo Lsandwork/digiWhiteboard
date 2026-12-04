@@ -5,9 +5,11 @@ import { getUserAccess } from "@/lib/admin/user-access";
 import { isGeminiConfigured } from "@/lib/ai/geminiClient";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { BreckenRequestError, breckenUuid, decodeAssessmentPreferences, encodeAssessmentPreferences, type parseAssessmentPreferences } from "@/lib/brecken/assessment-input";
+import { gingrAnimalIdForOpsDog } from "@/lib/brecken/authorized-context";
 import { resolveBreckenDog } from "@/lib/brecken/dogs";
+import { retrieveCanineMemory } from "@/lib/brecken/memory";
 import { BRECKEN_ORCHESTRATION_PROMPT_VERSION, orchestrateBreckenAssessment } from "@/lib/brecken/orchestration";
-import { deriveProactiveSignals } from "@/lib/brecken/proactive";
+import { deriveProactiveSignals, detectRecurringConcern } from "@/lib/brecken/proactive";
 import { emergencyUrgency, safeFallback } from "@/lib/brecken/safety";
 import { removePrivateBreckenMedia, signedBreckenMediaUrl, signedBreckenMediaUrls, uploadPrivateBreckenMedia, validateBreckenMedia } from "@/lib/brecken/storage";
 import type { BreckenAnalysisMode, BreckenAssessmentSummary, BreckenConversationMessage, BreckenResult, BreckenReview } from "@/lib/brecken/types";
@@ -210,26 +212,40 @@ export async function createBreckenAssessment(input: CreateAssessment) {
       mediaId = String(inserted.data?.id);
     }
 
+    const gingrAnimalId = dog?.gingrAnimalId?.trim() || null;
     const orchestrated = await orchestrateBreckenAssessment({
       db,
       userId,
       concern,
       assessmentType: input.preferences.assessmentType,
       focusAreas: input.preferences.focusAreas,
-      gingrAnimalId: dog?.id ?? null,
+      gingrAnimalId,
       media: media ? { buffer: media.buffer, mimeType: media.mimeType } : null,
-      compareMode: Boolean(dog?.id),
+      compareMode: Boolean(gingrAnimalId),
       emergencyUrgency: urgency,
       assessmentId,
       abortSignal: input.abortSignal
     });
     model = orchestrated.model;
     const result = orchestrated.result;
+    let recurringConcern = false;
+    if (gingrAnimalId && concern.trim()) {
+      try {
+        const priorMemory = await retrieveCanineMemory(db, gingrAnimalId, 6);
+        recurringConcern = detectRecurringConcern(
+          concern,
+          priorMemory.map((entry) => entry.content)
+        );
+      } catch {
+        recurringConcern = false;
+      }
+    }
     const proactive = deriveProactiveSignals({
       urgency: result.urgency,
       hasMedia: Boolean(media),
       memoryAppended: orchestrated.trace.memoryAppended,
-      concern
+      concern,
+      recurringConcern
     });
 
     const findings = [
@@ -416,13 +432,17 @@ export async function addBreckenMessage(id: string, content: string, session: Ad
     .map((item) => `${String(item.author_type ?? "staff")}: ${String(item.content ?? "").slice(0, 800)}`)
     .join("\n");
 
+  const gingrAnimalId = await gingrAnimalIdForOpsDog(
+    db,
+    assessment.dog_external_id ? String(assessment.dog_external_id) : null
+  );
   const orchestrated = await orchestrateBreckenAssessment({
     db,
     userId,
     concern: message,
     assessmentType: "observational",
     focusAreas: [],
-    gingrAnimalId: assessment.dog_external_id ? String(assessment.dog_external_id) : null,
+    gingrAnimalId,
     media: null,
     followUp: true,
     conversationContext: context || "No earlier messages.",

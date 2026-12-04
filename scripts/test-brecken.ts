@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { emergencyUrgency, normalizeBreckenResult, safeFallback } from "../lib/brecken/safety";
-import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, BRECKEN_MEDIA_LIMIT_LABEL, breckenMediaError } from "../lib/brecken/media-policy";
+import { readFileSync } from "node:fs";
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, MAX_VIDEO_CLIP_SECONDS, BRECKEN_MEDIA_LIMIT_LABEL, breckenMediaError } from "../lib/brecken/media-policy";
 import { decodeAssessmentPreferences, encodeAssessmentPreferences, parseAssessmentPreferences } from "../lib/brecken/assessment-input";
 import {
   BRECKEN_ANALYZE_MAX_DURATION_SECONDS,
@@ -79,7 +80,13 @@ async function main() {
   assert.ok(BRECKEN_VIDEO_FILE_WAIT_MS < BRECKEN_ANALYZE_MAX_DURATION_SECONDS * 1000);
   assert.ok(BRECKEN_VIDEO_FILE_WAIT_MS >= 10_000);
   assert.match(BRECKEN_VIDEO_TIMEOUT_MESSAGE, /shorter clip/i);
-  assert.match(BRECKEN_MEDIA_LIMIT_LABEL, /15 seconds/i);
+  assert.equal(MAX_VIDEO_CLIP_SECONDS, 15);
+  assert.match(BRECKEN_MEDIA_LIMIT_LABEL, new RegExp(`${MAX_VIDEO_CLIP_SECONDS} seconds`));
+  const captureSrc = readFileSync(new URL("../components/brecken/BreckenCapture.tsx", import.meta.url), "utf8");
+  assert.match(captureSrc, /MAX_VIDEO_CLIP_SECONDS/);
+  assert.doesNotMatch(captureSrc, /30_000|30 seconds/);
+  const captureCss = readFileSync(new URL("../components/brecken/brecken.css", import.meta.url), "utf8");
+  assert.match(captureCss, /\.bk-capture button[^}]*min-height:\s*44px/);
   const prefs = parseAssessmentPreferences("behavior", ["condition", "behavior", "condition"]);
   assert.deepEqual(decodeAssessmentPreferences(encodeAssessmentPreferences(prefs)), { assessmentType: "behavior", focusAreas: ["behavior", "condition"] });
   assert.equal(decodeAssessmentPreferences("observed context"), null);

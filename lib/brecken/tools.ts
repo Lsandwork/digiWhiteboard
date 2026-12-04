@@ -4,11 +4,16 @@ import {
   recordBudgetUse,
   type BreckenOrchestrationBudget
 } from "@/lib/brecken/budgets";
+import { formatAuthorizedRuffOpsContext, opsDogIdsForGingrAnimal } from "@/lib/brecken/authorized-context";
 import { formatMemoryForPrompt, retrieveCanineMemory } from "@/lib/brecken/memory";
 
 type Db = ReturnType<typeof getServiceSupabase>;
 
-export type BreckenToolName = "retrieve_canine_memory" | "list_prior_assessments" | "propose_escalation";
+export type BreckenToolName =
+  | "retrieve_canine_memory"
+  | "retrieve_ruffops_context"
+  | "list_prior_assessments"
+  | "propose_escalation";
 
 export type BreckenToolResult = {
   tool: BreckenToolName;
@@ -38,24 +43,36 @@ export async function runBreckenTool(
     return { tool, ok: true, content: formatMemoryForPrompt(entries) };
   }
 
+  if (tool === "retrieve_ruffops_context") {
+    const animalId = input.gingrAnimalId?.trim();
+    if (!animalId) return { tool, ok: true, content: "No Gingr animal linked; RuffOps context skipped." };
+    return { tool, ok: true, content: await formatAuthorizedRuffOpsContext(db, animalId) };
+  }
+
   if (tool === "list_prior_assessments") {
     const animalId = input.gingrAnimalId?.trim();
     if (!animalId) return { tool, ok: true, content: "No dog associated; prior assessments skipped." };
+    const opsDogIds = await opsDogIdsForGingrAnimal(db, animalId);
+    if (!opsDogIds.length) {
+      return { tool, ok: true, content: "No ops dog profile linked to this Gingr animal; prior assessments skipped." };
+    }
     const { data, error } = await db
       .from("brecken_assessments")
-      .select("id, created_at, urgency_level, summary, status")
-      .eq("created_by_user_id", input.userId)
-      .eq("dog_external_id", animalId)
+      .select("id, created_at, urgency_level, summary, status, created_by_user_id")
+      .in("dog_external_id", opsDogIds)
       .in("status", ["analyzed", "reviewed"])
       .order("created_at", { ascending: false })
-      .limit(5);
+      .limit(8);
     if (error) throw new Error(error.message || "Unable to list prior assessments.");
-    if (!data?.length) return { tool, ok: true, content: "No prior saved assessments for this dog by this staff member." };
+    if (!data?.length) return { tool, ok: true, content: "No prior saved assessments for this dog at this organization." };
     return {
       tool,
       ok: true,
       content: data
-        .map((row) => `- ${row.created_at} [${row.urgency_level}/${row.status}] ${String(row.summary ?? "").slice(0, 180)}`)
+        .map((row) => {
+          const bySelf = row.created_by_user_id === input.userId ? "" : " (another staff member)";
+          return `- ${row.created_at} [${row.urgency_level}/${row.status}]${bySelf} ${String(row.summary ?? "").slice(0, 180)}`;
+        })
         .join("\n")
     };
   }

@@ -10,13 +10,40 @@ export type BreckenProactiveSignal = {
   requiresHumanGate: boolean;
 };
 
+function concernTokens(concern: string) {
+  const stop = new Set(["after", "today", "still", "about", "there", "their", "would", "could", "should"]);
+  return concern
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 4 && !stop.has(token));
+}
+
+/** Deterministic overlap between current concern and prior memory text (no model). */
+export function detectRecurringConcern(concern: string, priorMemoryText: string[]): boolean {
+  const tokens = concernTokens(concern);
+  if (tokens.length < 1) return false;
+  const haystack = priorMemoryText.join(" ").toLowerCase();
+  if (!haystack.trim()) return false;
+  const matches = tokens.filter((token) => haystack.includes(token));
+  return matches.length >= Math.min(2, tokens.length);
+}
+
 export function deriveProactiveSignals(input: {
   urgency: BreckenResult["urgency"];
   hasMedia: boolean;
   memoryAppended: boolean;
   concern: string;
+  recurringConcern?: boolean;
 }): BreckenProactiveSignal[] {
   const signals: BreckenProactiveSignal[] = [];
+  if (input.recurringConcern && input.urgency !== "emergency") {
+    signals.push({
+      kind: "monitor_trend",
+      message:
+        "Similar concern language appears in prior canine memory for this Gingr animal. Coordinate a staff follow-up; Brecken does not open incidents automatically.",
+      requiresHumanGate: true
+    });
+  }
   if (input.urgency === "emergency" || input.urgency === "urgent") {
     signals.push({
       kind: "human_escalation_suggested",

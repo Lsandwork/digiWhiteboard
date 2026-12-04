@@ -36,3 +36,4 @@ export async function resolveBreckenDog(db: Db, session: AdminSession, dogExtern
   if (!data) throw new BreckenRequestError("The selected dog is no longer available. Select another dog.", 404);
   return { id: String(data.id), name: String(data.name).slice(0, 160), gingrAnimalId: data.gingr_animal_id ? String(data.gingr_animal_id) : null };
 }
+
