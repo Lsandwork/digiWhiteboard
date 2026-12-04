@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Analytics } from "@vercel/analytics/next";
 import { ChunkLoadRecovery } from "@/components/ChunkLoadRecovery";
 import { RuffOpsConsoleSignature } from "@/components/branding/RuffOpsConsoleSignature";
 import { RuffOpsSourceSignature } from "@/components/branding/RuffOpsSourceSignature";
@@ -56,7 +55,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <ChunkLoadRecovery />
         <RuffOpsConsoleSignature />
         <ThemeProvider>{children}</ThemeProvider>
-        <Analytics />
       </body>
     </html>
   );
