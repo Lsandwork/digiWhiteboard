@@ -64,6 +64,7 @@ console.log(
         "staff.ruffops.com",
         "lobby.ruffops.com",
         "casttv.ruffops.com",
+        "marketing.ruffops.com",
         "ruffly.ruffops.com",
         "blog.ruffops.com"
       ]

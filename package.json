@@ -29,6 +29,7 @@
     "test:lobby-checkout-fun-facts": "tsx scripts/test-lobby-checkout-fun-fact-banks.ts",
     "test:lobby-fast-checkout-timeout": "tsx scripts/test-lobby-fast-checkout-timeout.ts",
     "test:fitdog-domain": "tsx scripts/test-fitdog-domain-routing.ts",
+    "test:marketing-domain": "tsx scripts/test-marketing-domain-routing.ts",
     "test:admin-session-cookies": "tsx scripts/test-admin-session-cookies.ts",
     "test:session-edge-node-parity": "tsx scripts/test-session-edge-node-parity.ts",
     "test:security-auth-gates": "tsx scripts/test-security-auth-gates.ts",

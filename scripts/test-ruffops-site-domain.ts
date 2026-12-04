@@ -14,6 +14,7 @@ assert.equal(isRuffopsMarketingHostname("WWW.RuffOps.com:443"), true);
 assert.equal(isRuffopsMarketingHostname("staff.ruffops.com"), false);
 assert.equal(isRuffopsMarketingHostname("lobby.ruffops.com"), false);
 assert.equal(isRuffopsMarketingHostname("fitdog.ruffops.com"), false);
+assert.equal(isRuffopsMarketingHostname("marketing.ruffops.com"), false);
 assert.equal(isRuffopsMarketingHostname("localhost"), false);
 
 assert.equal(normalizePublicPathname("/services/"), "/services");

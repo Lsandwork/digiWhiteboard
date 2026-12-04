@@ -18,6 +18,11 @@ import {
   shouldForceFitdogStaffBoard,
   shouldRedirectFitdogRootToLogin
 } from "@/lib/fitdog-domain";
+import {
+  MARKETING_LOGIN_REDIRECT_PATH,
+  shouldForceMarketingAdminBoard,
+  shouldRedirectMarketingRootToLogin
+} from "@/lib/marketing-domain";
 import { RUFFLY_REWRITE_TARGET, rewriteRufflyPublicPath, shouldRewriteRufflyRoot } from "@/lib/ruffly-domain";
 import { rewriteRuffopsMarketingPath } from "@/lib/ruffops-site-domain";
 import {
@@ -82,6 +87,9 @@ export async function middleware(request: NextRequest) {
     if (shouldRedirectFitdogRootToLogin(request.headers.get("host"), pathname)) {
       return NextResponse.redirect(new URL(FITDOG_LOGIN_REDIRECT_PATH, request.url));
     }
+    if (shouldRedirectMarketingRootToLogin(request.headers.get("host"), pathname)) {
+      return NextResponse.redirect(new URL(MARKETING_LOGIN_REDIRECT_PATH, request.url));
+    }
     const isPublicRuffly =
       pathname.startsWith("/ruffly/public") ||
       pathname.startsWith("/ruffly/review") ||
@@ -129,6 +137,11 @@ async function runMiddleware(request: NextRequest) {
   // Does not change staff.ruffops.com landing page behavior.
   if (shouldRedirectFitdogRootToLogin(request.headers.get("host"), pathname)) {
     return NextResponse.redirect(new URL(FITDOG_LOGIN_REDIRECT_PATH, request.url));
+  }
+
+  // Marketing Management Dashboard (marketing.ruffops.com/) → admin login entry.
+  if (shouldRedirectMarketingRootToLogin(request.headers.get("host"), pathname)) {
+    return NextResponse.redirect(new URL(MARKETING_LOGIN_REDIRECT_PATH, request.url));
   }
 
   // Lobby custom domain (lobby.ruffops.com/) → serve the Lobby Digital Whiteboard
@@ -223,6 +236,22 @@ async function runMiddleware(request: NextRequest) {
           "tab",
           session.isDemo ? "demo_push" : firstAccessibleAdminTab(null, role, "staff")
         );
+      }
+      return NextResponse.redirect(url);
+    }
+
+    if (
+      shouldForceMarketingAdminBoard(
+        request.headers.get("host"),
+        pathname,
+        request.nextUrl.searchParams.get("board")
+      )
+    ) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/admin";
+      url.searchParams.set("board", "marketing");
+      if (!url.searchParams.get("tab")) {
+        url.searchParams.set("tab", firstAccessibleAdminTab(null, role, "marketing"));
       }
       return NextResponse.redirect(url);
     }
