@@ -112,6 +112,24 @@ async function main() {
   assert.ok(multiField.observations.includes("dog appears alert"));
   assert.ok(multiField.limitations.some((line) => /unsupported|not supported/i.test(line)));
 
+  const hollowed = validateBreckenEvidence(
+    normalizeBreckenResult(
+      {
+        summary: "only 5 mg/kg dosing with 90% confidence",
+        observations: [],
+        limitations: [],
+        actions: ["Administer 10 mg/kg twice daily"],
+        urgency: "monitor",
+        followUp: "About 99% certain"
+      },
+      safeFallback()
+    ),
+    false
+  );
+  assert.ok(!hollowed.summary.includes("mg/kg"));
+  assert.ok(!hollowed.actions.some((line) => /mg\/kg|scrubbed/i.test(line)));
+  assert.ok(hollowed.summary.toLowerCase().includes("unsupported") || hollowed.summary.toLowerCase().includes("could not"));
+
   // 4. AI memory token overlap must not be treated as confirmed recurrence (legacy helper stays false without staff docs).
   assert.equal(
     detectRecurringConcern("Mild limp after play today", ["Earlier AI summary noted mild limp after play."]),

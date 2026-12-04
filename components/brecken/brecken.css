@@ -21,7 +21,12 @@
   font-family: var(--ruffops-font, Inter, ui-sans-serif, system-ui, sans-serif);
   font-size: 14px;
   line-height: 1.35;
+  overflow-x: clip;
+  max-width: 100%;
 }
+.bk-desktop-only { display: revert; }
+.bk-mobile-only { display: none; }
+.bk-label-chip { font-size: 11px; margin: 0 0 4px !important; }
 .brecken-workspace :where(h2,h3,h4,p,ul) { margin: 0; }
 .brecken-workspace :where(button,input,textarea,select) { font: inherit; color: inherit; }
 .brecken-workspace button:not(:disabled), .brecken-workspace summary { cursor: pointer; }
@@ -341,6 +346,116 @@ html[data-theme] .admin-theme .admin-layout--brecken .admin-sidebar .admin-nav-s
   .bk-insights { grid-column: 1 / -1; }
 }
 @media (max-width: 767px) {
+  .bk-desktop-only { display: none !important; }
+  .bk-mobile-only { display: block; }
+  .bk-mobile-context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 6px 8px 4px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--bk-border);
+    background: var(--bk-surface);
+    box-shadow: var(--bk-shadow);
+  }
+  .bk-mobile-context strong { display: block; font-size: 1rem; letter-spacing: -0.03em; }
+  .bk-mobile-context .bk-muted { font-size: 11px; margin-top: 2px !important; }
+  .bk-mobile-context__dog {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 !important;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: var(--bk-field);
+    font-weight: 700;
+    font-size: 12px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bk-mobile-context__badge {
+    margin: 0 !important;
+    padding: 4px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: capitalize;
+    background: var(--bk-field);
+  }
+  .bk-mobile-context__badge[data-level=emergency] { background: #9f1239; color: #fff; }
+  .bk-mobile-context__badge[data-level=urgent] { background: #ffe4e7; color: #821627; }
+  .bk-mobile-nav {
+    display: grid;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .bk-mobile-nav__primary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .bk-mobile-nav__primary button,
+  .bk-mobile-more summary,
+  .bk-mobile-more__panel button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 6px 4px;
+    border-radius: 11px;
+    border: 1px solid var(--bk-border);
+    background: var(--bk-field);
+    font-size: 10px;
+    font-weight: 750;
+    text-align: center;
+    line-height: 1.15;
+  }
+  .bk-mobile-nav__primary button[aria-current=page],
+  .bk-mobile-more__panel button[aria-current=page] {
+    color: #fff;
+    background: linear-gradient(180deg, #2c19a1, #3d21bf 53%, #6746d3);
+    border-color: #3f24b9;
+  }
+  .bk-mobile-nav__primary svg,
+  .bk-mobile-more__panel button svg,
+  .bk-mobile-more summary svg { width: 18px; height: 18px; color: var(--bk-purple); }
+  .bk-mobile-nav__primary button[aria-current=page] svg,
+  .bk-mobile-more__panel button[aria-current=page] svg { color: #fff; }
+  .bk-mobile-more summary {
+    flex-direction: row;
+    list-style: none;
+    cursor: pointer;
+  }
+  .bk-mobile-more summary::-webkit-details-marker { display: none; }
+  .bk-mobile-more__panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+    padding: 8px;
+    border: 1px solid var(--bk-border);
+    border-radius: 12px;
+    background: var(--bk-surface);
+  }
+  .bk-follow-anchor {
+    position: sticky;
+    bottom: calc(var(--admin-app-tabbar-h, 4.5rem) + env(safe-area-inset-bottom, 0px) + var(--bk-keyboard-offset, 0px));
+    z-index: 6;
+    padding-top: 8px;
+    margin-top: 8px;
+    background: linear-gradient(180deg, transparent, var(--bk-surface) 22%);
+  }
+  .bk-result .bk-emergency,
+  .bk-result .bk-urgent { position: sticky; top: 0; z-index: 4; }
+  .bk-hero { display: none; }
   .admin-layout--brecken .admin-header { margin: 0; }
   .admin-layout--brecken .admin-main { padding-bottom: calc(var(--admin-app-tabbar-h, 4.5rem) + 2rem); }
   .admin-appbar--brecken .admin-appbar__brand {
