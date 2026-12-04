@@ -34,6 +34,7 @@ export async function runBreckenTool(
     urgency?: string | null;
     concern?: string;
     focusAreas?: string[];
+    canViewTrackIncidents?: boolean;
   }
 ): Promise<BreckenToolResult> {
   assertBudgetAllows(budget, "tool");
@@ -67,7 +68,13 @@ export async function runBreckenTool(
     const animalId = input.gingrAnimalId?.trim();
     if (!animalId) return { tool, ok: true, content: "No Gingr animal linked; RuffOps context skipped." };
     const concern = `${input.concern ?? ""} ${(input.focusAreas ?? []).join(" ")}`.trim();
-    return { tool, ok: true, content: await formatAuthorizedRuffOpsContext(db, animalId, concern) };
+    return {
+      tool,
+      ok: true,
+      content: await formatAuthorizedRuffOpsContext(db, animalId, concern, {
+        canViewTrackIncidents: Boolean(input.canViewTrackIncidents)
+      })
+    };
   }
 
   if (tool === "list_prior_assessments") {

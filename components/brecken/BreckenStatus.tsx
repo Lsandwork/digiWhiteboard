@@ -228,12 +228,17 @@ export function BreckenStatus() {
     </section>
 
     <section className="bk-result-items">
-      <h4>Not operational in this workspace</h4>
+      <h4>Capabilities and limits</h4>
       <ul>
-        <li>The staff interface does not receive canine memory rows, a Gingr animal id, or body checks, incidents, or verified feedback looked up by Gingr id.</li>
-        <li>Usage counts and cost are not on an authorized payload.</li>
-        <li>Audio upload is outside the media policy.</li>
-        <li>There is no activity feed. Body checks in the profile still match on dog name.</li>
+        <li>
+          The Profile tab loads Gingr-scoped body checks, labeled canine memory, verified staff feedback, and organization prior assessments when this ops dog is linked and you are authorized for that dog record.
+        </li>
+        <li>
+          Track incidents and incident excerpts in assessments appear only when your sign-in has Track Incidents access (same permission and management-role rules as the admin Track Incidents panel). Dog profile access alone does not include incidents.
+        </li>
+        <li>Prior assessment lines and AI memory summaries are unverified model interpretations, not confirmed clinical findings.</li>
+        <li>The assessment view shows fields stored on each assessment plus orchestration trace metadata; usage counts and cost are not returned by any authorized API.</li>
+        <li>Audio upload is outside the supported media policy. There is no activity feed or training-history API.</li>
       </ul>
     </section>
   </section>;

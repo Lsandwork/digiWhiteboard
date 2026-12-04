@@ -13,6 +13,7 @@ import type {
 } from "@/lib/brecken/intelligence-contract";
 import { retrieveCanineMemory } from "@/lib/brecken/memory";
 import { resolveBreckenStaffId } from "@/lib/brecken/staff-identity";
+import { canViewTrackIncidents } from "@/lib/brecken/track-incidents-access";
 
 type Db = ReturnType<typeof getServiceSupabase>;
 
@@ -53,6 +54,7 @@ export async function buildBreckenDogIntelligenceProfile(
   const userId = await resolveBreckenStaffId(db, session);
   const gingrAnimalId = dog.gingrAnimalId?.trim() || null;
   const gingrLinked = Boolean(gingrAnimalId);
+  const trackIncidentsAuthorized = gingrLinked ? await canViewTrackIncidents(db, session) : false;
 
   let memorySummaries: BreckenMemorySummaryView[] = [];
   let priorAssessments: BreckenPriorAssessmentView[] = [];
@@ -62,11 +64,12 @@ export async function buildBreckenDogIntelligenceProfile(
 
   if (gingrAnimalId) {
     try {
-      const memory = await retrieveCanineMemory(db, gingrAnimalId, 8);
+      const memory = await retrieveCanineMemory(db, gingrAnimalId, 6);
       memorySummaries = memory.map((entry) => ({
         id: entry.id,
         entryKind: entry.entryKind,
-        content: entry.content.slice(0, 800),
+        recordKind: entry.entryKind === "staff_note" ? ("staff_attributed" as const) : ("ai_interpretation" as const),
+        content: entry.content.slice(0, 400),
         createdAt: entry.createdAt,
         provenanceSource:
           entry.provenance && typeof entry.provenance === "object" && "source" in entry.provenance
@@ -85,14 +88,15 @@ export async function buildBreckenDogIntelligenceProfile(
         .in("dog_external_id", opsIds)
         .in("status", ["analyzed", "reviewed"])
         .order("created_at", { ascending: false })
-        .limit(12);
+        .limit(8);
       priorAssessments = (assessments ?? []).map((row) => ({
         id: String(row.id),
         createdAt: String(row.created_at),
         urgency: String(row.urgency_level ?? "unable_to_assess"),
         status: String(row.status),
-        summary: String(row.summary ?? "").slice(0, 280),
-        createdByCurrentUser: String(row.created_by_user_id) === userId
+        summary: String(row.summary ?? "").slice(0, 180),
+        createdByCurrentUser: String(row.created_by_user_id) === userId,
+        recordKind: "ai_interpretation_unverified" as const
       }));
 
       const assessmentIds = priorAssessments.map((item) => item.id);
@@ -100,15 +104,17 @@ export async function buildBreckenDogIntelligenceProfile(
         const { data: feedback } = await db
           .from("brecken_feedback_events")
           .select("id, assessment_id, feedback_kind, notes, verified, created_at, user_id, verified_by_user_id")
+          .eq("verified", true)
           .in("assessment_id", assessmentIds)
           .order("created_at", { ascending: false })
-          .limit(25);
+          .limit(12);
         feedbackHistory = (feedback ?? []).map((row) => ({
           id: String(row.id),
           assessmentId: String(row.assessment_id),
           kind: String(row.feedback_kind),
-          notes: String(row.notes ?? "").slice(0, 500),
-          verified: Boolean(row.verified),
+          notes: String(row.notes ?? "").slice(0, 300),
+          verified: true as const,
+          recordKind: "verified_staff_feedback" as const,
           createdAt: String(row.created_at),
           authorIsCurrentUser: row.user_id ? String(row.user_id) === userId : false,
           verifierIsCurrentUser: row.verified_by_user_id ? String(row.verified_by_user_id) === userId : false
@@ -128,23 +134,25 @@ export async function buildBreckenDogIntelligenceProfile(
       bodyChecks = [];
     }
 
-    try {
-      const { data: rows } = await db
-        .from("track_incidents")
-        .select("id, occurred_at, incident_type, status, priority, notes")
-        .eq("gingr_animal_id", gingrAnimalId)
-        .order("occurred_at", { ascending: false })
-        .limit(6);
-      incidents = (rows ?? []).map((row) => ({
-        id: String(row.id),
-        occurredAt: row.occurred_at ? String(row.occurred_at) : null,
-        incidentType: String(row.incident_type ?? "Incident"),
-        status: String(row.status ?? "unknown"),
-        priority: String(row.priority ?? "medium"),
-        notesExcerpt: row.notes ? String(row.notes).slice(0, 200) : null
-      }));
-    } catch {
-      incidents = [];
+    if (trackIncidentsAuthorized) {
+      try {
+        const { data: rows } = await db
+          .from("track_incidents")
+          .select("id, occurred_at, incident_type, status, priority, notes")
+          .eq("gingr_animal_id", gingrAnimalId)
+          .order("occurred_at", { ascending: false })
+          .limit(6);
+        incidents = (rows ?? []).map((row) => ({
+          id: String(row.id),
+          occurredAt: row.occurred_at ? String(row.occurred_at) : null,
+          incidentType: String(row.incident_type ?? "Incident"),
+          status: String(row.status ?? "unknown"),
+          priority: String(row.priority ?? "medium"),
+          notesExcerpt: row.notes ? String(row.notes).slice(0, 120) : null
+        }));
+      } catch {
+        incidents = [];
+      }
     }
   }
 
@@ -157,7 +165,8 @@ export async function buildBreckenDogIntelligenceProfile(
       activityFeed: false,
       trainingHistory: false,
       usageCostMetrics: false,
-      gingrLinkedIdentity: gingrLinked
+      gingrLinkedIdentity: gingrLinked,
+      trackIncidentsAuthorized
     },
     memorySummaries,
     priorAssessments,

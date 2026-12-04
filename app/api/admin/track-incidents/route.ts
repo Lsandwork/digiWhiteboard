@@ -18,6 +18,7 @@ import {
   type TrackIncidentSource,
   type TrackIncidentStatus
 } from "@/lib/staff/track-incidents";
+import { canViewTrackIncidents } from "@/lib/brecken/track-incidents-access";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -30,14 +31,7 @@ async function requireTrackIncidentsAccess(request: Request) {
   const access = session
     ? await getUserAccess(supabase, session.adminUserId, session.role, session.email)
     : null;
-  const canView =
-    hasPermission(access, "view_track_incidents") ||
-    hasPermission(access, "manage_track_incidents") ||
-    session?.role === "owner_admin" ||
-    session?.role === "manager_admin" ||
-    session?.role === "admin" ||
-    session?.role === "management" ||
-    session?.role === "assistant_manager";
+  const canView = session ? await canViewTrackIncidents(supabase, session) : false;
   const canManage =
     hasPermission(access, "manage_track_incidents") ||
     session?.role === "owner_admin" ||
