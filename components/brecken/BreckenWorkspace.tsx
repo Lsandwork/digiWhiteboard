@@ -1,22 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, BriefcaseMedical, CalendarDays, Camera, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardList, Clock3, Columns2, Ellipsis, FolderOpen, ImagePlus, Link2, MessageCircle, PawPrint, Play, Smartphone, Sparkles, UploadCloud, Video, X, Zap } from "lucide-react";
+import { ArrowRight, BriefcaseMedical, CalendarDays, Camera, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardList, Clock3, Columns2, Ellipsis, FolderOpen, ImagePlus, Link2, MessageCircle, PawPrint, Play, ShieldCheck, Smartphone, Sparkles, UploadCloud, Video, X, Zap } from "lucide-react";
 import { buildBreckenComparisonGroups } from "@/lib/brecken/history";
 import { BRECKEN_ASSESSMENT_TYPES, BRECKEN_FOCUS_AREAS, type BreckenAssessmentType, type BreckenFocusArea } from "@/lib/brecken/assessment-input";
+import { BRECKEN_FEEDBACK_KINDS } from "@/lib/brecken/feedback";
 import { BRECKEN_MEDIA_ACCEPT, BRECKEN_MEDIA_LIMIT_LABEL, breckenMediaError } from "@/lib/brecken/media-policy";
 import type { BreckenAssessmentSummary } from "@/lib/brecken/types";
 import { BreckenCapture } from "./BreckenCapture";
+import { BreckenCommandCenter } from "./BreckenCommandCenter";
 import { BreckenInsights, BreckenTrends } from "./BreckenTrends";
 import "./brecken.css";
 
 type Dog = { id: string; name: string; breed?: string | null };
-type Tab = "scan" | "history" | "compare" | "analytics";
+type Tab = "scan" | "history" | "compare" | "analytics" | "command";
 type HistoryState = "loading" | "ready" | "failed";
 type UploadState = { phase: "upload" | "analysis"; percent: number | null };
 const TABS = [
   ["scan", "New Assessment", PawPrint], ["history", "Assessment History", Clock3],
   ["compare", "Compare", Columns2], ["analytics", "Analytics", ChartNoAxesColumnIncreasing],
+  ["command", "Command Center", ShieldCheck],
 ] as const;
 const CAPABILITIES = [
   ["photo", "Photo Analysis", "Assess condition, posture, and more", Camera, "green"],
@@ -324,6 +327,7 @@ export function BreckenWorkspace() {
         <button type="button" onClick={() => openTab("scan", true)}><ClipboardList />Assess</button>
         <button type="button" onClick={() => openTab("compare", true)}><Columns2 />Compare</button>
         <button type="button" onClick={() => openTab("analytics", true)}><ChartNoAxesColumnIncreasing />Track</button>
+        <button type="button" onClick={() => openTab("command", true)}><ShieldCheck />Command</button>
       </nav>
     </header>
     <div className="bk-content">
@@ -424,6 +428,7 @@ export function BreckenWorkspace() {
           </section>}
           {tab === "compare" && <section className="bk-view">{historyMessage}{historyState === "ready" && <ComparisonPanel groups={groups} selectedKey={comparisonKey} onSelect={setComparisonKey} />}{hasOlder && <button type="button" disabled={historyState === "loading"} className="bk-link" onClick={() => void loadHistory(history.length)}>Load older assessments</button>}{olderError && <p role="alert" className="bk-error">{olderError}</p>}</section>}
           {tab === "analytics" && <div className="bk-view">{historyMessage}<BreckenTrends assessments={history} pending={historyState === "loading"} unavailable={historyState === "failed"} partial={hasOlder} />{hasOlder && <button type="button" disabled={historyState === "loading"} className="bk-link" onClick={() => void loadHistory(history.length)}>Load older assessments</button>}{olderError && <p role="alert" className="bk-error">{olderError}</p>}</div>}
+          {tab === "command" && <BreckenCommandCenter />}
           {detailError && <p className="bk-error" role="alert">{detailError}</p>}
         </section>
 
@@ -566,9 +571,18 @@ function AssessmentResult({ result, followUp, setFollowUp, sending, onSend, onRe
   onReviewed: (saved: BreckenAssessmentSummary) => void;
 }) {
   const media = result.media?.[0];
+  const proactive = Array.isArray(result.orchestration?.proactive)
+    ? (result.orchestration?.proactive as Array<{ kind?: string; message?: string; requiresHumanGate?: boolean }>)
+    : [];
   return <section className="bk-view bk-result" id="bk-result" tabIndex={-1} aria-labelledby="bk-result-heading">
     <h3 id="bk-result-heading"><MessageCircle />Brecken’s Assessment</h3>
     <p className="bk-urgency" data-level={result.urgency}>{result.urgency.replaceAll("_", " ")}</p>
+    {(result.routeTier || result.orchestration) && <p className="bk-muted">
+      {result.routeTier ? <>Route tier: <strong>{result.routeTier}</strong>. </> : null}
+      {typeof result.orchestration?.route === "object" && result.orchestration.route && "reason" in (result.orchestration.route as object)
+        ? <>Routing reason: {String((result.orchestration.route as { reason?: string }).reason ?? "n/a")}.</>
+        : null}
+    </p>}
     <p>{result.summary || "No analysis summary is available for this assessment."}</p>
     {media && (media.signedUrl ? media.mimeType.startsWith("video/")
       ? <video src={media.signedUrl} controls playsInline aria-label="Saved assessment video" />
@@ -577,14 +591,66 @@ function AssessmentResult({ result, followUp, setFollowUp, sending, onSend, onRe
     <ResultItems title="What I’m seeing" items={result.observations} />
     <ResultItems title="What I can’t determine" items={result.limitations} />
     <ResultItems title="Recommended next steps" items={result.actions} />
+    {proactive.length > 0 && <ResultItems title="Proactive signals (human-gated)" items={proactive.map((item) => `${item.kind ?? "signal"}: ${item.message ?? ""}${item.requiresHumanGate ? " [requires staff action]" : ""}`)} />}
     {result.messages?.length > 0 && <section className="bk-conversation"><h4>Conversation</h4>{result.messages.map((message) => <article key={message.id} data-author={message.authorType}><strong>{message.authorType === "brecken" ? "Brecken" : message.authorType === "reviewer" ? "Reviewer" : "You"}</strong><p>{message.content}</p></article>)}</section>}
-    <AssessmentReview key={result.id} result={result} onReviewed={onReviewed} />
+    <AssessmentReview key={`review-${result.id}`} result={result} onReviewed={onReviewed} />
+    <AssessmentFeedback key={`feedback-${result.id}`} assessmentId={result.id} />
     <form className="bk-follow" onSubmit={(event) => { event.preventDefault(); onSend(); }}>
       {result.followUp && <p>{result.followUp}</p>}
       <label className="bk-field">Follow-up question<textarea value={followUp} maxLength={2000} disabled={sending} onChange={(event) => setFollowUp(event.target.value)} /></label>
       <button className="bk-primary" type="submit" disabled={sending || !followUp.trim()}>{sending ? "Sending…" : "Ask Brecken"}</button>
     </form>
   </section>;
+}
+
+function AssessmentFeedback({ assessmentId }: { assessmentId: string }) {
+  const [kind, setKind] = useState<(typeof BRECKEN_FEEDBACK_KINDS)[number]>("helpful");
+  const [notes, setNotes] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState<{ id: string; verified: boolean } | null>(null);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function save() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setError("");
+    try {
+      const result = await getData<{ id: string; verified: boolean }>(`/api/brecken/assessments/${encodeURIComponent(assessmentId)}/feedback`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind, notes: notes.trim() || undefined }),
+      });
+      if (!controller.signal.aborted) setSaved(result);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(errorMessage(cause, "Unable to record feedback."));
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  if (saved) {
+    return <section className="bk-result-items">
+      <h4>Staff feedback</h4>
+      <p role="status">Feedback recorded{saved.verified ? " and verified" : " (unverified — a second staff member must verify)"}.</p>
+    </section>;
+  }
+
+  return <form className="bk-follow bk-result-items" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <h4>Staff feedback</h4>
+    <label className="bk-field">Feedback kind<select value={kind} disabled={pending} onChange={(event) => setKind(event.target.value as (typeof BRECKEN_FEEDBACK_KINDS)[number])}>
+      {BRECKEN_FEEDBACK_KINDS.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}
+    </select></label>
+    <label className="bk-field">Notes <small>(optional)</small><textarea value={notes} maxLength={2000} disabled={pending} onChange={(event) => setNotes(event.target.value)} /></label>
+    <button type="submit" className="bk-primary" disabled={pending}>{pending ? "Saving feedback…" : "Submit feedback"}</button>
+    {error && <p className="bk-error" role="alert">{error}</p>}
+  </form>;
 }
 
 function AssessmentReview({ result, onReviewed }: { result: BreckenAssessmentSummary; onReviewed: (saved: BreckenAssessmentSummary) => void }) {
