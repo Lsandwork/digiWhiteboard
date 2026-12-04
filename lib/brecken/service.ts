@@ -224,7 +224,8 @@ export async function createBreckenAssessment(input: CreateAssessment) {
       compareMode: false,
       emergencyUrgency: urgency,
       assessmentId,
-      abortSignal: input.abortSignal
+      abortSignal: input.abortSignal,
+      adminSession: input.session
     });
     model = orchestrated.model;
     const result = orchestrated.result;
@@ -443,7 +444,8 @@ export async function addBreckenMessage(id: string, content: string, session: Ad
     followUp: true,
     conversationContext: context || "No earlier messages.",
     emergencyUrgency: urgency,
-    assessmentId: id
+    assessmentId: id,
+    adminSession: session
   });
   const result = orchestrated.result;
   const reply = urgency

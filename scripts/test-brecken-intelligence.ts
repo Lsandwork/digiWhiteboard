@@ -93,6 +93,25 @@ async function main() {
   assert.ok(!cleaned.observations.some((line) => /\bcm\b/i.test(line)));
   assert.ok(cleaned.limitations.some((line) => /insufficient|not supported|no assessment media/i.test(line)));
 
+  const multiField = validateBreckenEvidence(
+    normalizeBreckenResult(
+      {
+        summary: "2 cm lesion with high confidence and 95% sure swelling",
+        observations: ["37.5 celsius temp", "5 mg/kg dose suggested", "dog appears alert"],
+        limitations: ["moderate confidence swelling", "10 mm mass noted"],
+        actions: ["Give 10 mg/kg daily", "Monitor 3.5 cm mass"],
+        urgency: "monitor",
+        followUp: "About 90% certain — remeasure 4 mm tomorrow"
+      },
+      safeFallback()
+    ),
+    true
+  );
+  const serialized = JSON.stringify(multiField);
+  assert.ok(!/\bcm\b|celsius|mg\/kg|mm\b|%\s+(sure|certain)|moderate confidence|high confidence/i.test(serialized));
+  assert.ok(multiField.observations.includes("dog appears alert"));
+  assert.ok(multiField.limitations.some((line) => /unsupported|not supported/i.test(line)));
+
   // 4. AI memory token overlap must not be treated as confirmed recurrence (legacy helper stays false without staff docs).
   assert.equal(
     detectRecurringConcern("Mild limp after play today", ["Earlier AI summary noted mild limp after play."]),

@@ -172,7 +172,7 @@ export function BreckenProfile({
           </button>
         </li>)}</ul> : <p>No saved assessments for this dog are in the loaded history.</p>}
         {linked && profile?.priorAssessments.length ? <>
-          <p className="bk-muted">Organization prior assessments (same Gingr animal, authorized server lookup):</p>
+          <p className="bk-muted">Organization prior assessments (unverified AI interpretation summaries; same Gingr animal):</p>
           <ul className="bk-plain-list">{profile.priorAssessments.map((item) => <li key={item.id}>
             <button type="button" onClick={() => onOpen(item.id)}>
               <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
@@ -201,7 +201,9 @@ export function BreckenProfile({
 
       <section className="bk-result-items">
         <h4>Incidents</h4>
-        {!linked ? <p>Unavailable without a linked Gingr animal id.</p> : intelState === "ready" ? (profile?.incidents.length ? <ul>{profile.incidents.map((item) => <li key={item.id}>
+        {!linked ? <p>Unavailable without a linked Gingr animal id.</p> : intelState === "ready" && profile && !profile.capabilities.trackIncidentsAuthorized ? (
+          <p className="bk-notice">Track Incidents access is required to view Gingr-linked incidents here (same rules as the admin Track Incidents panel).</p>
+        ) : intelState === "ready" ? (profile?.incidents.length ? <ul>{profile.incidents.map((item) => <li key={item.id}>
           <strong>{item.incidentType}</strong>
           {item.occurredAt && <time dateTime={item.occurredAt}> · {new Date(item.occurredAt).toLocaleString()}</time>}
           <span> · {item.status} · {item.priority}</span>

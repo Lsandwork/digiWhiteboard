@@ -181,15 +181,30 @@ export function normalizeBreckenResult(raw: Record<string, unknown>, fallback: B
 }
 
 const MEASUREMENT_RE =
-  /\b\d+(\.\d+)?\s*(%|degrees|°|cm|mm|mg\/kg|mg|kg|lb|pounds?|fahrenheit|celsius)\b|\b\d+\s*\/\s*\d+\b/i;
-const CONFIDENCE_RE = /\b(high|low|moderate)\s+confidence\b|\b\d{1,3}\s*%\s+(sure|certain|confident)\b|\bcertainty\s*(score|level)?\b/i;
+  /\b\d+(\.\d+)?\s*(%|degrees|°|cm|mm|mg\/kg|mg|kg|lb|pounds?|fahrenheit|celsius)\b|\b\d+\s*\/\s*\d+\b/gi;
+const CONFIDENCE_RE =
+  /\b(high|low|moderate)\s+confidence\b|\b\d{1,3}\s*%\s+(sure|certain|confident)\b|\bcertainty\s*(score|level)?\b/gi;
+const EVIDENCE_SCRUBBED = "[evidence scrubbed]";
 
-function scrubFabricatedClaims(text: string) {
-  return text
-    .replace(MEASUREMENT_RE, "[unsupported measurement removed]")
-    .replace(CONFIDENCE_RE, "[unsupported certainty removed]")
+function scrubFabricatedClaims(text: string): { text: string; changed: boolean } {
+  const changed = MEASUREMENT_RE.test(text) || CONFIDENCE_RE.test(text);
+  MEASUREMENT_RE.lastIndex = 0;
+  CONFIDENCE_RE.lastIndex = 0;
+  const out = text
+    .replace(MEASUREMENT_RE, EVIDENCE_SCRUBBED)
+    .replace(CONFIDENCE_RE, EVIDENCE_SCRUBBED)
     .replace(/\s{2,}/g, " ")
     .trim();
+  return { text: out, changed: changed || out !== text };
+}
+
+function scrubEvidenceLine(line: string): { text: string; changed: boolean; dropped: boolean } {
+  const scrubbed = scrubFabricatedClaims(line);
+  const placeholderOnly = new RegExp(`^(?:${EVIDENCE_SCRUBBED}\\s*)+$`).test(scrubbed.text);
+  if (!scrubbed.text || placeholderOnly) {
+    return { text: "", changed: scrubbed.changed || Boolean(line.trim()), dropped: true };
+  }
+  return { text: scrubbed.text, changed: scrubbed.changed, dropped: false };
 }
 
 /** Post-inference strip of unsupported measurements/confidence; record insufficient evidence explicitly. */
@@ -197,19 +212,34 @@ export function validateBreckenEvidence(result: BreckenResult, hasMedia: boolean
   let removed = false;
   const observations: string[] = [];
   for (const line of result.observations) {
-    const scrubbed = scrubFabricatedClaims(line);
-    if (!scrubbed || MEASUREMENT_RE.test(line) || CONFIDENCE_RE.test(line)) {
-      removed = true;
-      if (scrubbed && scrubbed !== line) observations.push(scrubbed);
-      continue;
-    }
-    observations.push(scrubbed);
+    const scrubbed = scrubEvidenceLine(line);
+    if (scrubbed.changed) removed = true;
+    if (scrubbed.dropped) continue;
+    observations.push(scrubbed.text);
   }
 
-  let summary = scrubFabricatedClaims(result.summary);
-  if (summary !== result.summary) removed = true;
+  const summaryScrub = scrubFabricatedClaims(result.summary);
+  let summary = summaryScrub.text || result.summary;
+  if (summaryScrub.changed) removed = true;
 
-  const limitations = [...result.limitations];
+  const limitations: string[] = [];
+  for (const line of result.limitations) {
+    const scrubbed = scrubEvidenceLine(line);
+    if (scrubbed.changed) removed = true;
+    if (!scrubbed.dropped) limitations.push(scrubbed.text);
+  }
+
+  const actions: string[] = [];
+  for (const line of result.actions) {
+    const scrubbed = scrubEvidenceLine(line);
+    if (scrubbed.changed) removed = true;
+    if (!scrubbed.dropped) actions.push(scrubbed.text);
+  }
+
+  const followScrub = scrubFabricatedClaims(result.followUp);
+  let followUp = followScrub.text || result.followUp;
+  if (followScrub.changed) removed = true;
+
   if (!hasMedia && observations.length === 0 && result.observations.length > 0) {
     removed = true;
     limitations.push(
@@ -227,8 +257,10 @@ export function validateBreckenEvidence(result: BreckenResult, hasMedia: boolean
 
   return {
     ...result,
-    summary: summary || result.summary,
+    summary,
     observations,
-    limitations: limitations.slice(0, 8)
+    limitations: limitations.length ? limitations.slice(0, 8) : result.limitations.slice(0, 8),
+    actions: actions.length ? actions.slice(0, 6) : result.actions.slice(0, 6),
+    followUp
   };
 }

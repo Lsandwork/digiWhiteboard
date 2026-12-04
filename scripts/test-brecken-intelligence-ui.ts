@@ -230,7 +230,14 @@ async function browserChecks() {
           opsDogId: dogId,
           dogName: "Fixture Dog",
           gingrAnimalId: "fixture-gingr-1",
-          capabilities: { audioAnalysis: false, activityFeed: false, trainingHistory: false, usageCostMetrics: false, gingrLinkedIdentity: true },
+          capabilities: {
+            audioAnalysis: false,
+            activityFeed: false,
+            trainingHistory: false,
+            usageCostMetrics: false,
+            gingrLinkedIdentity: true,
+            trackIncidentsAuthorized: true
+          },
           memorySummaries: [{ id: "mem-1", entryKind: "observation_summary", content: "Fixture prior memory.", createdAt: "2026-12-02T12:00:00.000Z", provenanceSource: "brecken_assessment" }],
           priorAssessments: [],
           bodyChecks: [{ id: "b1", inspectedAt: "2026-12-02T17:00:00.000Z", severity: "needs_follow_up", followUpStatus: "required", notes: "Fixture nail note.", findings: ["Long nails"] }],

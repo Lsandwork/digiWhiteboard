@@ -29,7 +29,8 @@ export async function opsDogIdsForGingrAnimal(db: Db, gingrAnimalId: string): Pr
 export async function formatAuthorizedRuffOpsContext(
   db: Db,
   gingrAnimalId: string,
-  concern = ""
+  concern = "",
+  options?: { canViewTrackIncidents?: boolean }
 ): Promise<string> {
   const animalId = gingrAnimalId.trim();
   if (!animalId) return "No linked Gingr animal; authorized ops history skipped.";
@@ -68,33 +69,35 @@ export async function formatAuthorizedRuffOpsContext(
     // body_check_reports may be absent in partial environments.
   }
 
-  try {
-    const { data: incidents, error } = await db
+  if (options?.canViewTrackIncidents) {
+    try {
+      const { data: incidents, error } = await db
       .from("track_incidents")
       .select("occurred_at, incident_type, status, priority, notes")
       .eq("gingr_animal_id", animalId)
       .order("occurred_at", { ascending: false })
       .limit(3);
-    if (!error && incidents?.length) {
-      const open = incidents.filter((row) => OPEN_INCIDENT_STATUSES.has(String(row.status ?? "").toLowerCase()));
-      const rows = (open.length ? open : incidents).slice(0, 3);
-      const relevant = rows.filter((row) =>
-        textMatchesConcern(`${row.incident_type} ${row.status} ${row.priority} ${row.notes ?? ""}`, keywords)
-      );
-      if (relevant.length) {
-        sections.push(
-          "Concern-relevant track incidents (Gingr animal scoped):\n" +
-            relevant
-              .map((row) => {
-                const note = row.notes ? ` note="${String(row.notes).slice(0, 80)}"` : "";
-                return `- ${row.occurred_at ?? "unknown"} ${row.incident_type} status=${row.status}${note}`;
-              })
-              .join("\n")
+      if (!error && incidents?.length) {
+        const open = incidents.filter((row) => OPEN_INCIDENT_STATUSES.has(String(row.status ?? "").toLowerCase()));
+        const rows = (open.length ? open : incidents).slice(0, 3);
+        const relevant = rows.filter((row) =>
+          textMatchesConcern(`${row.incident_type} ${row.status} ${row.priority} ${row.notes ?? ""}`, keywords)
         );
+        if (relevant.length) {
+          sections.push(
+            "Concern-relevant track incidents (Gingr animal scoped):\n" +
+              relevant
+                .map((row) => {
+                  const note = row.notes ? ` note="${String(row.notes).slice(0, 80)}"` : "";
+                  return `- ${row.occurred_at ?? "unknown"} ${row.incident_type} status=${row.status}${note}`;
+                })
+                .join("\n")
+          );
+        }
       }
+    } catch {
+      // track_incidents optional.
     }
-  } catch {
-    // track_incidents optional.
   }
 
   try {
