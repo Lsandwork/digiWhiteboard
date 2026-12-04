@@ -90,7 +90,8 @@ function unitChecks() {
     cancelled: false,
     proactive: [{
       kind: "monitor_trend",
-      message: "Similar concern language appears in prior canine memory for this Gingr animal.",
+      message:
+        "Documented staff-verified feedback or staff-attributed notes suggest a similar concern for this Gingr animal.",
       requiresHumanGate: true
     }]
   });
@@ -177,7 +178,8 @@ async function browserChecks() {
       memoryAppended: true,
       proactive: [{
         kind: "monitor_trend",
-        message: "Similar concern language appears in prior canine memory for this fixture dog.",
+        message:
+          "Documented staff-verified feedback or staff-attributed notes suggest a similar concern for this fixture dog.",
         requiresHumanGate: true
       }]
     },

@@ -186,7 +186,8 @@ const AUTHORIZED_CONTEXT: Record<string, string> = {
   propose_escalation: "Escalation gate"
 };
 
-const RECURRING_CONCERN_PREFIX = "Similar concern language appears in prior canine memory";
+const RECURRING_CONCERN_PREFIX =
+  "Documented staff-verified feedback or staff-attributed notes suggest a similar concern";
 
 export type RecordedProactiveSignal = {
   kind: string;
