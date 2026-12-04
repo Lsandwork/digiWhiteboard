@@ -3,6 +3,7 @@ import { ADMIN_SESSION_COOKIE } from "../lib/admin/session-constants";
 import { createAdminSessionToken, type AdminSession } from "../lib/admin/session";
 import { canReviewTlCare, canViewTlCare } from "../lib/tl-digi-board/access";
 import { GET, POST } from "../app/api/boards/tl-alerts-reminders/route";
+import { GET as scheduled } from "../app/api/cron/tl-digi-board-sync/route";
 import { GET as history } from "../app/api/boards/tl-alerts-reminders/history/route";
 
 async function main() {
@@ -22,6 +23,14 @@ async function main() {
   assert.equal(canReviewTlCare(role("owner_admin")), true);
   assert.equal(canViewTlCare({ ...role("owner_admin"), isDemo: true }), false);
   assert.equal(canReviewTlCare({ ...role("owner_admin"), impersonatorEmail: "test@example.invalid" }), false);
+  process.env.CRON_SECRET = "test-cron-secret";
+  process.env.TL_CARE_SYNC_ONLY = "false";
+  const scheduleUrl = "https://staff.example.invalid/api/cron/tl-digi-board-sync";
+  assert.equal((await scheduled(new Request(scheduleUrl))).status, 401);
+  const disabled = await scheduled(new Request(scheduleUrl, {
+    headers: { authorization: "Bearer " + process.env.CRON_SECRET }
+  }));
+  assert.deepEqual(await disabled.json(), { ok: true, disabled: true });
   console.log("test-tl-care-access: ok");
 }
 

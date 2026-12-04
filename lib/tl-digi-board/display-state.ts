@@ -99,7 +99,7 @@ export function headerLabelForKind(kind: TlHeaderKind): string {
     case "syncing":
       return "Synchronizing with Gingr…";
     case "live":
-      return "Synced with Gingr";
+      return "Medication and services synced";
     case "delayed":
       return "Synchronization delayed · check Gingr";
     case "stale":

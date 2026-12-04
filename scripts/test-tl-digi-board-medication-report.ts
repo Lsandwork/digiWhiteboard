@@ -25,6 +25,8 @@ import type { TlGingrMedicationRecord } from "../lib/tl-digi-board/types";
   assert.equal(isAdministeredReportStatus(null, "Unable to Administer"), false);
   assert.equal(isUnableToAdministerReportStatus(null, "Unable to Administer"), true);
   assert.equal(isAdministeredReportStatus(null, null), false);
+  assert.equal(classifyGingrMedicationReportStatus(null, null), "verification_required");
+  assert.equal(classifyGingrMedicationReportStatus("11", "Not Administered"), "not_administered");
   assert.equal(isAdministeredReportStatus("administered", null), true);
   assert.equal(isAdministeredReportStatus("", "Given"), true);
   assert.equal(classifyGingrMedicationReportStatus("3", "N/A"), "n_a");
@@ -125,7 +127,7 @@ import type { TlGingrMedicationRecord } from "../lib/tl-digi-board/types";
     animalMedicationScheduleId: "4448",
     serviceDate: "2026-08-17"
   });
-  assert.equal(lunaPm.administrationStatus, "not_administered");
+  assert.equal(lunaPm.administrationStatus, "verification_required");
   assert.equal(lunaPm.administeredAt, null);
 }
 
@@ -402,6 +404,6 @@ console.log("test-tl-digi-board-medication-report: ok");
     records, animalMedicationScheduleId, serviceDate: date
   }).administrationStatus;
   assert.equal(lookup("1"), "refused");
-  assert.equal(lookup("2"), "not_administered");
+  assert.equal(lookup("2"), "verification_required");
   assert.equal(lookup("1", "2026-08-18"), "verification_required");
 }

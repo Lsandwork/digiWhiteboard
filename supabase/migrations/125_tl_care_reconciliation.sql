@@ -53,12 +53,13 @@ set search_path = public
 as $$
 declare
   old_snapshot jsonb;
+  expires_at timestamptz;
 begin
-  select snapshot into old_snapshot
+  select snapshot, lease_expires_at into old_snapshot, expires_at
   from public.tl_care_sync
-  where id and started_at = p_started_at and lease_expires_at > clock_timestamp()
+  where id and started_at = p_started_at
   for update;
-  if not found then
+  if not found or expires_at is null or expires_at <= clock_timestamp() then
     return false;
   end if;
 
@@ -76,7 +77,7 @@ begin
   begin
     perform realtime.send('{}'::jsonb, 'refetch', 'ruffops-tl-care-sync', false);
   exception when others then
-    null;
+    raise warning 'Team Lead care invalidation failed (SQLSTATE %)', sqlstate;
   end;
   return true;
 end;

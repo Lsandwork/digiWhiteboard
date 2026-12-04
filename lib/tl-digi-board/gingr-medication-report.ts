@@ -107,7 +107,7 @@ export function classifyGingrMedicationReportStatus(
   statusLabel: string | null
 ): TlGingrAdministrationStatus {
   const label = (statusLabel ?? statusValue ?? "").toLowerCase().replace(/[_-]+/g, " ").trim();
-  if (!label || /^(not administered|unadministered)$/.test(label)) return "not_administered";
+  if (/^(not administered|unadministered)$/.test(label)) return "not_administered";
   if (/^(n\s*\/\s*a|na|not applicable)$/.test(label)) return "n_a";
   if (label === "refused") return "refused";
   if (/^(unable to administer|cannot administer|can['’]?t administer|skipped)$/.test(label)) {

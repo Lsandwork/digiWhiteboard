@@ -56,8 +56,8 @@ export const TL_DEFAULT_LODGING_LABELS: Record<TlLodgingAreaKey, string> = {
 /** Target server-side Gingr medication poll when webhooks are unavailable. */
 export const TL_GINGR_MEDICATION_SYNC_INTERVAL_MS = 12_000;
 
-/** Stale sync threshold before TV shows SYNC DELAYED. */
-export const TL_GINGR_SYNC_DELAYED_MS = 45_000;
+/** Allow a one-minute scheduler cadence plus normal provider and dispatch time. */
+export const TL_GINGR_SYNC_DELAYED_MS = 90_000;
 
 /** Stale sync threshold before TV shows CONNECTION ISSUE while keeping last-known-good rows. */
 export const TL_GINGR_SYNC_STALE_MS = 120_000;
@@ -69,11 +69,10 @@ export const TL_GINGR_FETCH_TIMEOUT_MS = 8_000;
 export const TL_GINGR_RESERVATIONS_TIMEOUT_MS = 18_000;
 
 /**
- * Hard cap for one TL Gingr sync attempt. Cron and background `after()` must not hang
- * until the Vercel maxDuration. Last-known-good is returned; the in-flight work may
- * still finish and persist.
+ * Provider budget inside the Cloudflare scheduler deadline. On timeout the
+ * caller publishes a stale last-known snapshot and discards late results.
  */
-export const TL_GINGR_SYNC_BUDGET_MS = 45_000;
+export const TL_GINGR_SYNC_BUDGET_MS = 40_000;
 
 /** Abort Supabase reads on the public TV GET so Vercel never waits unbounded.
  * Cold functions have no in-memory last-good; 2.5s was aborting before the

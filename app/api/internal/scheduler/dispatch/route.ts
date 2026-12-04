@@ -35,16 +35,13 @@ function parseSignedSlot(body: string, timestamp: string): string | null {
 }
 
 async function callJob(
-  requestUrl: string, path: string, cronSecret: string, timeoutMs = SCHEDULER_JOB_TIMEOUT_MS, slot?: string
+  requestUrl: string, path: string, cronSecret: string
 ): Promise<Response> {
   const url = new URL(path, requestUrl);
   const init: RequestInit = {
     method: "GET",
-    headers: {
-      authorization: "Bearer " + cronSecret,
-      ...(slot ? { "x-ruffops-scheduled-slot": slot } : {})
-    },
-    signal: AbortSignal.timeout(timeoutMs)
+    headers: { authorization: "Bearer " + cronSecret },
+    signal: AbortSignal.timeout(SCHEDULER_JOB_TIMEOUT_MS)
   };
   try {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
@@ -94,15 +91,13 @@ export async function POST(request: Request) {
   }
 
   if (careOnly) {
-    const cronSecret = process.env.CRON_SECRET?.trim();
-    if (!cronSecret) return NextResponse.json({ ok: false }, { status: 503 });
-    // The care route claims its own database lease, also shared with manual sync.
     try {
-      const response = await callJob(request.url, "/api/cron/tl-digi-board-sync", cronSecret, 55_000, slot);
-      await response.body?.cancel().catch(() => undefined);
-      const result = { id: "tl-digi-board-sync", ok: response.ok, status: response.status };
-      schedulerLog(response.ok ? "info" : "error", "scheduler_dispatch_tl_care", { slot, ...result });
-      return NextResponse.json({ ok: response.ok, results: [result] }, { status: response.ok ? 200 : 503 });
+      // The signed scheduler and manual sync share the database lease.
+      const { runScheduledTlCareSync } = await import("@/lib/tl-digi-board/scheduled-sync");
+      const sync = await runScheduledTlCareSync(slot);
+      const result = { id: "tl-digi-board-sync", ok: sync.ok, status: sync.ok ? 200 : 503 };
+      schedulerLog(sync.ok ? "info" : "error", "scheduler_dispatch_tl_care", { slot, ...result });
+      return NextResponse.json({ ok: sync.ok, results: [result] }, { status: result.status });
     } catch {
       schedulerLog("error", "scheduler_dispatch_tl_care", { slot, code: "dispatch_failed" });
       return NextResponse.json({ ok: false }, { status: 503 });

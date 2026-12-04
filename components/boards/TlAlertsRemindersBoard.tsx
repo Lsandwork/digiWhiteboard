@@ -322,7 +322,7 @@ function BoardInner() {
 
   const load = useCallback(
     async () => {
-      abortRef.current?.abort();
+      if (abortRef.current) return;
       const controller = new AbortController();
       abortRef.current = controller;
       const timeoutId = window.setTimeout(() => controller.abort(), TL_BOARD_CLIENT_FETCH_TIMEOUT_MS);
@@ -381,6 +381,7 @@ function BoardInner() {
         scheduleNext(snapshotRef.current?.meta.boardState ?? "CONNECTION_ERROR", failCountRef.current);
       } finally {
         window.clearTimeout(timeoutId);
+        if (abortRef.current === controller) abortRef.current = null;
       }
     },
     [castKeeper, clearTimers, scheduleNext]
@@ -399,7 +400,11 @@ function BoardInner() {
     const unsubscribe = withBrowserSupabase((client) => {
       if (!client) return;
       const channel = client.channel("ruffops-tl-care-sync")
-        .on("broadcast", { event: "refetch" }, () => void loadRef.current())
+        .on("broadcast", { event: "refetch" }, () => {
+          // Broadcast is a public hint. The authorized fetch and its regular poll
+          // remain authoritative, even if another subscriber floods the topic.
+          if (Date.now() - (lastAttemptRef.current ?? 0) >= 5_000) void loadRef.current();
+        })
         .subscribe((status) => {
           if (status === "SUBSCRIBED") void loadRef.current();
         });
@@ -612,7 +617,7 @@ function BoardInner() {
         </p>
       ) : null}
 
-      <p className="tl-board__api-note">Verify feeding responsibilities directly in Gingr.</p>
+      <p className="tl-board__api-note">Feeding status is unverified. Check feeding responsibilities directly in Gingr.</p>
 
       {headerKind === "stale" && lastSync ? (
         <p className="tl-board__stale" role="alert">
