@@ -13,6 +13,7 @@ import { BreckenOverview } from "./BreckenOverview";
 import { BreckenProfile } from "./BreckenProfile";
 import { BreckenStatus } from "./BreckenStatus";
 import { BreckenInsights, BreckenTrends } from "./BreckenTrends";
+import { BRECKEN_MOBILE_MORE, BRECKEN_MOBILE_PRIMARY } from "@/lib/brecken/mobile-workspace-nav";
 import { mergeOpenedAssessment, proactiveSignalText, readRecordedOrchestration, urgencyLabel, type RecordedFeedback } from "./intelligence-view";
 import "./brecken.css";
 
@@ -104,8 +105,10 @@ export function BreckenWorkspace() {
       return merged;
     });
   }, []);
+  const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set(["scan"]));
   const [profileMounted, setProfileMounted] = useState(false);
   const [statusMounted, setStatusMounted] = useState(false);
+  const [commandMounted, setCommandMounted] = useState(false);
   const [mobileEntry, setMobileEntry] = useState(false);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -201,8 +204,10 @@ export function BreckenWorkspace() {
 
   function openTab(next: Tab, focus = false) {
     setTab(next);
+    setVisitedTabs((current) => new Set(current).add(next));
     if (next === "profile") setProfileMounted(true);
     if (next === "status") setStatusMounted(true);
+    if (next === "command") setCommandMounted(true);
     if (focus) window.requestAnimationFrame(() => work.current?.focus({ preventScroll: false }));
   }
 
@@ -333,7 +338,17 @@ export function BreckenWorkspace() {
   const historyMessage = <HistoryMessage state={historyState} onRetry={() => void loadHistory()} />;
   const assessmentPanel = result ? <AssessmentResult result={result} followUp={followUp} setFollowUp={setFollowUp} sending={sending || Boolean(opening)} feedback={feedback.filter((item) => item.assessmentId === result.id)} onFeedback={setFeedback} onSend={() => void sendFollowUp()} onReviewed={(saved) => { setResult((current) => current?.id === saved.id ? saved : current); void loadHistory(); }} /> : null;
 
+  const mobileDogLabel = dog?.name ?? result?.dogName ?? (unassigned ? "Unassigned" : null);
+
   return <main className="brecken-workspace">
+    <header className="bk-mobile-context bk-mobile-only" aria-label="Brecken mobile header">
+      <div>
+        <strong>Brecken Intelligence</strong>
+        <p className="bk-muted">Observational guidance with human review — not a veterinarian.</p>
+      </div>
+      {mobileDogLabel ? <p className="bk-mobile-context__dog"><PawPrint aria-hidden /> {mobileDogLabel}</p> : null}
+      {result ? <p className="bk-mobile-context__badge" data-level={result.urgency}>{urgencyLabel(result.urgency)}</p> : null}
+    </header>
     <header className="bk-hero">
       <div className="bk-hero-panel">
         <div className="bk-hero-inner">
@@ -344,7 +359,7 @@ export function BreckenWorkspace() {
           <img src="/assets/brecken/brecken-portrait.png" alt="" width={320} height={320} />
         </figure>
       </div>
-      <nav aria-label="Brecken capabilities" className="bk-hero-nav">
+      <nav aria-label="Brecken capabilities" className="bk-hero-nav bk-desktop-only">
         <button type="button" onClick={() => openTab("scan", true)}><Sparkles /><span>Analyze<small>Photo &amp; Video</small></span></button>
         <button type="button" onClick={() => openTab("scan", true)}><ClipboardList />Assess</button>
         <button type="button" onClick={() => openTab("compare", true)}><Columns2 />Compare</button>
@@ -355,10 +370,32 @@ export function BreckenWorkspace() {
     <div className="bk-content">
       <div className="bk-primary-grid">
         <section className="bk-card bk-workcard" ref={work} tabIndex={-1} aria-label="Brecken assessment workspace">
-          <nav className="bk-tabs" aria-label="Brecken workspace">
+          <nav className="bk-mobile-nav bk-mobile-only" aria-label="Brecken mobile sections">
+            <div className="bk-mobile-nav__primary">
+              {BRECKEN_MOBILE_PRIMARY.map(({ id, label }) => {
+                const Icon = id === "scan" ? Sparkles : id === "history" ? Clock3 : id === "profile" ? PawPrint : CalendarDays;
+                return <button key={id} type="button" aria-current={tab === id ? "page" : undefined} onClick={() => openTab(id, id === "scan")}><Icon /><span>{label}</span></button>;
+              })}
+            </div>
+            <details className="bk-mobile-more">
+              <summary><Ellipsis aria-hidden /><span>More</span></summary>
+              <div className="bk-mobile-more__panel" role="group" aria-label="More Brecken destinations">
+                {BRECKEN_MOBILE_MORE.map(({ id, label }) => {
+                  const Icon = id === "compare" ? Columns2 : id === "analytics" ? ChartNoAxesColumnIncreasing : id === "command" ? ShieldCheck : ClipboardList;
+                  return <button key={id} type="button" aria-current={tab === id ? "page" : undefined} onClick={() => openTab(id, true)}><Icon /><span>{label}</span></button>;
+                })}
+                {CAPABILITIES.map(([action, title, , Icon]) => <button key={action} type="button" onClick={() => {
+                  if (action === "insights") openTab("overview", true);
+                  else if (action === "photo" || action === "video") { openTab("scan", true); setCapture(action); }
+                  else openTab(action === "history" ? "history" : action === "compare" ? "compare" : "scan", true);
+                }} disabled={(action === "photo" || action === "video") && locked}><Icon /><span>{title}</span></button>)}
+              </div>
+            </details>
+          </nav>
+          <nav className="bk-tabs bk-desktop-only" aria-label="Brecken workspace">
             {TABS.map(([key, title, Icon]) => <button key={key} type="button" aria-current={tab === key ? "page" : undefined} onClick={() => openTab(key)}><Icon />{title}</button>)}
           </nav>
-          <nav className="bk-intel-nav" aria-label="Brecken intelligence">
+          <nav className="bk-intel-nav bk-desktop-only" aria-label="Brecken intelligence">
             <button type="button" aria-current={tab === "overview" ? "page" : undefined} onClick={() => openTab("overview")}>Overview</button>
             <button type="button" aria-current={tab === "profile" ? "page" : undefined} onClick={() => openTab("profile")}>Dog profile</button>
             <button type="button" aria-current={tab === "status" ? "page" : undefined} onClick={() => openTab("status")}>Knowledge</button>
@@ -442,7 +479,7 @@ export function BreckenWorkspace() {
             {capture && <BreckenCapture mode={capture} onClose={() => setCapture(null)} onFile={(captured) => { selectFile(captured); setCapture(null); }} />}
             {result && result.urgency !== "emergency" && assessmentPanel}
           </>}
-          {tab === "overview" && <BreckenOverview assessments={history} state={historyState} partial={hasOlder} onOpen={(id) => void openAssessment(id)} onRetry={() => void loadHistory()} onLoadOlder={() => void loadHistory(history.length)} />}
+          {visitedTabs.has("overview") && <div hidden={tab !== "overview"}><BreckenOverview assessments={history} state={historyState} partial={hasOlder} onOpen={(id) => void openAssessment(id)} onRetry={() => void loadHistory()} onLoadOlder={() => void loadHistory(history.length)} /></div>}
           {profileMounted && <div hidden={tab !== "profile"}><BreckenProfile active={tab === "profile"} dog={dog ?? (result?.dogExternalId ? { id: result.dogExternalId, name: result.dogName || "Associated dog" } : null)} assessments={mergeOpenedAssessment(history, result)} opened={result} feedback={feedback} onOpen={(id) => void openAssessment(id)} onChooseDog={() => openTab("scan", true)} onProfileLoaded={(profile) => mergeFeedbackHistory(profile.feedbackHistory.map((item) => ({
             id: item.id,
             assessmentId: item.assessmentId,
@@ -452,7 +489,7 @@ export function BreckenWorkspace() {
             createdAt: item.createdAt
           })))} /></div>}
           {statusMounted && <div hidden={tab !== "status"}><BreckenStatus /></div>}
-          {tab === "history" && <section className="bk-view">
+          {visitedTabs.has("history") && <section className="bk-view" hidden={tab !== "history"}>
             <h3>Assessment History</h3>{historyMessage}
             <label className="bk-field">Filter saved assessments<input value={historyFilter} onChange={(event) => { setHistoryFilter(event.target.value); setPage(0); }} placeholder="Search by dog or observation" /></label>
             {historyState === "ready" && !filtered.length && <p className="bk-empty">{historyFilter ? "No saved assessments match this search." : "No saved assessments yet."}</p>}
@@ -465,13 +502,13 @@ export function BreckenWorkspace() {
               <button type="button" disabled={pageNumber === lastPage} onClick={() => setPage(pageNumber + 1)}>Next</button>
             </nav>}
           </section>}
-          {tab === "compare" && <section className="bk-view">{historyMessage}{historyState === "ready" && <ComparisonPanel groups={groups} selectedKey={comparisonKey} onSelect={setComparisonKey} />}{hasOlder && <button type="button" disabled={historyState === "loading"} className="bk-link" onClick={() => void loadHistory(history.length)}>Load older assessments</button>}{olderError && <p role="alert" className="bk-error">{olderError}</p>}</section>}
-          {tab === "analytics" && <div className="bk-view">{historyMessage}<BreckenTrends assessments={history} pending={historyState === "loading"} unavailable={historyState === "failed"} partial={hasOlder} />{hasOlder && <button type="button" disabled={historyState === "loading"} className="bk-link" onClick={() => void loadHistory(history.length)}>Load older assessments</button>}{olderError && <p role="alert" className="bk-error">{olderError}</p>}</div>}
-          {tab === "command" && <BreckenCommandCenter />}
+          {visitedTabs.has("compare") && <section className="bk-view" hidden={tab !== "compare"}>{historyMessage}{historyState === "ready" && <ComparisonPanel groups={groups} selectedKey={comparisonKey} onSelect={setComparisonKey} />}{hasOlder && <button type="button" disabled={historyState === "loading"} className="bk-link" onClick={() => void loadHistory(history.length)}>Load older assessments</button>}{olderError && <p role="alert" className="bk-error">{olderError}</p>}</section>}
+          {visitedTabs.has("analytics") && <div className="bk-view" hidden={tab !== "analytics"}>{historyMessage}<BreckenTrends assessments={history} pending={historyState === "loading"} unavailable={historyState === "failed"} partial={hasOlder} />{hasOlder && <button type="button" disabled={historyState === "loading"} className="bk-link" onClick={() => void loadHistory(history.length)}>Load older assessments</button>}{olderError && <p role="alert" className="bk-error">{olderError}</p>}</div>}
+          {commandMounted && <div hidden={tab !== "command"}><BreckenCommandCenter /></div>}
           {detailError && <p className="bk-error" role="alert">{detailError}</p>}
         </section>
 
-        <aside className="bk-rail" aria-label="Brecken shortcuts">
+        <aside className="bk-rail bk-desktop-only" aria-label="Brecken shortcuts">
           <section className="bk-card bk-capabilities">
             <h3><Sparkles />Brecken’s Capabilities</h3>
             {CAPABILITIES.map(([action, title, description, Icon, color]) =>
@@ -494,7 +531,7 @@ export function BreckenWorkspace() {
         </aside>
       </div>
 
-      <div className="bk-bottom" ref={insights}>
+      <div className="bk-bottom bk-desktop-only" ref={insights}>
         <section className="bk-card bk-recent">
           <div className="bk-card-heading"><h3><Clock3 />Recent Assessments</h3><button className="bk-link" type="button" onClick={() => openTab("history", true)}>View All <ArrowRight /></button></div>
           {historyMessage}
@@ -601,8 +638,8 @@ function AssessmentList({ items, opening, onOpen }: { items: BreckenAssessmentSu
   </li>)}</ul>;
 }
 
-function ResultItems({ title, items }: { title: string; items: string[] }) {
-  return <section className="bk-result-items"><h4>{title}</h4>{items.length ? <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>None recorded.</p>}</section>;
+function ResultItems({ title, items, hint }: { title: string; items: string[]; hint?: string }) {
+  return <section className="bk-result-items"><h4>{title}</h4>{hint ? <p className="bk-muted bk-label-chip">{hint}</p> : null}{items.length ? <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>None recorded.</p>}</section>;
 }
 
 function AssessmentResult({ result, followUp, setFollowUp, sending, feedback, onFeedback, onSend, onReviewed }: {
@@ -615,6 +652,22 @@ function AssessmentResult({ result, followUp, setFollowUp, sending, feedback, on
   const urgent = result.urgency === "urgent";
   const recorded = readRecordedOrchestration(result.orchestration);
   const showServiceRecord = Boolean(result.routeTier || recorded);
+  const followAnchor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const apply = () => {
+      const offset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      followAnchor.current?.style.setProperty("--bk-keyboard-offset", `${offset}px`);
+    };
+    viewport.addEventListener("resize", apply);
+    viewport.addEventListener("scroll", apply);
+    apply();
+    return () => {
+      viewport.removeEventListener("resize", apply);
+      viewport.removeEventListener("scroll", apply);
+    };
+  }, []);
   return <section className="bk-view bk-result" id="bk-result" tabIndex={-1} aria-labelledby="bk-result-heading">
     {emergency && <div className="bk-emergency" role="alert">
       <strong>Emergency. Contact a veterinarian now.</strong>
@@ -644,20 +697,22 @@ function AssessmentResult({ result, followUp, setFollowUp, sending, feedback, on
       ? <video key={item.id} src={item.signedUrl} controls playsInline aria-label="Saved assessment video" />
       : <img key={item.id} src={item.signedUrl} alt={`${result.dogName || "Dog"} assessment photo`} />)
       : <p key={item.id} className="bk-notice"><ImagePlus /> Private media is temporarily unavailable. Reopen the assessment to request a fresh preview.</p>) : null}
-    <section className="bk-result-items"><h4>What staff reported</h4><p>{result.concern.trim() || "No written observation was saved with this assessment."}</p></section>
-    <ResultItems title="Recorded observations" items={result.observations} />
-    <ResultItems title="Not determined" items={result.limitations} />
-    <ResultItems title="Recommended next steps" items={result.actions} />
+    <section className="bk-result-items"><h4>What staff reported</h4><p className="bk-muted bk-label-chip">Staff-reported context stored on this assessment.</p><p>{result.concern.trim() || "No written observation was saved with this assessment."}</p></section>
+    <ResultItems title="Recorded observations" hint="AI interpretation (unverified)" items={result.observations} />
+    <ResultItems title="Limits and unknowns" hint="Explicit limitations — not confirmed findings" items={result.limitations} />
+    <ResultItems title="Recommended next steps" hint="Guidance for staff review, not a prescription" items={result.actions} />
     {recorded && recorded.proactive.length > 0 && <section className="bk-result-items"><h4>Recorded proactive signals</h4><ul>{recorded.proactive.map((item) => <li key={`${item.kind}:${item.message}`}>{proactiveSignalText(item)}</li>)}</ul></section>}
     <p className="bk-safety">Brecken provides observational guidance for staff review. If a dog may need emergency care, contact a veterinarian promptly.</p>
     {result.messages?.length > 0 && <section className="bk-conversation" aria-label="Conversation on this assessment"><h4>Conversation</h4>{result.messages.map((message) => <article key={message.id} data-author={message.authorType}><strong>{message.authorType === "brecken" ? "Brecken" : message.authorType === "reviewer" ? "Reviewer" : "You"}</strong><time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleString()}</time><p>{message.content}</p></article>)}</section>}
     <AssessmentReview key={result.id} result={result} onReviewed={onReviewed} />
     <AssessmentFeedback assessmentId={result.id} recorded={feedback} onFeedback={onFeedback} />
-    <form className="bk-follow" onSubmit={(event) => { event.preventDefault(); onSend(); }}>
-      {result.followUp && <p>{result.followUp}</p>}
-      <label className="bk-field">Follow-up question<textarea value={followUp} maxLength={2000} disabled={sending} onChange={(event) => setFollowUp(event.target.value)} /></label>
-      <button className="bk-primary" type="submit" disabled={sending || !followUp.trim()}>{sending ? "Sending…" : "Ask Brecken"}</button>
-    </form>
+    <div className="bk-follow-anchor" ref={followAnchor}>
+      <form className="bk-follow" onSubmit={(event) => { event.preventDefault(); onSend(); }}>
+        {result.followUp && <p>{result.followUp}</p>}
+        <label className="bk-field">Follow-up question<textarea value={followUp} maxLength={2000} disabled={sending} onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" })} onChange={(event) => setFollowUp(event.target.value)} /></label>
+        <button className="bk-primary" type="submit" disabled={sending || !followUp.trim()}>{sending ? "Sending…" : "Ask Brecken"}</button>
+      </form>
+    </div>
   </section>;
 }
 

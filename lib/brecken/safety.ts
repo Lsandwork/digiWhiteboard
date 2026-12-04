@@ -185,6 +185,11 @@ const MEASUREMENT_RE =
 const CONFIDENCE_RE =
   /\b(high|low|moderate)\s+confidence\b|\b\d{1,3}\s*%\s+(sure|certain|confident)\b|\bcertainty\s*(score|level)?\b/gi;
 const EVIDENCE_SCRUBBED = "[evidence scrubbed]";
+const SCRUBBED_TOKEN = EVIDENCE_SCRUBBED.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const SUMMARY_UNSUPPORTED_REPLACEMENT =
+  "Brecken could not present a summary because the model output included unsupported measurements or certainty claims.";
+const FOLLOWUP_UNSUPPORTED_REPLACEMENT =
+  "What did you observe, and what has changed since you first noticed it?";
 
 function scrubFabricatedClaims(text: string): { text: string; changed: boolean } {
   const changed = MEASUREMENT_RE.test(text) || CONFIDENCE_RE.test(text);
@@ -198,13 +203,34 @@ function scrubFabricatedClaims(text: string): { text: string; changed: boolean }
   return { text: out, changed: changed || out !== text };
 }
 
+function lineHadFabrication(line: string) {
+  MEASUREMENT_RE.lastIndex = 0;
+  CONFIDENCE_RE.lastIndex = 0;
+  return MEASUREMENT_RE.test(line) || CONFIDENCE_RE.test(line);
+}
+
 function scrubEvidenceLine(line: string): { text: string; changed: boolean; dropped: boolean } {
   const scrubbed = scrubFabricatedClaims(line);
-  const placeholderOnly = new RegExp(`^(?:${EVIDENCE_SCRUBBED}\\s*)+$`).test(scrubbed.text);
-  if (!scrubbed.text || placeholderOnly) {
-    return { text: "", changed: scrubbed.changed || Boolean(line.trim()), dropped: true };
+  const placeholderOnly = new RegExp(`^(?:${SCRUBBED_TOKEN}\\s*)+$`, "i").test(scrubbed.text);
+  const partialScrub = scrubbed.text.includes(EVIDENCE_SCRUBBED);
+  if (!scrubbed.text || placeholderOnly || partialScrub) {
+    return { text: "", changed: scrubbed.changed || lineHadFabrication(line) || partialScrub, dropped: true };
   }
   return { text: scrubbed.text, changed: scrubbed.changed, dropped: false };
+}
+
+function finalizeScrubbedScalar(
+  original: string,
+  scrubbed: { text: string; changed: boolean },
+  replacement: string
+): { text: string; changed: boolean } {
+  const placeholderOnly = !scrubbed.text || new RegExp(`^(?:${SCRUBBED_TOKEN}\\s*)+$`, "i").test(scrubbed.text);
+  const partialScrub = scrubbed.text.includes(EVIDENCE_SCRUBBED);
+  const fabricated = scrubbed.changed || lineHadFabrication(original) || partialScrub;
+  if (placeholderOnly || partialScrub || (!scrubbed.text && fabricated)) {
+    return { text: replacement, changed: true };
+  }
+  return { text: scrubbed.text, changed: scrubbed.changed };
 }
 
 /** Post-inference strip of unsupported measurements/confidence; record insufficient evidence explicitly. */
@@ -218,8 +244,8 @@ export function validateBreckenEvidence(result: BreckenResult, hasMedia: boolean
     observations.push(scrubbed.text);
   }
 
-  const summaryScrub = scrubFabricatedClaims(result.summary);
-  let summary = summaryScrub.text || result.summary;
+  const summaryScrub = finalizeScrubbedScalar(result.summary, scrubFabricatedClaims(result.summary), SUMMARY_UNSUPPORTED_REPLACEMENT);
+  let summary = summaryScrub.text;
   if (summaryScrub.changed) removed = true;
 
   const limitations: string[] = [];
@@ -236,8 +262,12 @@ export function validateBreckenEvidence(result: BreckenResult, hasMedia: boolean
     if (!scrubbed.dropped) actions.push(scrubbed.text);
   }
 
-  const followScrub = scrubFabricatedClaims(result.followUp);
-  let followUp = followScrub.text || result.followUp;
+  const followScrub = finalizeScrubbedScalar(
+    result.followUp,
+    scrubFabricatedClaims(result.followUp),
+    FOLLOWUP_UNSUPPORTED_REPLACEMENT
+  );
+  let followUp = followScrub.text;
   if (followScrub.changed) removed = true;
 
   if (!hasMedia && observations.length === 0 && result.observations.length > 0) {
@@ -255,12 +285,24 @@ export function validateBreckenEvidence(result: BreckenResult, hasMedia: boolean
     limitations.push("No assessment media was supplied; visible findings cannot be verified from video or photos.");
   }
 
+  const fallback = safeFallback(result.urgency);
+  const nextLimitations = limitations.length
+    ? limitations.slice(0, 8)
+    : removed
+      ? fallback.limitations.slice(0, 8)
+      : result.limitations.slice(0, 8);
+  const nextActions = actions.length
+    ? actions.slice(0, 6)
+    : removed && result.actions.some((line) => lineHadFabrication(line) || line.includes(EVIDENCE_SCRUBBED))
+      ? fallback.actions.slice(0, 6)
+      : result.actions.slice(0, 6);
+
   return {
     ...result,
     summary,
     observations,
-    limitations: limitations.length ? limitations.slice(0, 8) : result.limitations.slice(0, 8),
-    actions: actions.length ? actions.slice(0, 6) : result.actions.slice(0, 6),
+    limitations: nextLimitations,
+    actions: nextActions,
     followUp
   };
 }

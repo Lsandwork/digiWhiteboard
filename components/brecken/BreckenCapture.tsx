@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Camera, Square, Video, X } from "lucide-react";
+import { Camera, RefreshCw, Square, Video, X } from "lucide-react";
 import { MAX_VIDEO_CLIP_SECONDS } from "@/lib/brecken/media-policy";
 
 const videoFormats = ["video/mp4", "video/webm;codecs=vp8,opus", "video/webm"];
@@ -25,14 +25,21 @@ export function BreckenCapture({ mode, onClose, onFile }: {
   const [ready, setReady] = useState(false);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState("");
+  const [facing, setFacing] = useState<"environment" | "user">("environment");
 
   useEffect(() => {
     dialog.current?.showModal();
     let mounted = true;
     async function startCamera() {
+      stream.current?.getTracks().forEach((track) => track.stop());
+      stream.current = null;
+      setReady(false);
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera capture is unavailable in this browser. Choose a file instead.");
-        const acquired = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: mode === "video" });
+        const acquired = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facing } },
+          audio: mode === "video"
+        });
         if (!mounted) {
           acquired.getTracks().forEach((track) => track.stop());
           return;
@@ -55,7 +62,12 @@ export function BreckenCapture({ mode, onClose, onFile }: {
       }
       stream.current?.getTracks().forEach((track) => track.stop());
     };
-  }, [mode]);
+  }, [mode, facing]);
+
+  function switchCamera() {
+    if (recording) return;
+    setFacing((current) => (current === "environment" ? "user" : "environment"));
+  }
 
   function takePhoto() {
     const video = preview.current;
@@ -117,7 +129,9 @@ export function BreckenCapture({ mode, onClose, onFile }: {
     <header><h3 id="bk-capture-title">{mode === "photo" ? "Take Photo" : "Record Video"}</h3><button type="button" onClick={onClose} aria-label="Close camera"><X /></button></header>
     <video ref={preview} autoPlay playsInline muted onLoadedMetadata={() => setReady(true)} aria-label="Live camera preview" />
     {error ? <p role="alert">{error}</p> : <p role="status">{!ready ? "Waiting for camera permission…" : recording ? `Recording · up to ${MAX_VIDEO_CLIP_SECONDS} seconds` : mode === "video" ? `Record up to ${MAX_VIDEO_CLIP_SECONDS} seconds.` : "Position the dog in the camera frame."}</p>}
-    <footer><button type="button" onClick={onClose}>Cancel</button>
+    <footer>
+      <button type="button" onClick={switchCamera} disabled={recording || !ready} aria-label="Switch camera"><RefreshCw /> Switch</button>
+      <button type="button" onClick={onClose}>Cancel</button>
       <button type="button" disabled={!ready || Boolean(error)} onClick={mode === "photo" ? takePhoto : recordOrStop}>
         {mode === "photo" ? <><Camera /> Capture photo</> : recording ? <><Square /> Stop recording</> : <><Video /> Start recording</>}
       </button>

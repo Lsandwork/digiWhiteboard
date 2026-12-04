@@ -305,8 +305,8 @@ async function browserChecks() {
     await page.getByText("Route tier:").waitFor();
     await page.getByText("Authorized context this run used: Canine memory, RuffOps context.").waitFor();
     await page.getByText("Canine memory was updated for this assessment.").waitFor();
-    await page.getByText(/Recorded recurring-concern signal\./).waitFor();
-    await page.getByText("Needs a person. Not done.").waitFor();
+    await page.locator("#bk-result").getByText(/Recorded recurring-concern signal\./).waitFor();
+    await page.locator("#bk-result").getByText("Needs a person. Not done.").waitFor();
     await page.getByRole("button", { name: "Record feedback", exact: true }).click();
     await page.getByRole("button", { name: "Verify feedback", exact: true }).click();
     await page.getByText("You cannot verify your own feedback.").waitFor();
