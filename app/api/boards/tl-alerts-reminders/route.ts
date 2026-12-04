@@ -33,7 +33,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const session = getAdminSessionFromRequest(request);
-  if (!canReviewTlCare(session) || request.headers.get("sec-fetch-site") === "cross-site") {
+  const origin = request.headers.get("origin");
+  if (!canReviewTlCare(session) || request.headers.get("sec-fetch-site") === "cross-site" ||
+      (origin && origin !== new URL(request.url).origin)) {
     return NextResponse.json({ error: "Management access required." }, {
       status: session ? 403 : 401, headers: responseHeaders
     });

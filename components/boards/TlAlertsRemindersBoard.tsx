@@ -482,10 +482,10 @@ function BoardInner() {
     }
   })();
 
-  const day = laServiceDate(now ?? new Date());
+  const day = now ? laServiceDate(now) : null;
   const currentRows = snapshot?.current.filter((row) => row.serviceDate === day) ?? [];
   const lastKnownOverdue = snapshot?.overdue.filter((row) => row.serviceDate === day) ?? [];
-  const medAge = (now?.getTime() ?? Date.now()) -
+  const medAge = (now?.getTime() ?? Date.parse(snapshot?.generatedAt ?? "")) -
     Date.parse(meta?.lastMedicationSyncAt ?? meta?.lastSuccessfulSyncAt ?? "");
   const verifiedMedicationData =
     !error && meta?.medicationsHealth === "ok" && medAge >= 0 && medAge <= TL_GINGR_SYNC_STALE_MS;
