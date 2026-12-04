@@ -149,8 +149,7 @@ import type { TlGingrMedicationRecord } from "../lib/tl-digi-board/types";
     animalMedicationScheduleId: "4363",
     serviceDate: "2026-08-17"
   });
-  assert.equal(resolved.administrationStatus, "administered");
-  assert.equal(resolved.administrationNotes, "ok");
+  assert.equal(resolved.administrationStatus, "verification_required", "undated history cannot complete a dated occurrence");
 }
 
 {
@@ -371,3 +370,38 @@ import type { TlGingrMedicationRecord } from "../lib/tl-digi-board/types";
 }
 
 console.log("test-tl-digi-board-medication-report: ok");
+
+// A scoped report can carry prior stays. Only the active stay can resolve the dose.
+{
+  const options = { animalMedicationScheduleId: "42", serviceDate: "2026-08-17" };
+  const priorStay = {
+    reservation: { id: "old" },
+    data: {
+      administrationData: [
+        { date: options.serviceDate, animal_medication_schedule_id: "42", status: "Administered" }
+      ]
+    }
+  };
+  const activeStay = { reservation: { id: "active" }, data: { administrationData: [] } };
+  const records = extractAdministrationRecordsFromHistory({ data: [priorStay, activeStay] }, { reservationId: "active" });
+  assert.equal(resolveAdministrationForSchedule({ ...options, records }).administrationStatus, "verification_required");
+  assert.equal(classifyGingrMedicationReportStatus("999", null), "verification_required");
+  assert.equal(classifyGingrMedicationReportStatus(null, "Not given"), "verification_required");
+  assert.equal(classifyGingrMedicationReportStatus(null, "Skipped"), "unable_to_administer");
+}
+
+{
+  const serviceDate = "2026-08-17";
+  const records = flattenAdministrationData([
+    { date: serviceDate, animal_medication_schedule_id: "1", status: "Administered", last_edited_at: 2000 },
+    { date: serviceDate, animal_medication_schedule_id: "1", status: "Refused", last_edited_at: 3000 },
+    { date: serviceDate, animal_medication_schedule_id: "1", status: "Administered", last_edited_at: 1000 },
+    { date: serviceDate, animal_medication_schedule_id: "2", status: "" }
+  ]);
+  const lookup = (animalMedicationScheduleId: string, date = serviceDate) => resolveAdministrationForSchedule({
+    records, animalMedicationScheduleId, serviceDate: date
+  }).administrationStatus;
+  assert.equal(lookup("1"), "refused");
+  assert.equal(lookup("2"), "not_administered");
+  assert.equal(lookup("1", "2026-08-18"), "verification_required");
+}

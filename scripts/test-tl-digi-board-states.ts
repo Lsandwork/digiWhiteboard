@@ -66,7 +66,8 @@ function emptySummary() {
       syncSucceeded: true,
       medicationsHealth: "ok",
       servicesHealth: "ok",
-      servicesRemaining: 0
+      servicesRemaining: 0,
+      servicesCompletionStatusAvailable: true
     },
     rows.summary
   );
@@ -99,7 +100,8 @@ function emptySummary() {
       syncSucceeded: false,
       medicationsHealth: "error",
       servicesHealth: "error",
-      servicesRemaining: 0
+      servicesRemaining: 0,
+      servicesCompletionStatusAvailable: true
     },
     emptySummary()
   );
@@ -145,7 +147,8 @@ function emptySummary() {
       syncSucceeded: false,
       medicationsHealth: "error",
       servicesHealth: "error",
-      servicesRemaining: 0
+      servicesRemaining: 0,
+      servicesCompletionStatusAvailable: true
     },
     emptySummary()
   );
@@ -157,7 +160,8 @@ function emptySummary() {
       syncSucceeded: true,
       medicationsHealth: "ok",
       servicesHealth: "ok",
-      servicesRemaining: 0
+      servicesRemaining: 0,
+      servicesCompletionStatusAvailable: true
     },
     emptySummary()
   );
@@ -256,7 +260,8 @@ function sampleSnapshot(nowIso: string, medications: TlGingrMedicationRecord[]):
       syncSucceeded: true,
       medicationsHealth: "ok",
       servicesHealth: "ok",
-      servicesRemaining: 0
+      servicesRemaining: 0,
+      servicesCompletionStatusAvailable: true
     },
     built.summary
   );
@@ -342,7 +347,7 @@ function sampleSnapshot(nowIso: string, medications: TlGingrMedicationRecord[]):
     }),
     "syncing"
   );
-  assert.equal(headerLabelForKind("syncing"), "Syncing with Gingr…");
+  assert.equal(headerLabelForKind("syncing"), "Synchronizing with Gingr…");
   assert.notEqual(headerLabelForKind("syncing"), "⚠ GINGR CONNECTION ISSUE");
   assert.equal(headerPeriodText(null, "pm"), "PM");
   assert.equal(headerPeriodText(undefined, "pm"), "PM");
@@ -402,6 +407,7 @@ function sampleSnapshot(nowIso: string, medications: TlGingrMedicationRecord[]):
     sampleMed({
       gingrScheduleLabel: "AM",
       scheduleKind: "am",
+      serviceDate: "2026-08-20",
       administrationStatus: "administered"
     }),
     sampleMed({
@@ -410,6 +416,7 @@ function sampleSnapshot(nowIso: string, medications: TlGingrMedicationRecord[]):
       dogName: "Wilco",
       gingrScheduleLabel: "AM",
       scheduleKind: "am",
+      serviceDate: "2026-08-20",
       administrationStatus: "administered"
     })
   ]);
@@ -428,3 +435,22 @@ function sampleSnapshot(nowIso: string, medications: TlGingrMedicationRecord[]):
 }
 
 console.log("test-tl-digi-board-states: ok");
+
+{
+  const now = dateAtLaLocal({ year: 2026, month: 8, day: 19, hour: 0, minute: 1 });
+  const priorPm = sampleMed({ serviceDate: "2026-08-18" });
+  const todayPm = sampleMed({ serviceDate: "2026-08-19" });
+  const snapshot = sampleSnapshot(now.toISOString(), [priorPm, todayPm]);
+  assert.equal(snapshot.current.length, 0);
+  assert.equal(snapshot.overdue.length, 0);
+  assert.equal(snapshot.medications.length, 2);
+}
+
+{
+  const previous = sampleSnapshot("2026-08-18T19:30:00.000Z", [
+    sampleMed({ administrationStatus: "administered" })
+  ]);
+  const outOfOrder = sampleSnapshot("2026-08-18T19:29:00.000Z", [sampleMed()]);
+  assert.equal(mergeTlBoardClientPayload(previous, outOfOrder), previous);
+  assert.equal(resolveTlCardKind({ phase: "resolved", health: "ok", allClear: false, hasRows: false }), "error");
+}

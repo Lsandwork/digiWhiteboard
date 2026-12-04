@@ -16,6 +16,7 @@ export type SchedulerTickInput = {
   now: Date;
   fetchImpl?: (input: Request) => Promise<Response>;
   sleep?: (ms: number) => Promise<void>;
+  attemptTimeoutMs?: number;
 };
 
 export type SchedulerTickResult = {
@@ -60,7 +61,7 @@ export async function runSchedulerTick(input: SchedulerTickInput): Promise<Sched
   while (attempts < SCHEDULER_MAX_ATTEMPTS) {
     attempts += 1;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), SCHEDULER_ATTEMPT_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), input.attemptTimeoutMs ?? SCHEDULER_ATTEMPT_TIMEOUT_MS);
     try {
       const request = new Request(target, {
         method: "POST",

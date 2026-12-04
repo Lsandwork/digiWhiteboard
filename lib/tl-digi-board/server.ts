@@ -11,6 +11,7 @@ import {
   type TlOvernightReservationTypeMapping
 } from "./config";
 import { syncTlDigiBoardState } from "./sync";
+import { tlGingrRetryAfterAt } from "./gingr-http";
 import {
   buildUnavailableTlBoardSnapshot,
   rehydrateTlBoardSnapshot,
@@ -57,7 +58,7 @@ function parseAdministrationStatus(value: unknown): import("./types").TlGingrAdm
   ) {
     return value;
   }
-  return "not_administered";
+  return "verification_required";
 }
 
 function isMedicationRecord(value: unknown): value is TlGingrMedicationRecord {
@@ -322,13 +323,7 @@ export async function loadTlDigiBoardSnapshot(
   return loadTlDigiBoardSnapshotFromStore(client);
 }
 
-export async function saveTlDigiBoardSnapshot(
-  supabase: SupabaseClient,
-  snapshot: TlDigiBoardSnapshot
-): Promise<boolean> {
-  const { saveTlDigiBoardSnapshotToStore } = await import("./snapshot-store");
-  return saveTlDigiBoardSnapshotToStore(supabase, snapshot);
-}
+
 
 export type UpdateTlDigiBoardConfigActor = {
   role?: string | null;
@@ -467,34 +462,31 @@ export async function updateTlDigiBoardConfig(
 
 export async function getTlDigiBoardSnapshot(
   supabase?: SupabaseClient,
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; scheduledSlot?: string }
 ): Promise<TlDigiBoardSnapshot> {
   const client = resolveSupabase(supabase);
-  const forceRefresh = Boolean(options?.forceRefresh);
-  // Do not read tl_digi_board_config from the 7MiB admin_settings default blob.
-  // That lookup starves the TV GET connection pool. Fitdog overnight mappings
-  // are already in DEFAULT_TL_DIGI_BOARD_CONFIG.
-  const previous = await loadTlDigiBoardSnapshot(client).catch(() => null);
+  const { claimTlCareSync, publishTlCareSync } = await import("./snapshot-store");
+  const startedAt = await claimTlCareSync(client, options?.scheduledSlot);
+  const previous = await loadTlDigiBoardSnapshot(client);
+  if (!startedAt) {
+    return previous
+      ? rehydrateTlBoardSnapshot(previous, new Date())
+      : buildUnavailableTlBoardSnapshot(new Date(), "A Team Lead care sync has already been requested.");
+  }
 
-  const persist = async (snapshot: TlDigiBoardSnapshot) => {
-    const shouldPersist =
-      forceRefresh ||
-      !previous ||
-      snapshot.generatedAt !== previous.generatedAt ||
-      snapshot.meta.lastAttemptAt !== previous.meta.lastAttemptAt ||
-      snapshot.meta.lastSuccessfulSyncAt !== previous.meta.lastSuccessfulSyncAt;
-    if (!shouldPersist) return;
-    await saveTlDigiBoardSnapshot(client, snapshot).catch(() => {
-      // Sync result is still returned if persist fails.
-    });
-  };
-
-  return syncTlDigiBoardState(client, {
-    forceRefresh,
+  const snapshot = await syncTlDigiBoardState(client, {
+    forceRefresh: options?.forceRefresh ?? true,
     previousSnapshot: previous,
     config: DEFAULT_TL_DIGI_BOARD_CONFIG,
-    persist
+    now: new Date(startedAt)
   });
+  if (snapshot.generatedAt !== new Date(startedAt).toISOString()) {
+    throw new Error("Team Lead care sync result does not match the current lease.");
+  }
+  const retryAfter = tlGingrRetryAfterAt();
+  if (retryAfter > Date.now()) snapshot.meta.retryNotBefore = new Date(retryAfter).toISOString();
+  await publishTlCareSync(client, startedAt, snapshot);
+  return snapshot;
 }
 
 export function assembleTlDigiBoardPublicPayload(options: {

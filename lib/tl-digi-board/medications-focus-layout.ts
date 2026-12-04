@@ -20,5 +20,5 @@ export const TL_MEDICATIONS_FOCUS_REMINDERS = [
   "Mark every dose in Gingr when given (Administered).",
   "Owner gave the dose → mark Owner Administered in Gingr.",
   "Medication missing, wrong, or needs an update → speak with the Front Desk Coordinator.",
-  "NOT ADMINISTERED / overdue rows flash until recorded in Gingr."
+  "Verify the current status in the Gingr Medication Report."
 ] as const;

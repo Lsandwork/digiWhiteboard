@@ -180,6 +180,7 @@ assert.equal(currentMedicationPeriodAt(aug17_235959), "pm");
       medications: [],
       now: aug17_100000,
       lastSuccessfulSyncAt: aug17_095959.toISOString(),
+      servicesCompletionStatusAvailable: true,
       syncSucceeded: true
     },
     { due: 0, completed: 0, remaining: 0, overdue: 0 }

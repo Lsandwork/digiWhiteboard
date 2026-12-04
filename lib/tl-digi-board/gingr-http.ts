@@ -4,7 +4,19 @@ function isAbortError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const name = "name" in error ? String((error as { name?: unknown }).name) : "";
   const message = error instanceof Error ? error.message : String(error);
-  return name === "AbortError" || /aborted|abort/i.test(message);
+  return name === "AbortError" || name === "TimeoutError" || /aborted|abort/i.test(message);
+}
+
+let retryAfterAt = 0;
+
+export function tlGingrRetryAfterAt(): number {
+  return retryAfterAt;
+}
+
+function retryAfterTime(value: string | null, now: number): number {
+  if (value && /^\d+$/.test(value)) return now + Math.min(Number(value), 86_400) * 1_000;
+  const date = Date.parse(value ?? "");
+  return Number.isFinite(date) && date > now ? date : now + 60_000;
 }
 
 /**
@@ -17,23 +29,26 @@ export async function fetchTlGingrResponse(
   label: string,
   timeoutMs = TL_GINGR_FETCH_TIMEOUT_MS
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (retryAfterAt > Date.now()) {
+    throw new Error("Gingr request deferred after rate limiting.");
+  }
+
+  const timeout = AbortSignal.timeout(timeoutMs);
   try {
-    return await fetch(url, {
+    const response = await fetch(url, {
       ...init,
-      signal: init.signal ?? controller.signal,
+      signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+      redirect: "error",
       cache: init.cache ?? "no-store"
     });
+    if (response.status === 429) {
+      retryAfterAt = Math.max(retryAfterAt, retryAfterTime(response.headers.get("Retry-After"), Date.now()));
+    }
+    return response;
   } catch (error) {
     if (isAbortError(error)) {
       throw new Error(`${label} timed out after ${timeoutMs}ms`);
     }
-    if (error instanceof Error) {
-      throw new Error(`${label} failed: ${error.message}`);
-    }
     throw new Error(`${label} failed.`);
-  } finally {
-    clearTimeout(timer);
   }
 }

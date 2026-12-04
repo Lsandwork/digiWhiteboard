@@ -25,6 +25,7 @@ export type GingrMedicationAdministrationRecord = {
   date: string | null;
   animalMedicationScheduleId: string;
   statusValue: string | null;
+  statusRecorded?: boolean;
   statusLabel: string | null;
   notes: string | null;
   lastEditedAtUnix: number | null;
@@ -105,23 +106,18 @@ export function classifyGingrMedicationReportStatus(
   statusValue: string | null,
   statusLabel: string | null
 ): TlGingrAdministrationStatus {
-  const haystack = statusHaystack(statusValue, statusLabel).trim();
-  if (!haystack) return "not_administered";
-
-  if (/\bn\s*\/\s*a\b/.test(haystack) || /\bnot applicable\b/.test(haystack) || haystack === "na") {
-    return "n_a";
+  const label = (statusLabel ?? statusValue ?? "").toLowerCase().replace(/[_-]+/g, " ").trim();
+  if (!label || /^(not administered|unadministered)$/.test(label)) return "not_administered";
+  if (/^(n\s*\/\s*a|na|not applicable)$/.test(label)) return "n_a";
+  if (label === "refused") return "refused";
+  if (/^(unable to administer|cannot administer|can['’]?t administer|skipped)$/.test(label)) {
+    return "unable_to_administer";
   }
-  if (/\brefused\b/.test(haystack)) return "refused";
-  if (isUnableToAdministerReportStatus(statusValue, statusLabel)) return "unable_to_administer";
-  if (/\bpartial/.test(haystack)) return "partially_administered";
-  if (/\bowner\b/.test(haystack) && /\badminist/.test(haystack)) return "owner_administered";
-  if (/\bprepared\b/.test(haystack) || /\bprepped\b/.test(haystack)) return "prepared";
-  if (/\badminist/.test(haystack) || /\bgiven\b/.test(haystack) || /\bcompleted\b/.test(haystack)) {
-    if (/\bnot\s*administ/.test(haystack)) return "not_administered";
-    if (/\bunadminist/.test(haystack)) return "not_administered";
-    return "administered";
-  }
-  return "not_administered";
+  if (label === "partially administered") return "partially_administered";
+  if (label === "owner administered") return "owner_administered";
+  if (/^(prepared|prepped)$/.test(label)) return "prepared";
+  if (label === "administered" || label === "given") return "administered";
+  return "verification_required";
 }
 
 /** True when a Gingr medication report status means the dose was given. */
@@ -167,6 +163,8 @@ function normalizeAdministrationRow(
     date: readString(row.date) ?? readString(row.report_date) ?? readString(row.service_date),
     animalMedicationScheduleId,
     statusValue,
+    statusRecorded: ["status", "report_status_id", "reportStatusId", "status_id",
+      "status_label", "statusLabel", "label"].some((field) => field in row),
     statusLabel,
     notes:
       readGingrText(row.notes) ??
@@ -287,8 +285,8 @@ function collectAdministrationNodes(node: unknown): unknown[] {
  * { animal, data: [ { reservation, data: { administrationData, statuses, ... } } ] }
  * Also tolerate a flat { administrationData, statuses } root.
  *
- * When reservationId is provided, prefer that reservation's report block first
- * (history can include prior stays).
+ * A reservation-scoped pull may still include prior stays. Only use the requested
+ * reservation's block when the response lists reservations.
  */
 export function extractAdministrationRecordsFromHistory(
   payload: GingrMedicationReportHistoryPayload | Record<string, unknown>,
@@ -298,7 +296,6 @@ export function extractAdministrationRecordsFromHistory(
   const statusOptions = collectStatusOptionsFromNode(root);
   const preferredReservationId = readString(options?.reservationId);
   const records: GingrMedicationAdministrationRecord[] = [];
-  const preferredRecords: GingrMedicationAdministrationRecord[] = [];
 
   const pushFromNode = (node: unknown, into: GingrMedicationAdministrationRecord[]) => {
     const localStatuses = [...statusOptions, ...collectStatusOptionsFromNode(node)];
@@ -314,28 +311,27 @@ export function extractAdministrationRecordsFromHistory(
     }
   };
 
-  pushFromNode(root, records);
-
   const data = root.data;
+  const flatReservationId = readString(root.reservation_id) ?? readString(asRecord(root.reservation)?.id);
+  if (!Array.isArray(data) && (!preferredReservationId || !flatReservationId || preferredReservationId === flatReservationId)) {
+    pushFromNode(root, records);
+  }
   if (Array.isArray(data)) {
     for (const entry of data) {
       const entryRec = asRecord(entry);
       const reservation = asRecord(entryRec?.reservation);
       const entryReservationId =
         readString(reservation?.id) ?? readString(reservation?.reservation_id) ?? readString(entryRec?.reservation_id);
-      const bucket =
-        preferredReservationId && entryReservationId === preferredReservationId ? preferredRecords : records;
-      pushFromNode(entry, bucket);
-      if (entryRec?.data) pushFromNode(entryRec.data, bucket);
+      if (preferredReservationId && entryReservationId !== preferredReservationId) continue;
+      pushFromNode(entry, records);
     }
-  } else if (data) {
-    pushFromNode(data, records);
   }
 
-  return preferredRecords.length ? preferredRecords : records;
+  return records;
 }
 
 export type ResolvedMedicationAdministration = {
+  reportEditedAtUnix?: number | null;
   administrationStatus: TlGingrAdministrationStatus;
   administeredAt: string | null;
   administeredBy: string | null;
@@ -351,28 +347,29 @@ export function resolveAdministrationForSchedule(options: {
   const scheduleId = String(options.animalMedicationScheduleId);
   const matches = options.records.filter((row) => {
     if (row.animalMedicationScheduleId !== scheduleId) return false;
-    if (!row.date) return true; // undated object-keyed rows apply to current report context
     return row.date === options.serviceDate;
   });
 
-  // Prefer exact date match; undated rows are already included when date is null.
-  const dated = matches.filter((row) => row.date === options.serviceDate);
-  const candidates = dated.length ? dated : matches;
-
   let best: GingrMedicationAdministrationRecord | null = null;
-  for (const row of candidates) {
+  for (const row of matches) {
     if (!best) {
       best = row;
       continue;
     }
     const bestTs = best.lastEditedAtUnix ?? 0;
     const rowTs = row.lastEditedAtUnix ?? 0;
-    if (rowTs >= bestTs) best = row;
+    if (rowTs > bestTs) best = row;
   }
 
-  if (!best) {
+  const latest = best;
+  const conflictingStatus = latest && matches.some((row) =>
+    row.lastEditedAtUnix === latest.lastEditedAtUnix &&
+    classifyGingrMedicationReportStatus(row.statusValue, row.statusLabel) !==
+      classifyGingrMedicationReportStatus(latest.statusValue, latest.statusLabel)
+  );
+  if (!best || best.statusRecorded === false || conflictingStatus) {
     return {
-      administrationStatus: "not_administered",
+      administrationStatus: "verification_required",
       administeredAt: null,
       administeredBy: null,
       administrationNotes: null,
@@ -387,8 +384,9 @@ export function resolveAdministrationForSchedule(options: {
 
   return {
     administrationStatus,
+    reportEditedAtUnix: best.lastEditedAtUnix,
     administeredAt,
-    administeredBy: complete ? best.lastEditedBy : best.lastEditedBy,
+    administeredBy: best.lastEditedBy,
     administrationNotes: best.notes,
     statusLabel: best.statusLabel ?? best.statusValue
   };
@@ -430,17 +428,15 @@ export async function fetchGingrMedicationReportHistory(
   );
 
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(
-      `Gingr get_medication_report_history ${response.status}: ${text.slice(0, 180) || response.statusText}`
-    );
+    throw new Error("Gingr get_medication_report_history HTTP " + response.status);
   }
 
   const json = (await response.json()) as GingrMedicationReportHistoryPayload;
   const root = asRecord(json);
-  if (root && (root.error === true || root.status === "error")) {
-    const message = readString(root.message) ?? "get_medication_report_history returned an error.";
-    throw new Error(message);
+  if (!root || root.error || root.status === "error" ||
+      (!Array.isArray(root.data) && !collectAdministrationNodes(root).length &&
+        !collectAdministrationNodes(root.data).length)) {
+    throw new Error("Gingr returned an unrecognized medication report response.");
   }
   return json;
 }

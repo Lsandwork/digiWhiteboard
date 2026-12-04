@@ -74,8 +74,6 @@ export function resolveTlCardKind(params: {
   if (health === "error") return "error";
   if (health === "stale") return "stale";
   if (params.allClear && health === "ok") return "all_clear";
-  // Successful Gingr eval with zero actionable doses — not a verification failure.
-  if (health === "ok" && !params.hasRows) return "all_clear";
   return "error";
 }
 
@@ -99,15 +97,15 @@ export function resolveTlHeaderKind(params: {
 export function headerLabelForKind(kind: TlHeaderKind): string {
   switch (kind) {
     case "syncing":
-      return "Syncing with Gingr…";
+      return "Synchronizing with Gingr…";
     case "live":
-      return "GINGR • LIVE";
+      return "Synced with Gingr";
     case "delayed":
-      return "GINGR ⚠ SYNC DELAY";
+      return "Synchronization delayed · check Gingr";
     case "stale":
-      return "Showing last synced data";
+      return "Showing last confirmed data · check Gingr";
     case "issue":
-      return "⚠ Gingr Sync Issue";
+      return "Unable to verify · check Gingr directly";
   }
 }
 
@@ -181,6 +179,9 @@ function payloadHasUsableGingrData(payload: TlClientBoardPayload | null | undefi
  * CONNECTION_ERROR payload. That is what caused "Never synced" + reboot loops.
  */
 export function mergeTlBoardClientPayload<T extends TlClientBoardPayload>(previous: T | null, incoming: T): T {
+  const previousAt = Date.parse(previous?.meta?.lastAttemptAt ?? "");
+  const incomingAt = Date.parse(incoming.meta?.lastAttemptAt ?? "");
+  if (Number.isFinite(incomingAt) && incomingAt < previousAt) return previous ?? incoming;
   if (payloadHasUsableGingrData(incoming)) return incoming;
   if (!previous || !payloadHasUsableGingrData(previous)) return incoming;
   return {
@@ -193,6 +194,10 @@ export function mergeTlBoardClientPayload<T extends TlClientBoardPayload>(previo
       lastAttemptAt: incoming.meta?.lastAttemptAt ?? previous.meta?.lastAttemptAt,
       lastError: incoming.meta?.lastError ?? previous.meta?.lastError,
       isStale: true,
+      allClear: false,
+      medicationsAllClear: false,
+      servicesAllClear: false,
+      packageGroupWalksAllClear: false,
       medicationsHealth: previous.medications?.length ? "stale" : previous.meta?.medicationsHealth,
       servicesHealth: previous.additionalServices?.length ? "stale" : previous.meta?.servicesHealth,
       packageGroupWalksHealth: previous.packageGroupWalks?.length
