@@ -26,6 +26,7 @@ export type BuildTlBoardStateInput = {
   medications: TlGingrMedicationRecord[];
   now?: Date;
   lastSuccessfulSyncAt: string | null;
+  lastMedicationSyncAt?: string | null;
   lastAttemptAt?: string | null;
   lastError?: string | null;
   syncSucceeded: boolean;
@@ -179,8 +180,8 @@ export function buildTlBoardSyncMeta(input: BuildTlBoardStateInput, summary: TlM
   let isStale = false;
 
   if (!input.lastSuccessfulSyncAt) {
-    gingrSyncHealth = input.syncSucceeded ? "live" : "connection_issue";
-    isStale = !input.syncSucceeded;
+    gingrSyncHealth = "connection_issue";
+    isStale = true;
   } else {
     const lastSuccess = new Date(input.lastSuccessfulSyncAt);
     const ageMs = now.getTime() - lastSuccess.getTime();
@@ -227,6 +228,8 @@ export function buildTlBoardSyncMeta(input: BuildTlBoardStateInput, summary: TlM
     currentPeriod,
     gingrSyncHealth,
     lastSuccessfulSyncAt: input.lastSuccessfulSyncAt,
+    lastMedicationSyncAt: input.lastMedicationSyncAt ??
+      (medicationsHealth === "ok" && input.syncSucceeded ? input.lastSuccessfulSyncAt : null),
     lastAttemptAt: input.lastAttemptAt ?? null,
     lastError: input.lastError ?? null,
     isStale,
@@ -292,6 +295,7 @@ export function rehydrateTlBoardSnapshot(snapshot: TlDigiBoardSnapshot, now: Dat
     medications: snapshot.medications,
     now,
     lastSuccessfulSyncAt: snapshot.meta.lastSuccessfulSyncAt,
+    lastMedicationSyncAt: snapshot.meta.lastMedicationSyncAt,
     lastAttemptAt: snapshot.meta.lastAttemptAt,
     lastError: snapshot.meta.lastError,
     syncSucceeded,

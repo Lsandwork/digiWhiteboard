@@ -11,6 +11,7 @@ import {
   formatLaBoardClock,
   periodLabel
 } from "@/lib/tl-digi-board/medication-windows";
+import { TL_GINGR_SYNC_STALE_MS } from "@/lib/tl-digi-board/constants";
 import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { tlDogPhotoCandidates } from "@/lib/tl-digi-board/animal-photos";
 import { splitMedicationDisplayNotes } from "@/lib/tl-digi-board/medication-notes";
@@ -484,7 +485,10 @@ function BoardInner() {
   const day = laServiceDate(now ?? new Date());
   const currentRows = snapshot?.current.filter((row) => row.serviceDate === day) ?? [];
   const lastKnownOverdue = snapshot?.overdue.filter((row) => row.serviceDate === day) ?? [];
-  const verifiedMedicationData = !error && meta?.medicationsHealth === "ok" && !meta.isStale;
+  const medAge = (now?.getTime() ?? Date.now()) -
+    Date.parse(meta?.lastMedicationSyncAt ?? meta?.lastSuccessfulSyncAt ?? "");
+  const verifiedMedicationData =
+    !error && meta?.medicationsHealth === "ok" && medAge >= 0 && medAge <= TL_GINGR_SYNC_STALE_MS;
   const overdueRows = verifiedMedicationData ? lastKnownOverdue : [];
   const medicationRows = snapshot
     ? [

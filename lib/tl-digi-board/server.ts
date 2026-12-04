@@ -260,6 +260,7 @@ function parseMeta(value: unknown): TlBoardSyncMeta {
     currentPeriod: (row?.currentPeriod as TlBoardSyncMeta["currentPeriod"]) ?? null,
     gingrSyncHealth,
     lastSuccessfulSyncAt,
+    lastMedicationSyncAt: typeof row?.lastMedicationSyncAt === "string" ? row.lastMedicationSyncAt : null,
     lastAttemptAt: typeof row?.lastAttemptAt === "string" ? row.lastAttemptAt : null,
     lastError: typeof row?.lastError === "string" ? row.lastError : null,
     isStale,

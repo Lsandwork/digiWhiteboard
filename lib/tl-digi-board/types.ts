@@ -152,6 +152,7 @@ export type TlBoardSyncMeta = {
   synchronizing?: boolean;
   retryNotBefore?: string;
   lastSuccessfulSyncAt: string | null;
+  lastMedicationSyncAt?: string | null;
   lastAttemptAt: string | null;
   lastError: string | null;
   isStale: boolean;

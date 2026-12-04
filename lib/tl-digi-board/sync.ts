@@ -252,6 +252,7 @@ function emptySnapshot(partial: {
   packageGroupWalks?: TlDigiBoardSnapshot["packageGroupWalks"];
   packageGroupWalksSummary?: TlDigiBoardSnapshot["packageGroupWalksSummary"];
   lastSuccessfulSyncAt?: string | null;
+  lastMedicationSyncAt?: string | null;
   lastAttemptAt?: string | null;
   lastError?: string | null;
   syncSucceeded: boolean;
@@ -281,6 +282,7 @@ function emptySnapshot(partial: {
       medications,
       now,
       lastSuccessfulSyncAt: partial.lastSuccessfulSyncAt ?? null,
+      lastMedicationSyncAt: partial.lastMedicationSyncAt,
       lastAttemptAt: partial.lastAttemptAt ?? now.toISOString(),
       lastError: partial.lastError ?? null,
       syncSucceeded: partial.syncSucceeded,
@@ -354,6 +356,7 @@ async function withSyncBudget(
         packageGroupWalks: previous.packageGroupWalks,
         packageGroupWalksSummary: previous.packageGroupWalksSummary,
         lastSuccessfulSyncAt: previous.meta.lastSuccessfulSyncAt,
+        lastMedicationSyncAt: previous.meta.lastMedicationSyncAt,
         lastAttemptAt: now.toISOString(),
         lastError: message,
         syncSucceeded: false,
@@ -617,9 +620,10 @@ async function runTlDigiBoardSync(
 
     const medicationsWithPhotos = await enrichTlBoardMedicationPhotos(medications);
 
-    const syncSucceeded =
-      administrationStatusAvailable && !additionalServicesError && servicesCompletionStatusAvailable &&
-      packageGroupWalksResult.ok;
+    const syncSucceeded = administrationStatusAvailable && !additionalServicesError && servicesCompletionStatusAvailable;
+    const lastMedicationSyncAt = administrationStatusAvailable
+      ? attemptedAt
+      : previous?.meta.lastMedicationSyncAt ?? previous?.meta.lastSuccessfulSyncAt ?? null;
     const lastSuccessfulSyncAt = syncSucceeded ? attemptedAt : previous?.meta.lastSuccessfulSyncAt ?? null;
 
     const built = buildTlBoardMedicationRows({
@@ -637,6 +641,7 @@ async function runTlDigiBoardSync(
         medications: medicationsWithPhotos,
         now,
         lastSuccessfulSyncAt,
+        lastMedicationSyncAt,
         lastAttemptAt: attemptedAt,
         lastError,
         syncSucceeded,
@@ -697,6 +702,7 @@ async function runTlDigiBoardSync(
         packageGroupWalks: previous.packageGroupWalks,
         packageGroupWalksSummary: previous.packageGroupWalksSummary,
         lastSuccessfulSyncAt: previous.meta.lastSuccessfulSyncAt,
+        lastMedicationSyncAt: previous.meta.lastMedicationSyncAt,
         lastAttemptAt: attemptedAt,
         lastError: message,
         syncSucceeded: false,

@@ -454,3 +454,28 @@ console.log("test-tl-digi-board-states: ok");
   assert.equal(mergeTlBoardClientPayload(previous, outOfOrder), previous);
   assert.equal(resolveTlCardKind({ phase: "resolved", health: "ok", allClear: false, hasRows: false }), "error");
 }
+
+{
+  const now = new Date("2026-12-04T21:00:00Z");
+  const med = sampleMed({ serviceDate: "2026-12-04" });
+  const built = buildTlBoardMedicationRows({
+    medications: [med, { ...med }, { ...med, gingrReservationId: "a-returning-reservation" }],
+    now: new Date("2026-12-05T01:00:00Z"),
+    lastSuccessfulSyncAt: null,
+    syncSucceeded: false
+  });
+  assert.equal(built.current.length, 2, "duplicate rows collapse without merging separate reservations");
+  const health = buildTlBoardSyncMeta({
+    medications: [med],
+    now,
+    lastSuccessfulSyncAt: "2026-12-04T20:55:00Z",
+    lastMedicationSyncAt: now.toISOString(),
+    lastAttemptAt: now.toISOString(),
+    syncSucceeded: false,
+    medicationsHealth: "ok",
+    servicesHealth: "error"
+  }, emptySummary());
+  assert.equal(health.lastMedicationSyncAt, now.toISOString());
+  assert.equal(health.allClear, false);
+  assert.equal(health.gingrSyncHealth, "connection_issue");
+}
