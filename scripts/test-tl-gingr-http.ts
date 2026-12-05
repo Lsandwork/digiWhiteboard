@@ -70,6 +70,11 @@ async function run() {
   await assert.rejects(() => fetchTlGingrResponse(apiUrl, {}, "Gingr rate limit test"), /deferred after rate limiting/);
   assert.equal(calls, 1);
 
+  const feedingUrl = "https://api.gingr.io/v1/pets/1/feeding";
+  assert.equal((await fetchTlGingrResponse(feedingUrl, {}, "Feeding rate limit test", 25, "feeding")).status, 429);
+  await assert.rejects(() => fetchTlGingrResponse(feedingUrl, {}, "Feeding rate limit test", 25, "feeding"),
+    /deferred after rate limiting/);
+  assert.equal(calls, 2);
 }
 
 run()
