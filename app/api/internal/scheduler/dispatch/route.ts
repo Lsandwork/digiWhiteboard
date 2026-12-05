@@ -97,7 +97,13 @@ export async function POST(request: Request) {
       const sync = await runScheduledTlCareSync(slot);
       const result = { id: "tl-digi-board-sync", ok: sync.ok, status: sync.ok ? 200 : 503 };
       schedulerLog(sync.ok ? "info" : "error", "scheduler_dispatch_tl_care", {
-        slot, ...result, medication: sync.medication, feeding: sync.feeding
+        slot, ...result,
+        medicationHealth: sync.medication.health,
+        medicationLastSuccessAt: sync.medication.lastSuccessfulSyncAt,
+        medicationLastAttemptAt: sync.medication.lastAttemptAt,
+        feedingHealth: sync.feeding.health,
+        feedingLastSuccessAt: sync.feeding.lastSuccessfulSyncAt,
+        feedingLastAttemptAt: sync.feeding.lastAttemptAt
       });
       return NextResponse.json({ ok: sync.ok, results: [result] }, { status: result.status });
     } catch {
