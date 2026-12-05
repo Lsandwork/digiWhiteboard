@@ -7,10 +7,10 @@ function isAbortError(error: unknown): boolean {
   return name === "AbortError" || name === "TimeoutError" || /aborted|abort/i.test(message);
 }
 
-let retryAfterAt = 0;
+const retryAfterAt = { medication: 0, feeding: 0 };
 
 export function tlGingrRetryAfterAt(): number {
-  return retryAfterAt;
+  return retryAfterAt.medication;
 }
 
 function retryAfterTime(value: string | null, now: number): number {
@@ -27,9 +27,10 @@ export async function fetchTlGingrResponse(
   url: string,
   init: RequestInit,
   label: string,
-  timeoutMs = TL_GINGR_FETCH_TIMEOUT_MS
+  timeoutMs = TL_GINGR_FETCH_TIMEOUT_MS,
+  scope: keyof typeof retryAfterAt = "medication"
 ): Promise<Response> {
-  if (retryAfterAt > Date.now()) {
+  if (retryAfterAt[scope] > Date.now()) {
     throw new Error("Gingr request deferred after rate limiting.");
   }
 
@@ -42,7 +43,7 @@ export async function fetchTlGingrResponse(
       cache: init.cache ?? "no-store"
     });
     if (response.status === 429) {
-      retryAfterAt = Math.max(retryAfterAt, retryAfterTime(response.headers.get("Retry-After"), Date.now()));
+      retryAfterAt[scope] = Math.max(retryAfterAt[scope], retryAfterTime(response.headers.get("Retry-After"), Date.now()));
     }
     return response;
   } catch (error) {

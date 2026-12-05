@@ -96,7 +96,9 @@ export async function POST(request: Request) {
       const { runScheduledTlCareSync } = await import("@/lib/tl-digi-board/scheduled-sync");
       const sync = await runScheduledTlCareSync(slot);
       const result = { id: "tl-digi-board-sync", ok: sync.ok, status: sync.ok ? 200 : 503 };
-      schedulerLog(sync.ok ? "info" : "error", "scheduler_dispatch_tl_care", { slot, ...result });
+      schedulerLog(sync.ok ? "info" : "error", "scheduler_dispatch_tl_care", {
+        slot, ...result, medication: sync.medication, feeding: sync.feeding
+      });
       return NextResponse.json({ ok: sync.ok, results: [result] }, { status: result.status });
     } catch {
       schedulerLog("error", "scheduler_dispatch_tl_care", { slot, code: "dispatch_failed" });

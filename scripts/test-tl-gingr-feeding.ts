@@ -4,9 +4,10 @@ import {
   feedingRecordKey,
   parseFeedingContract,
   parseStoredFeedingSnapshot,
+  unavailableFeeding,
   reconcileGingrFeeding
 } from "../lib/tl-digi-board/gingr-feeding";
-import { runScheduledTlCareSync } from "../lib/tl-digi-board/scheduled-sync";
+import { runScheduledTlCareSync, scheduledCareHealth } from "../lib/tl-digi-board/scheduled-sync";
 
 // Local contract fixtures only. The IDs are deliberately arbitrary and never written to the live configuration.
 const contract = parseFeedingContract(JSON.stringify({
@@ -92,9 +93,30 @@ assert.equal(parseStoredFeedingSnapshot({ verified: true, checkedAt, rows: resul
 
 async function main() {
   delete process.env.TL_GINGR_FEEDING_CONTRACT;
+  delete process.env.TL_MEDICATION_SYNC_ENABLED;
+  delete process.env.TL_FEEDING_SYNC_ENABLED;
   const gated = await runScheduledTlCareSync("2026-12-04T16:34");
-  assert.equal(gated.ok, false);
-  assert.equal(gated.health, "feeding_unverified");
+  assert.equal(gated.ok, true);
+  assert.equal(gated.medication.health, "disabled");
+  assert.equal(gated.feeding.health, "disabled");
+  assert.equal(unavailableFeeding(checkedAt, snapshot, "source_error").lastSuccessfulSyncAt, checkedAt);
+
+  const now = Date.parse(checkedAt);
+  const state = {
+    meta: { medicationsHealth: "ok", lastMedicationSyncAt: checkedAt },
+    feeding: unavailableFeeding(checkedAt, snapshot, "source_error")
+  } as Parameters<typeof scheduledCareHealth>[1];
+  assert.equal(scheduledCareHealth({ medication: true, feeding: false }, state, now).ok, true);
+  const both = scheduledCareHealth({ medication: true, feeding: true }, state, now);
+  assert.equal(both.ok, false);
+  assert.equal(both.medication.health, "ok");
+  assert.equal(both.feeding.health, "source_error");
+  assert.equal(both.feeding.lastSuccessfulSyncAt, checkedAt);
+  const feedingOnly = scheduledCareHealth({ medication: false, feeding: true }, {
+    ...state!, feeding: snapshot
+  }, now);
+  assert.equal(feedingOnly.ok, true);
+  assert.equal(feedingOnly.medication.health, "disabled");
   console.log("test-tl-gingr-feeding: ok");
 }
 

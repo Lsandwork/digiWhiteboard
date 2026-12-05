@@ -330,6 +330,19 @@ export function extractAdministrationRecordsFromHistory(
   return records;
 }
 
+/** Keep the verified outcome when a replay has weaker or conflicting revision evidence. */
+export function isStaleMedicationRevision(
+  next: { administrationStatus: TlGingrAdministrationStatus; reportEditedAtUnix?: number | null },
+  previous: { administrationStatus: TlGingrAdministrationStatus; reportEditedAtUnix?: number | null }
+): boolean {
+  const priorTime = previous.reportEditedAtUnix ?? 0;
+  const nextTime = next.reportEditedAtUnix ?? 0;
+  if (nextTime < priorTime) return true;
+  return nextTime === priorTime &&
+    previous.administrationStatus !== "verification_required" &&
+    next.administrationStatus !== previous.administrationStatus;
+}
+
 export type ResolvedMedicationAdministration = {
   reportEditedAtUnix?: number | null;
   administrationStatus: TlGingrAdministrationStatus;

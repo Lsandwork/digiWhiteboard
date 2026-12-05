@@ -22,7 +22,24 @@ export type TlFeedingRecord = FeedingBooking & {
   lastKnownOutcome?: FeedingOutcome;
 };
 
-export type TlFeedingSnapshot = { verified: boolean; checkedAt: string; rows: TlFeedingRecord[] };
+export type TlFeedingSnapshot = {
+  verified: boolean;
+  checkedAt: string;
+  lastSuccessfulSyncAt?: string | null;
+  health?: "ok" | "disabled" | "configuration_required" | "source_error" | "verification_required" | "stale";
+  rows: TlFeedingRecord[];
+};
+
+export function unavailableFeeding(
+  checkedAt: string,
+  previous: TlFeedingSnapshot | undefined,
+  health: Exclude<NonNullable<TlFeedingSnapshot["health"]>, "ok">
+): TlFeedingSnapshot {
+  return {
+    checkedAt, health, verified: false, rows: previous?.rows ?? [],
+    lastSuccessfulSyncAt: previous?.lastSuccessfulSyncAt ?? (previous?.verified ? previous.checkedAt : null)
+  };
+}
 
 function asObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -154,18 +171,22 @@ export async function syncGingrFeeding(
   bookings: FeedingBooking[],
   serviceDate: string,
   checkedAt: string,
-  previous?: TlFeedingSnapshot
-): Promise<TlFeedingSnapshot | undefined> {
+  previous?: TlFeedingSnapshot,
+  signal?: AbortSignal
+): Promise<TlFeedingSnapshot> {
   const contract = parseFeedingContract(process.env.TL_GINGR_FEEDING_CONTRACT);
-  if (!contract) return previous ? { ...previous, verified: false } : undefined;
+  if (!contract) return unavailableFeeding(checkedAt, previous, "configuration_required");
   const apiKey = resolveGingrPartnerApiKey();
   const { subdomain } = tlGingrClientConfig();
-  if (!apiKey) return { checkedAt, verified: false, rows: previous?.rows ?? [] };
+  if (!apiKey) return unavailableFeeding(checkedAt, previous, "configuration_required");
   const old = new Map(previous?.rows.map((row) => [feedingRecordKey(row), row]));
   const headers = { "X-Api-Key": apiKey, subdomain, Accept: "application/vnd.api+json" };
 
   async function read(path: string): Promise<unknown> {
-    const response = await fetchTlGingrResponse("https://api.gingr.io" + path, { headers }, "Gingr feeding report");
+    signal?.throwIfAborted();
+    const response = await fetchTlGingrResponse(
+      "https://api.gingr.io" + path, { headers, signal }, "Gingr feeding report", undefined, "feeding"
+    );
     if (!response.ok) throw new Error("Gingr feeding report HTTP " + response.status);
     return response.json();
   }
@@ -186,10 +207,12 @@ export async function syncGingrFeeding(
     }
   } catch {
     // Preserve the full preceding cohort if permissions, rate limits, or transport fail.
-    return { checkedAt, verified: false, rows: previous?.rows ?? [] };
+    return unavailableFeeding(checkedAt, previous, "source_error");
   }
   const verified = rows.every((row) => row.outcome !== "verification_required");
-  return { checkedAt, verified, rows };
+  return verified
+    ? { checkedAt, verified, rows, health: "ok", lastSuccessfulSyncAt: checkedAt }
+    : { ...unavailableFeeding(checkedAt, previous, "verification_required"), rows };
 }
 
 export function feedingAllClear(snapshot: TlFeedingSnapshot | undefined): boolean {
@@ -203,7 +226,7 @@ export function feedingForActiveDay(snapshot: TlFeedingSnapshot | undefined, now
   const day = laServiceDate(now);
   const age = now.getTime() - checked.getTime();
   const verified = snapshot.verified && age >= 0 && age <= TL_GINGR_SYNC_STALE_MS && laServiceDate(checked) === day;
-  return { ...snapshot, verified, rows: snapshot.rows.filter((row) => row.serviceDate === day) };
+  return { ...snapshot, verified, health: snapshot.verified && !verified ? "stale" : snapshot.health, rows: snapshot.rows.filter((row) => row.serviceDate === day) };
 }
 
 export function parseStoredFeedingSnapshot(value: unknown): TlFeedingSnapshot | undefined {
@@ -226,5 +249,12 @@ export function parseStoredFeedingSnapshot(value: unknown): TlFeedingSnapshot | 
       editedAt: asTimestamp(row.editedAt), lastKnownOutcome: asOutcome(row.lastKnownOutcome) ? row.lastKnownOutcome : undefined
     });
   }
-  return { verified: snapshot.verified === true && rows.every((row) => row.outcome !== "verification_required"), checkedAt, rows };
+  const verified = snapshot.verified === true && rows.every((row) => row.outcome !== "verification_required");
+  const health = snapshot.health;
+  return {
+    verified, checkedAt, rows,
+    lastSuccessfulSyncAt: asTimestamp(snapshot.lastSuccessfulSyncAt) ?? (verified ? checkedAt : null),
+    health: verified ? "ok" : health === "disabled" || health === "configuration_required" ||
+      health === "source_error" || health === "stale" ? health : "verification_required"
+  };
 }

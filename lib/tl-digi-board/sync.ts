@@ -1,4 +1,4 @@
-import { feedingAllClear, syncGingrFeeding } from "./gingr-feeding";
+import { parseFeedingContract, syncGingrFeeding, unavailableFeeding } from "./gingr-feeding";
 import { todayInLosAngeles } from "@/lib/gingr-checked-in-dogs";
 import { fetchGingrBackOfHouse, type GingrBackOfHouseRecord } from "@/lib/gingr-board-sync";
 import type { GingrReservation } from "@/lib/integrations/gingr/types";
@@ -19,6 +19,7 @@ import {
 import {
   extractAdministrationRecordsFromHistory,
   fetchGingrMedicationReportHistory,
+  isStaleMedicationRevision,
   resolveAdministrationForSchedule
 } from "./gingr-medication-report";
 import {
@@ -171,7 +172,7 @@ export function buildOvernightDogsFromReservations(
   return overnight;
 }
 
-async function loadTlBoardReservationBundle(now: Date) {
+export async function loadTlBoardReservationBundle(now: Date) {
   let lastError: unknown;
   for (let attempt = 0; attempt < TL_RESERVATIONS_LOAD_RETRIES; attempt += 1) {
     try {
@@ -328,6 +329,7 @@ export type SyncTlDigiBoardStateOptions = {
   previousSnapshot?: TlDigiBoardSnapshot | null;
   config?: TlDigiBoardConfig;
   now?: Date;
+  reservations?: ReturnType<typeof loadTlBoardReservationBundle>;
 };
 
 async function withSyncBudget(
@@ -445,10 +447,10 @@ async function runTlDigiBoardSync(
   const attemptedAt = now.toISOString();
 
   try {
-    const reservationBundle = await loadTlBoardReservationBundle(now);
+    const reservationBundle = await (options?.reservations ?? loadTlBoardReservationBundle(now));
     const overnightDogs = buildOvernightDogsFromReservations(reservationBundle.reservations, config);
 
-    const [additionalServicesResult, packageGroupWalksResult] = await Promise.all([
+    const supportingWork = Promise.all([
       syncTlBoardAdditionalServices({ config, now, preloaded: reservationBundle }).catch((error) => ({
         services: previous?.additionalServices ?? [],
         summary: previous?.servicesSummary ?? {
@@ -548,8 +550,7 @@ async function runTlDigiBoardSync(
         records = records.map((row) => {
           const old = previousMedications.get(occurrenceKey(row));
           if (!old) return row;
-          const older = row.reportEditedAtUnix != null && old.reportEditedAtUnix != null &&
-            row.reportEditedAtUnix < old.reportEditedAtUnix;
+          const older = isStaleMedicationRevision(row, old);
           if (older) foundOlderReport = true;
           const lastKnownCompleted = old.administrationStatus === "administered" ||
             old.administrationStatus === "owner_administered";
@@ -589,6 +590,7 @@ async function runTlDigiBoardSync(
     if (!administrationStatusAvailable && !medErrors.length) {
       lastErrorParts.push("Some medication occurrences could not be verified in the Gingr report.");
     }
+    const [additionalServicesResult, packageGroupWalksResult] = await supportingWork;
     const additionalServices = additionalServicesResult.services;
     const servicesSummary = additionalServicesResult.summary;
     const servicesCompletionStatusAvailable = additionalServicesResult.completionStatusAvailable;
@@ -623,13 +625,6 @@ async function runTlDigiBoardSync(
         : ("error" as const);
 
     const medicationsWithPhotos = await enrichTlBoardMedicationPhotos(medications);
-    const feedingBookings = overnightDogs.flatMap((dog) => dog.reservationId
-      ? [{ reservationId: dog.reservationId, animalId: dog.animalId, dogName: dog.dogName }]
-      : []);
-    const feeding = feedingBookings.length === overnightDogs.length
-      ? await syncGingrFeeding(feedingBookings, serviceDate, attemptedAt, previous?.feeding)
-      : { checkedAt: attemptedAt, verified: false, rows: previous?.feeding?.rows ?? [] };
-
     const syncSucceeded = administrationStatusAvailable && !additionalServicesError && servicesCompletionStatusAvailable;
     const lastMedicationSyncAt = administrationStatusAvailable
       ? attemptedAt
@@ -692,9 +687,8 @@ async function runTlDigiBoardSync(
       servicesSummary,
       packageGroupWalks,
       packageGroupWalksSummary,
-      meta: { ...meta, allClear: meta.allClear && feedingAllClear(feeding) },
+      meta,
       medications: medicationsWithPhotos,
-      feeding,
       generatedAt: attemptedAt
     };
   } catch (error) {
@@ -743,6 +737,45 @@ async function runTlDigiBoardSync(
       packageGroupWalksHealth: "error",
       now
     });
+  }
+}
+
+/** Feeding has its own deadline so a slow feed provider cannot discard a medication result. */
+export async function syncTlBoardFeedingState(options: {
+  now: Date;
+  enabled: boolean;
+  previous?: TlDigiBoardSnapshot["feeding"];
+  reservations?: ReturnType<typeof loadTlBoardReservationBundle>;
+}) {
+  const { now, enabled, previous } = options;
+  const attemptedAt = now.toISOString();
+  if (!enabled) return unavailableFeeding(attemptedAt, previous, "disabled");
+  if (!parseFeedingContract(process.env.TL_GINGR_FEEDING_CONTRACT)) {
+    return unavailableFeeding(attemptedAt, previous, "configuration_required");
+  }
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const failed = () => unavailableFeeding(attemptedAt, previous, "source_error");
+  try {
+    const deadline = new Promise<ReturnType<typeof failed>>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve(failed());
+      }, TL_GINGR_SYNC_BUDGET_MS);
+    });
+    const work = (async () => {
+      const bundle = await (options.reservations ?? loadTlBoardReservationBundle(now));
+      const overnight = buildOvernightDogsFromReservations(bundle.reservations, DEFAULT_TL_DIGI_BOARD_CONFIG);
+      const bookings = overnight.flatMap(({ reservationId, animalId, dogName }) =>
+        reservationId ? [{ reservationId, animalId, dogName }] : []);
+      if (bookings.length !== overnight.length) return failed();
+      return syncGingrFeeding(bookings, todayInLosAngeles(now), attemptedAt, previous, controller.signal);
+    })();
+    return await Promise.race([work, deadline]);
+  } catch {
+    return failed();
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

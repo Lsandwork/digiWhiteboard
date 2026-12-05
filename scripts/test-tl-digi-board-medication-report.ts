@@ -8,6 +8,7 @@ import {
   extractAdministrationRecordsFromHistory,
   flattenAdministrationData,
   isAdministeredReportStatus,
+  isStaleMedicationRevision,
   isUnableToAdministerReportStatus,
   resolveAdministrationForSchedule
 } from "../lib/tl-digi-board/gingr-medication-report";
@@ -406,4 +407,13 @@ console.log("test-tl-digi-board-medication-report: ok");
   assert.equal(lookup("1"), "refused");
   assert.equal(lookup("2"), "verification_required");
   assert.equal(lookup("1", "2026-08-18"), "verification_required");
+}
+
+{
+  const given = { administrationStatus: "administered", reportEditedAtUnix: 100 } as const;
+  const correction = { administrationStatus: "refused", reportEditedAtUnix: 101 } as const;
+  assert.equal(isStaleMedicationRevision(correction, given), false);
+  assert.equal(isStaleMedicationRevision({ ...correction, reportEditedAtUnix: 100 }, given), true);
+  assert.equal(isStaleMedicationRevision({ ...correction, reportEditedAtUnix: null }, given), true);
+  assert.equal(isStaleMedicationRevision(given, correction), true);
 }

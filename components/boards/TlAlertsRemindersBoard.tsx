@@ -474,31 +474,29 @@ function BoardInner() {
           : "tl-sync--issue";
   const syncLabel = headerLabelForKind(headerKind);
 
-  const lastSync = (() => {
-    if (!meta?.lastSuccessfulSyncAt) return headerLastSyncText({ phase, formattedSuccess: null });
-    try {
-      return headerLastSyncText({
-        phase,
-        formattedSuccess: new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "medium"
-        }).format(new Date(meta.lastSuccessfulSyncAt)) + " PT"
-      });
-    } catch {
-      return headerLastSyncText({ phase, formattedSuccess: null });
-    }
-  })();
+  function formatSyncTime(value: string | null | undefined) {
+    const time = Date.parse(value ?? "");
+    return Number.isFinite(time) ? new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "medium"
+    }).format(time) + " PT" : null;
+  }
 
+  const lastSync = headerLastSyncText({ phase, formattedSuccess: formatSyncTime(meta?.lastSuccessfulSyncAt) });
+  const medicationSync = meta?.lastMedicationSyncAt ?? meta?.lastSuccessfulSyncAt;
+  const feeding = snapshot?.feeding;
+  const feedingSync = feeding?.lastSuccessfulSyncAt ?? (feeding?.verified ? feeding.checkedAt : null);
   const day = now ? laServiceDate(now) : null;
   const currentRows = snapshot?.current.filter((row) => row.serviceDate === day) ?? [];
   const lastKnownOverdue = snapshot?.overdue.filter((row) => row.serviceDate === day) ?? [];
-  const medAge = (now?.getTime() ?? Date.parse(snapshot?.generatedAt ?? "")) -
-    Date.parse(meta?.lastMedicationSyncAt ?? meta?.lastSuccessfulSyncAt ?? "");
-  const verifiedMedicationData =
-    !error && meta?.medicationsHealth === "ok" && medAge >= 0 && medAge <= TL_GINGR_SYNC_STALE_MS;
-  const feeding = snapshot?.feeding;
-  const feedAge = (now?.getTime() ?? Date.parse(snapshot?.generatedAt ?? "")) - Date.parse(feeding?.checkedAt ?? "");
-  const verifiedFeedingData = feeding?.verified === true && !error && feedAge >= 0 &&
-    feedAge <= TL_GINGR_SYNC_STALE_MS && feeding.rows.every((row) => row.serviceDate === day);
+  const clock = now?.getTime() ?? Date.parse(snapshot?.generatedAt ?? "");
+  const isCurrent = (value: string | null | undefined) => {
+    const time = Date.parse(value ?? "");
+    const age = clock - time;
+    return day !== null && age >= 0 && age <= TL_GINGR_SYNC_STALE_MS && laServiceDate(new Date(time)) === day;
+  };
+  const verifiedMedicationData = !error && meta?.medicationsHealth === "ok" && isCurrent(medicationSync);
+  const verifiedFeedingData = feeding?.verified === true && !error && isCurrent(feedingSync) &&
+    feeding.rows.every((row) => row.serviceDate === day);
   const overdueRows = verifiedMedicationData ? lastKnownOverdue : [];
   const medicationRows = snapshot
     ? [
@@ -529,7 +527,7 @@ function BoardInner() {
   const medCard = resolveTlCardKind({
     phase,
     health: meta?.medicationsHealth,
-    allClear: Boolean(meta?.medicationsAllClear && !error),
+    allClear: Boolean(meta?.medicationsAllClear && verifiedMedicationData),
     hasRows: medicationRows.length > 0 || lastKnownOverdue.length > 0 ||
       currentRows.some((row) => row.displayStatus !== "administered")
   });
@@ -541,9 +539,9 @@ function BoardInner() {
   });
   const overdueCount = overdueRows.length;
   const todayRows = snapshot?.medications.filter((row) => row.serviceDate === day) ?? [];
-  const completedRows = todayRows.filter((row) =>
+  const completedRows = verifiedMedicationData ? todayRows.filter((row) =>
     row.administrationStatus === "administered" || row.administrationStatus === "owner_administered"
-  );
+  ) : [];
   const exceptions: TlBoardMedicationRow[] = [...lastKnownOverdue, ...currentRows].flatMap((row) => {
     if (row.displayStatus === "administered") return [];
     if (row.displayStatus === "refused" || row.displayStatus === "partially_administered" ||
@@ -598,6 +596,8 @@ function BoardInner() {
         <div className={`tl-board__sync ${syncClass}`}>
           <p className="tl-board__sync-label" role="status">{syncLabel}</p>
           <p className="tl-board__sync-meta">Last synced: {lastSync}</p>
+          <p className="tl-board__sync-meta">Medication last successful sync: {formatSyncTime(medicationSync) ?? "Unavailable"}</p>
+          <p className="tl-board__sync-meta">Feeding last successful sync: {formatSyncTime(feedingSync) ?? "Unavailable"}</p>
           <p className="tl-board__sync-meta">
             Period {periodText} · America/Los_Angeles
           </p>
@@ -634,8 +634,12 @@ function BoardInner() {
               ))}
             </ul>
           ) : <p>No feeding responsibilities were returned for the checked-in boarding cohort.</p>
-        ) : <p>Feeding status is unverified. Check feeding responsibilities directly in Gingr.</p>}
+        ) : <p role="alert">FEEDING NOT SYNCHRONIZED — VERIFY IN GINGR</p>}
       </section>
+
+      {hasResolved && !verifiedMedicationData ? (
+        <p className="tl-board__stale" role="alert">Medication information is unavailable or stale. Verify medication responsibilities in Gingr.</p>
+      ) : null}
 
       {headerKind === "stale" && lastSync ? (
         <p className="tl-board__stale" role="alert">
@@ -645,7 +649,7 @@ function BoardInner() {
 
       {error && headerKind === "issue" ? <p className="tl-board__error">{error}</p> : null}
 
-      {medicationsFocus && medCard !== "checking" && medCard !== "error" ? (
+      {medicationsFocus && verifiedMedicationData && medCard !== "checking" && medCard !== "error" ? (
         <section className="tl-focus-banner" aria-label="Medication focus reminders">
           <div className="tl-focus-banner__head">
             <p className="tl-focus-banner__eyebrow">Additional Services · All Clear in Gingr</p>
@@ -677,7 +681,7 @@ function BoardInner() {
         </section>
       ) : null}
 
-      {!medicationsFocus && summary && medCard !== "checking" && medCard !== "error" ? (
+      {!medicationsFocus && verifiedMedicationData && summary && medCard !== "checking" && medCard !== "error" ? (
         <section className="tl-board__stats" aria-label="Medication summary">
           <div className="tl-stat">
             <span className="tl-stat__label">Medications Due</span>
