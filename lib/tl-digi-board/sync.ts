@@ -1,3 +1,4 @@
+import { feedingAllClear, syncGingrFeeding } from "./gingr-feeding";
 import { todayInLosAngeles } from "@/lib/gingr-checked-in-dogs";
 import { fetchGingrBackOfHouse, type GingrBackOfHouseRecord } from "@/lib/gingr-board-sync";
 import type { GingrReservation } from "@/lib/integrations/gingr/types";
@@ -247,6 +248,7 @@ function resolveLodgingForDog(dog: OvernightDog, lodgingMap: Map<string, Lodging
 
 function emptySnapshot(partial: {
   medications?: TlGingrMedicationRecord[];
+  feeding?: TlDigiBoardSnapshot["feeding"];
   additionalServices?: TlDigiBoardSnapshot["additionalServices"];
   servicesSummary?: TlDigiBoardSnapshot["servicesSummary"];
   packageGroupWalks?: TlDigiBoardSnapshot["packageGroupWalks"];
@@ -314,8 +316,9 @@ function emptySnapshot(partial: {
     packageGroupWalksSummary: partial.packageGroupWalksSummary ?? {
       ...EMPTY_PACKAGE_GROUP_WALKS_SUMMARY
     },
-    meta,
+    meta: { ...meta, allClear: false },
     medications,
+    feeding: partial.feeding ? { ...partial.feeding, verified: false } : undefined,
     generatedAt: now.toISOString()
   };
 }
@@ -351,6 +354,7 @@ async function withSyncBudget(
     if (previous) {
       return emptySnapshot({
         medications: previous.medications,
+        feeding: previous.feeding,
         additionalServices: previous.additionalServices,
         servicesSummary: previous.servicesSummary,
         packageGroupWalks: previous.packageGroupWalks,
@@ -619,6 +623,12 @@ async function runTlDigiBoardSync(
         : ("error" as const);
 
     const medicationsWithPhotos = await enrichTlBoardMedicationPhotos(medications);
+    const feedingBookings = overnightDogs.flatMap((dog) => dog.reservationId
+      ? [{ reservationId: dog.reservationId, animalId: dog.animalId, dogName: dog.dogName }]
+      : []);
+    const feeding = feedingBookings.length === overnightDogs.length
+      ? await syncGingrFeeding(feedingBookings, serviceDate, attemptedAt, previous?.feeding)
+      : { checkedAt: attemptedAt, verified: false, rows: previous?.feeding?.rows ?? [] };
 
     const syncSucceeded = administrationStatusAvailable && !additionalServicesError && servicesCompletionStatusAvailable;
     const lastMedicationSyncAt = administrationStatusAvailable
@@ -682,8 +692,9 @@ async function runTlDigiBoardSync(
       servicesSummary,
       packageGroupWalks,
       packageGroupWalksSummary,
-      meta,
+      meta: { ...meta, allClear: meta.allClear && feedingAllClear(feeding) },
       medications: medicationsWithPhotos,
+      feeding,
       generatedAt: attemptedAt
     };
   } catch (error) {
@@ -697,6 +708,7 @@ async function runTlDigiBoardSync(
     if (previous) {
       return emptySnapshot({
         medications: previous.medications,
+        feeding: previous.feeding,
         additionalServices: previous.additionalServices,
         servicesSummary: previous.servicesSummary,
         packageGroupWalks: previous.packageGroupWalks,

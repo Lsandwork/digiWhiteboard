@@ -1,3 +1,4 @@
+import type { TlFeedingSnapshot } from "./gingr-feeding";
 import type { TlLodgingAreaKey, TlMedicationPeriod } from "./constants";
 import type {
   TlBoardPackageGroupWalkRow,
@@ -190,6 +191,7 @@ export type TlDigiBoardSnapshot = {
   meta: TlBoardSyncMeta;
   /** Last-known-good raw medication records — retained across failed syncs. */
   medications: TlGingrMedicationRecord[];
+  feeding?: TlFeedingSnapshot;
   generatedAt: string;
 };
 

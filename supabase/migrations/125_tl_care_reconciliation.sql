@@ -67,6 +67,7 @@ begin
     old_snapshot->'medications' is distinct from p_snapshot->'medications'
     or old_snapshot->'additionalServices' is distinct from p_snapshot->'additionalServices'
     or old_snapshot->'servicesSummary' is distinct from p_snapshot->'servicesSummary'
+    or old_snapshot#>'{feeding,rows}' is distinct from p_snapshot#>'{feeding,rows}'
   ) then
     insert into public.tl_care_snapshot_history (snapshot) values (old_snapshot);
   end if;
@@ -88,7 +89,7 @@ revoke all on function public.claim_tl_care_sync(timestamptz), public.publish_tl
 grant execute on function public.claim_tl_care_sync(timestamptz), public.publish_tl_care_sync(timestamptz, jsonb)
   to service_role;
 
-create or replace function public.tl_care_history_page(p_exceptions boolean, p_offset integer)
+create or replace function public.tl_care_history_page(p_exceptions boolean, p_offset integer, p_kind text default 'medication')
 returns table (record jsonb)
 language sql
 stable
@@ -103,11 +104,17 @@ as $$
   occurrences as (
     select source.id, med,
       jsonb_build_array(
-        med->>'gingrAnimalId', med->>'gingrReservationId', med->>'gingrMedicationId',
+        coalesce(med->>'gingrAnimalId', med->>'animalId'),
+        coalesce(med->>'gingrReservationId', med->>'reservationId'),
+        coalesce(med->>'gingrMedicationId', med->>'scheduleId'),
         med->>'serviceDate', med->>'scheduleKind'
       ) as occurrence
     from source
-    cross join lateral jsonb_array_elements(coalesce(source.snapshot->'medications', '[]'::jsonb)) med
+    cross join lateral jsonb_array_elements(coalesce(
+      case p_kind when 'feeding' then source.snapshot#>'{feeding,rows}'
+        when 'medication' then source.snapshot->'medications' end,
+      '[]'::jsonb
+    )) med
   ),
   latest as (
     select distinct on (occurrence) id, med, occurrence
@@ -118,11 +125,12 @@ as $$
   where (
     id <> 9223372036854775807 or med->>'serviceDate' < (now() at time zone 'America/Los_Angeles')::date::text
   )
-  and ((coalesce(med->>'administrationStatus', '') not in ('administered', 'owner_administered', 'n_a')) = p_exceptions)
+  and ((coalesce(med->>'administrationStatus', med->>'outcome', '')
+    not in ('administered', 'owner_administered', 'n_a', 'completed', 'not_required')) = p_exceptions)
   and coalesce(med->>'gingrScheduleLabel', '') <> 'NOTES'
   order by med->>'serviceDate' desc, occurrence
   offset greatest(0, p_offset) limit 50;
 $$;
 
-revoke all on function public.tl_care_history_page(boolean, integer) from public, anon, authenticated;
-grant execute on function public.tl_care_history_page(boolean, integer) to service_role;
+revoke all on function public.tl_care_history_page(boolean, integer, text) from public, anon, authenticated;
+grant execute on function public.tl_care_history_page(boolean, integer, text) to service_role;

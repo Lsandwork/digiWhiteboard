@@ -1,3 +1,4 @@
+import type { TlFeedingSnapshot } from "./gingr-feeding";
 /**
  * Client/TV display resolution for the Team Lead digital whiteboard.
  *
@@ -142,6 +143,7 @@ export function didTlBoardRecover(params: {
 }
 
 type TlClientBoardPayload = {
+  feeding?: TlFeedingSnapshot;
   medications?: unknown[];
   overdue?: unknown[];
   current?: unknown[];
@@ -165,7 +167,7 @@ type TlClientBoardPayload = {
 function payloadHasUsableGingrData(payload: TlClientBoardPayload | null | undefined) {
   if (!payload) return false;
   return Boolean(
-    payload.meta?.lastSuccessfulSyncAt ||
+    payload.meta?.lastSuccessfulSyncAt || payload.feeding?.rows.length ||
       (payload.medications && payload.medications.length) ||
       (payload.overdue && payload.overdue.length) ||
       (payload.current && payload.current.length) ||
@@ -186,6 +188,7 @@ export function mergeTlBoardClientPayload<T extends TlClientBoardPayload>(previo
   if (!previous || !payloadHasUsableGingrData(previous)) return incoming;
   return {
     ...previous,
+    feeding: previous.feeding ? { ...previous.feeding, verified: false } : undefined,
     config: incoming.config ?? previous.config,
     reminders: incoming.reminders ?? previous.reminders,
     error: undefined,

@@ -23,7 +23,8 @@ export async function GET(request: Request) {
     const supabase = getServiceSupabase({ timeoutMs: 8_000 });
     const { data, error } = await supabase.rpc("tl_care_history_page", {
       p_exceptions: params.get("exceptions") === "1",
-      p_offset: offset
+      p_offset: offset,
+      p_kind: params.get("kind") === "feeding" ? "feeding" : "medication"
     });
     if (error) throw error;
     return NextResponse.json({ rows: data.map((row: { record: unknown }) => row.record) }, { headers });

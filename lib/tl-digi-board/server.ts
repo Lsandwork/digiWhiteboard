@@ -1,3 +1,4 @@
+import { parseStoredFeedingSnapshot } from "./gingr-feeding";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { loadAdminSettingsJsonKey, saveAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
 import { TL_BOARD_PUBLIC_LOAD_TIMEOUT_MS } from "./constants";
@@ -301,6 +302,7 @@ export function parseTlDigiBoardSnapshot(value: unknown): TlDigiBoardSnapshot | 
     packageGroupWalksSummary: parsePackageGroupWalksSummary(root.packageGroupWalksSummary),
     meta: parseMeta(root.meta),
     medications,
+    feeding: parseStoredFeedingSnapshot(root.feeding),
     generatedAt: typeof root.generatedAt === "string" ? root.generatedAt : new Date(0).toISOString()
   };
 }

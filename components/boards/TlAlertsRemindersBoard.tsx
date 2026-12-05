@@ -15,6 +15,7 @@ import { TL_GINGR_SYNC_STALE_MS } from "@/lib/tl-digi-board/constants";
 import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { tlDogPhotoCandidates } from "@/lib/tl-digi-board/animal-photos";
 import { splitMedicationDisplayNotes } from "@/lib/tl-digi-board/medication-notes";
+import type { TlFeedingRecord } from "@/lib/tl-digi-board/gingr-feeding";
 import type {
   TlBoardAdditionalServiceRow,
   TlBoardDisplayState,
@@ -494,6 +495,10 @@ function BoardInner() {
     Date.parse(meta?.lastMedicationSyncAt ?? meta?.lastSuccessfulSyncAt ?? "");
   const verifiedMedicationData =
     !error && meta?.medicationsHealth === "ok" && medAge >= 0 && medAge <= TL_GINGR_SYNC_STALE_MS;
+  const feeding = snapshot?.feeding;
+  const feedAge = (now?.getTime() ?? Date.parse(snapshot?.generatedAt ?? "")) - Date.parse(feeding?.checkedAt ?? "");
+  const verifiedFeedingData = feeding?.verified === true && !error && feedAge >= 0 &&
+    feedAge <= TL_GINGR_SYNC_STALE_MS && feeding.rows.every((row) => row.serviceDate === day);
   const overdueRows = verifiedMedicationData ? lastKnownOverdue : [];
   const medicationRows = snapshot
     ? [
@@ -617,7 +622,20 @@ function BoardInner() {
         </p>
       ) : null}
 
-      <p className="tl-board__api-note">Feeding status is unverified. Check feeding responsibilities directly in Gingr.</p>
+      <section className="tl-panel tl-care-section" aria-label="Feeding responsibilities">
+        <h3>Feeding responsibilities</h3>
+        {verifiedFeedingData ? (
+          feeding.rows.length ? (
+            <ul>
+              {feeding.rows.map((row) => (
+                <li key={JSON.stringify([row.reservationId, row.animalId, row.scheduleId])}>
+                  <strong>{row.dogName}</strong> · {row.period} · {row.statusLabel}
+                </li>
+              ))}
+            </ul>
+          ) : <p>No feeding responsibilities were returned for the checked-in boarding cohort.</p>
+        ) : <p>Feeding status is unverified. Check feeding responsibilities directly in Gingr.</p>}
+      </section>
 
       {headerKind === "stale" && lastSync ? (
         <p className="tl-board__stale" role="alert">
@@ -771,6 +789,8 @@ function BoardInner() {
         <>
           <CareHistory exceptions />
           <CareHistory />
+          {snapshot.feeding ? <CareHistory kind="feeding" exceptions /> : null}
+          {snapshot.feeding ? <CareHistory kind="feeding" /> : null}
         </>
       ) : null}
       </main>
@@ -785,8 +805,11 @@ function medicationKey(row: TlGingrMedicationRecord) {
   ]);
 }
 
-function CareHistory({ exceptions = false }: { exceptions?: boolean }) {
-  const [rows, setRows] = useState<TlGingrMedicationRecord[] | null>(null);
+function CareHistory({ exceptions = false, kind = "medication" }: {
+  exceptions?: boolean;
+  kind?: "medication" | "feeding";
+}) {
+  const [rows, setRows] = useState<Array<TlGingrMedicationRecord | TlFeedingRecord> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -798,14 +821,15 @@ function CareHistory({ exceptions = false }: { exceptions?: boolean }) {
     try {
       const params = new URLSearchParams({
         offset: String(rows?.length ?? 0),
-        exceptions: exceptions ? "1" : "0"
+        exceptions: exceptions ? "1" : "0",
+        kind
       });
       const response = await fetch("/api/boards/tl-alerts-reminders/history?" + params, {
         cache: "no-store",
         signal: AbortSignal.timeout(10_000)
       });
       if (!response.ok) throw new Error("Care history unavailable.");
-      const result = await response.json() as { rows: TlGingrMedicationRecord[] };
+      const result = await response.json() as { rows: Array<TlGingrMedicationRecord | TlFeedingRecord> };
       setHasMore(result.rows.length === 50);
       setRows((previous) => [...(previous ?? []), ...result.rows]);
     } catch {
@@ -819,13 +843,22 @@ function CareHistory({ exceptions = false }: { exceptions?: boolean }) {
     <details className="tl-panel tl-care-section" onToggle={(event) => {
       if (event.currentTarget.open && rows === null && !error) void loadPage();
     }}>
-      <summary>{exceptions ? "Management Review · Historical Exceptions" : "Historical Records"}</summary>
+      <summary>
+        {kind === "feeding"
+          ? exceptions ? "Management Review · Historical Feeding Exceptions" : "Historical Feeding Records"
+          : exceptions ? "Management Review · Historical Medication Exceptions" : "Historical Medication Records"}
+      </summary>
       {exceptions ? <p className="tl-panel__sub">Verify unresolved historical outcomes in Gingr.</p> : null}
       {error ? <p role="alert">Care history is unavailable.</p> : null}
       {rows?.length === 0 ? <p>No records found.</p> : null}
       {rows?.length ? (
         <ul>
-          {rows.map((row, index) => (
+          {rows.map((row, index) => "scheduleId" in row ? (
+            <li key={JSON.stringify([row.reservationId, row.animalId, row.scheduleId, row.serviceDate, index])}>
+              <strong>{row.dogName}</strong> · {row.serviceDate} · {row.period}
+              {" · "}{row.statusLabel || row.outcome.replaceAll("_", " ")}
+            </li>
+          ) : (
             <li key={medicationKey(row) + ":" + index}>
               <strong>{row.dogName}</strong> · {row.medicationName} · {row.serviceDate} · {row.gingrScheduleLabel}
               {" · "}{row.gingrReportStatusLabel || row.administrationStatus.replaceAll("_", " ")}

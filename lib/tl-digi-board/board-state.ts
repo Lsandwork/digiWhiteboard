@@ -1,3 +1,4 @@
+import { feedingAllClear, feedingForActiveDay } from "./gingr-feeding";
 import type {
   TlBoardDisplayState,
   TlBoardMedicationRow,
@@ -310,6 +311,7 @@ export function rehydrateTlBoardSnapshot(snapshot: TlDigiBoardSnapshot, now: Dat
   };
   const built = buildTlBoardMedicationRows(input);
   const meta = buildTlBoardSyncMeta(input, built.summary);
+  const feeding = feedingForActiveDay(snapshot.feeding, now);
   return {
     overdue: built.overdue,
     current: built.current,
@@ -318,8 +320,13 @@ export function rehydrateTlBoardSnapshot(snapshot: TlDigiBoardSnapshot, now: Dat
     servicesSummary: snapshot.servicesSummary,
     packageGroupWalks: snapshot.packageGroupWalks ?? [],
     packageGroupWalksSummary: snapshot.packageGroupWalksSummary ?? { ...EMPTY_PACKAGE_GROUP_WALKS_SUMMARY },
-    meta: { ...meta, synchronizing: snapshot.meta.synchronizing },
+    meta: {
+      ...meta,
+      allClear: meta.allClear && feedingAllClear(feeding),
+      synchronizing: snapshot.meta.synchronizing
+    },
     medications: snapshot.medications,
+    feeding,
     generatedAt: snapshot.generatedAt
   };
 }
