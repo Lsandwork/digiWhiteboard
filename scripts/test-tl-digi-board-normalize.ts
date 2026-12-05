@@ -141,7 +141,7 @@ import { normalizeScheduleLabel } from "../lib/tl-digi-board/medication-windows"
   assert.equal(resolved.gingrScheduleLabel, "Custom Special");
 }
 
-// --- normalize record (defaults to not_administered without history) ---
+// --- normalize record (requires verification without history) ---
 {
   const item: GingrAnimalMedicationScheduleItem = {
     id: "4447",
@@ -166,7 +166,7 @@ import { normalizeScheduleLabel } from "../lib/tl-digi-board/medication-windows"
   assert.equal(record.medicationName, "fluoxetine");
   assert.equal(record.dosage, "2 Pill");
   assert.equal(record.scheduleKind, "am");
-  assert.equal(record.administrationStatus, "not_administered");
+  assert.equal(record.administrationStatus, "verification_required");
   assert.equal(record.administeredAt, null);
   assert.equal(record.administeredBy, null);
   assert.equal(record.lodgingLabel, "SUITE • 4");

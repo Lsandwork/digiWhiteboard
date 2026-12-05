@@ -9,7 +9,7 @@ import {
   TL_SERVICES_EMAIL_STATE_KEY,
   tlServicesEmailSlotKey
 } from "@/lib/tl-digi-board/additional-services-email";
-import { getTlDigiBoardSnapshot } from "@/lib/tl-digi-board/server";
+import { loadTlDigiBoardSnapshot } from "@/lib/tl-digi-board/server";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,12 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: true, skipped: true, reason: "already_sent_for_slot", slotKey });
     }
 
-    const snapshot = await getTlDigiBoardSnapshot(supabase, { forceRefresh: true });
+    const snapshot = await loadTlDigiBoardSnapshot(supabase);
+    if (!snapshot || snapshot.meta.servicesHealth !== "ok" ||
+        !snapshot.meta.servicesCompletionStatusAvailable ||
+        now.getTime() - Date.parse(snapshot.generatedAt) > 120_000) {
+      return NextResponse.json({ ok: false, error: "Gingr service status unavailable." }, { status: 503 });
+    }
     const pending = snapshot.additionalServices.filter(
       (row) => row.displayStatus === "needs_completion"
     );

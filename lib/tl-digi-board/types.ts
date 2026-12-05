@@ -1,3 +1,4 @@
+import type { TlFeedingSnapshot } from "./gingr-feeding";
 import type { TlLodgingAreaKey, TlMedicationPeriod } from "./constants";
 import type {
   TlBoardPackageGroupWalkRow,
@@ -12,6 +13,7 @@ export type { TlBoardPackageGroupWalkRow, TlBoardPackageGroupWalksSummary };
  * Partially Administered, Owner Administered, plus Not Administered / Unable.
  */
 export type TlGingrAdministrationStatus =
+  | "verification_required"
   | "not_administered"
   | "administered"
   | "owner_administered"
@@ -24,6 +26,7 @@ export type TlGingrAdministrationStatus =
 export type TlMedicationScheduleKind = TlMedicationPeriod | "other_special";
 
 export type TlMedicationDisplayStatus =
+  | "verification_required"
   | "needs_medication"
   | "administered"
   | "overdue"
@@ -53,6 +56,7 @@ export type TlGingrMedicationRecord = {
   /** Raw Gingr Medication Report status label when history synced. */
   gingrReportStatusLabel?: string | null;
   administeredAt: string | null;
+  reportEditedAtUnix?: number | null;
   administeredBy: string | null;
   /** LA calendar date this row applies to (YYYY-MM-DD). */
   serviceDate: string;
@@ -146,7 +150,10 @@ export type TlBoardSyncMeta = {
   timezone: "America/Los_Angeles";
   currentPeriod: TlMedicationPeriod | null;
   gingrSyncHealth: TlGingrSyncHealth;
+  synchronizing?: boolean;
+  retryNotBefore?: string;
   lastSuccessfulSyncAt: string | null;
+  lastMedicationSyncAt?: string | null;
   lastAttemptAt: string | null;
   lastError: string | null;
   isStale: boolean;
@@ -184,6 +191,7 @@ export type TlDigiBoardSnapshot = {
   meta: TlBoardSyncMeta;
   /** Last-known-good raw medication records — retained across failed syncs. */
   medications: TlGingrMedicationRecord[];
+  feeding?: TlFeedingSnapshot;
   generatedAt: string;
 };
 

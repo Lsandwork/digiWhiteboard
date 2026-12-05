@@ -8,6 +8,7 @@ import {
   extractAdministrationRecordsFromHistory,
   flattenAdministrationData,
   isAdministeredReportStatus,
+  isStaleMedicationRevision,
   isUnableToAdministerReportStatus,
   resolveAdministrationForSchedule
 } from "../lib/tl-digi-board/gingr-medication-report";
@@ -25,6 +26,8 @@ import type { TlGingrMedicationRecord } from "../lib/tl-digi-board/types";
   assert.equal(isAdministeredReportStatus(null, "Unable to Administer"), false);
   assert.equal(isUnableToAdministerReportStatus(null, "Unable to Administer"), true);
   assert.equal(isAdministeredReportStatus(null, null), false);
+  assert.equal(classifyGingrMedicationReportStatus(null, null), "verification_required");
+  assert.equal(classifyGingrMedicationReportStatus("11", "Not Administered"), "not_administered");
   assert.equal(isAdministeredReportStatus("administered", null), true);
   assert.equal(isAdministeredReportStatus("", "Given"), true);
   assert.equal(classifyGingrMedicationReportStatus("3", "N/A"), "n_a");
@@ -125,7 +128,7 @@ import type { TlGingrMedicationRecord } from "../lib/tl-digi-board/types";
     animalMedicationScheduleId: "4448",
     serviceDate: "2026-08-17"
   });
-  assert.equal(lunaPm.administrationStatus, "not_administered");
+  assert.equal(lunaPm.administrationStatus, "verification_required");
   assert.equal(lunaPm.administeredAt, null);
 }
 
@@ -149,8 +152,7 @@ import type { TlGingrMedicationRecord } from "../lib/tl-digi-board/types";
     animalMedicationScheduleId: "4363",
     serviceDate: "2026-08-17"
   });
-  assert.equal(resolved.administrationStatus, "administered");
-  assert.equal(resolved.administrationNotes, "ok");
+  assert.equal(resolved.administrationStatus, "verification_required", "undated history cannot complete a dated occurrence");
 }
 
 {
@@ -371,3 +373,47 @@ import type { TlGingrMedicationRecord } from "../lib/tl-digi-board/types";
 }
 
 console.log("test-tl-digi-board-medication-report: ok");
+
+// A scoped report can carry prior stays. Only the active stay can resolve the dose.
+{
+  const options = { animalMedicationScheduleId: "42", serviceDate: "2026-08-17" };
+  const priorStay = {
+    reservation: { id: "old" },
+    data: {
+      administrationData: [
+        { date: options.serviceDate, animal_medication_schedule_id: "42", status: "Administered" }
+      ]
+    }
+  };
+  const activeStay = { reservation: { id: "active" }, data: { administrationData: [] } };
+  const records = extractAdministrationRecordsFromHistory({ data: [priorStay, activeStay] }, { reservationId: "active" });
+  assert.equal(resolveAdministrationForSchedule({ ...options, records }).administrationStatus, "verification_required");
+  assert.equal(classifyGingrMedicationReportStatus("999", null), "verification_required");
+  assert.equal(classifyGingrMedicationReportStatus(null, "Not given"), "verification_required");
+  assert.equal(classifyGingrMedicationReportStatus(null, "Skipped"), "unable_to_administer");
+}
+
+{
+  const serviceDate = "2026-08-17";
+  const records = flattenAdministrationData([
+    { date: serviceDate, animal_medication_schedule_id: "1", status: "Administered", last_edited_at: 2000 },
+    { date: serviceDate, animal_medication_schedule_id: "1", status: "Refused", last_edited_at: 3000 },
+    { date: serviceDate, animal_medication_schedule_id: "1", status: "Administered", last_edited_at: 1000 },
+    { date: serviceDate, animal_medication_schedule_id: "2", status: "" }
+  ]);
+  const lookup = (animalMedicationScheduleId: string, date = serviceDate) => resolveAdministrationForSchedule({
+    records, animalMedicationScheduleId, serviceDate: date
+  }).administrationStatus;
+  assert.equal(lookup("1"), "refused");
+  assert.equal(lookup("2"), "verification_required");
+  assert.equal(lookup("1", "2026-08-18"), "verification_required");
+}
+
+{
+  const given = { administrationStatus: "administered", reportEditedAtUnix: 100 } as const;
+  const correction = { administrationStatus: "refused", reportEditedAtUnix: 101 } as const;
+  assert.equal(isStaleMedicationRevision(correction, given), false);
+  assert.equal(isStaleMedicationRevision({ ...correction, reportEditedAtUnix: 100 }, given), true);
+  assert.equal(isStaleMedicationRevision({ ...correction, reportEditedAtUnix: null }, given), true);
+  assert.equal(isStaleMedicationRevision(given, correction), true);
+}

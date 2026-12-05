@@ -36,7 +36,7 @@ export type TlMedicationNormalizeContext = {
  * Build a board medication record from a flattened Gingr schedule item + lodging context.
  *
  * Administration status comes from get_medication_report_history when provided.
- * Without history data we keep not_administered (never invent ADMINISTERED).
+ * Schedule-only rows require verification.
  */
 export function buildTlGingrMedicationRecord(
   resolved: ResolvedGingrMedicationSchedule,
@@ -80,9 +80,10 @@ export function buildTlGingrMedicationRecord(
     dosage,
     instructions,
     notes,
-    administrationStatus: administration?.administrationStatus ?? "not_administered",
+    administrationStatus: administration?.administrationStatus ?? "verification_required",
     gingrReportStatusLabel: statusLabel,
     administeredAt: administration?.administeredAt ?? null,
+    reportEditedAtUnix: administration?.reportEditedAtUnix ?? null,
     administeredBy: administration?.administeredBy ?? null,
     serviceDate: context.serviceDate ?? laServiceDate(now)
   };
@@ -128,7 +129,7 @@ export function buildNoteOnlyMedicationRecord(
     dosage: null,
     instructions: null,
     notes,
-    administrationStatus: "not_administered",
+    administrationStatus: "verification_required",
     gingrReportStatusLabel: null,
     administeredAt: null,
     administeredBy: null,

@@ -8,14 +8,17 @@
  */
 import { runSchedulerTick } from "../../../lib/scheduler/run-tick";
 
-export default {
+const scheduler = {
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     await runSchedulerTick({
       cronEnabled: env.CLOUDFLARE_CRONS_ENABLED,
       secret: env.SCHEDULER_DISPATCH_SECRET,
       dispatchUrl: env.APP_DISPATCH_URL,
       binding: env.APP,
-      now: new Date()
+      now: new Date(),
+      attemptTimeoutMs: 58_000
     });
   }
 };
+
+export default scheduler;

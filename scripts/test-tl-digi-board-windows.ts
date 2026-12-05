@@ -4,8 +4,10 @@ import {
   currentMedicationPeriodAt,
   dateAtLaLocal,
   incompleteMedicationIsOverdue,
+  laServiceDate,
   normalizeScheduleLabel
 } from "../lib/tl-digi-board/medication-windows";
+import { medicationScheduleAppliesOn } from "../lib/tl-digi-board/gingr-medication";
 import type { TlGingrMedicationRecord } from "../lib/tl-digi-board/types";
 
 function med(partial: Partial<TlGingrMedicationRecord> & Pick<TlGingrMedicationRecord, "gingrMedicationId">): TlGingrMedicationRecord {
@@ -180,6 +182,7 @@ assert.equal(currentMedicationPeriodAt(aug17_235959), "pm");
       medications: [],
       now: aug17_100000,
       lastSuccessfulSyncAt: aug17_095959.toISOString(),
+      servicesCompletionStatusAvailable: true,
       syncSucceeded: true
     },
     { due: 0, completed: 0, remaining: 0, overdue: 0 }
@@ -232,6 +235,23 @@ assert.equal(
     syncSucceeded: true
   });
   assert.equal(reversed.current[0].displayStatus, "needs_medication", "Gingr correction back to incomplete updates board state");
+}
+
+{
+  const repeatedHours = ["2026-11-01T08:30:00Z", "2026-11-01T09:30:00Z"].map((iso) => new Date(iso));
+  for (const instant of repeatedHours) {
+    assert.equal(laServiceDate(instant), "2026-11-01");
+    assert.equal(currentMedicationPeriodAt(instant), null);
+  }
+  assert.equal(currentMedicationPeriodAt(new Date("2026-03-08T10:59:00Z")), null);
+  assert.equal(currentMedicationPeriodAt(new Date("2026-03-08T11:00:00Z")), "am");
+}
+
+{
+  const schedule = { id: "schedule", medication_schedule_id: "1", startDate: "2026-11-30", endDate: "2026-12-02" };
+  assert.equal(medicationScheduleAppliesOn(schedule, "2026-11-29"), false);
+  assert.equal(medicationScheduleAppliesOn(schedule, "2026-12-02"), true);
+  assert.equal(medicationScheduleAppliesOn(schedule, "2026-12-03"), false);
 }
 
 console.log("test-tl-digi-board-windows: ok");

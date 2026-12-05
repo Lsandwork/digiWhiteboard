@@ -1,3 +1,4 @@
+import { feedingAllClear, parseFeedingContract, parseStoredFeedingSnapshot } from "./gingr-feeding";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { loadAdminSettingsJsonKey, saveAdminSettingsJsonKey } from "@/lib/admin/settings-json-store";
 import { TL_BOARD_PUBLIC_LOAD_TIMEOUT_MS } from "./constants";
@@ -10,7 +11,9 @@ import {
   type TlOvernightLodgingArea,
   type TlOvernightReservationTypeMapping
 } from "./config";
-import { syncTlDigiBoardState } from "./sync";
+import { loadTlBoardReservationBundle, syncTlBoardFeedingState, syncTlDigiBoardState } from "./sync";
+import { isSchedulerEnabled } from "@/lib/scheduler/flags";
+import { tlGingrRetryAfterAt } from "./gingr-http";
 import {
   buildUnavailableTlBoardSnapshot,
   rehydrateTlBoardSnapshot,
@@ -57,7 +60,7 @@ function parseAdministrationStatus(value: unknown): import("./types").TlGingrAdm
   ) {
     return value;
   }
-  return "not_administered";
+  return "verification_required";
 }
 
 function isMedicationRecord(value: unknown): value is TlGingrMedicationRecord {
@@ -259,6 +262,7 @@ function parseMeta(value: unknown): TlBoardSyncMeta {
     currentPeriod: (row?.currentPeriod as TlBoardSyncMeta["currentPeriod"]) ?? null,
     gingrSyncHealth,
     lastSuccessfulSyncAt,
+    lastMedicationSyncAt: typeof row?.lastMedicationSyncAt === "string" ? row.lastMedicationSyncAt : null,
     lastAttemptAt: typeof row?.lastAttemptAt === "string" ? row.lastAttemptAt : null,
     lastError: typeof row?.lastError === "string" ? row.lastError : null,
     isStale,
@@ -299,6 +303,7 @@ export function parseTlDigiBoardSnapshot(value: unknown): TlDigiBoardSnapshot | 
     packageGroupWalksSummary: parsePackageGroupWalksSummary(root.packageGroupWalksSummary),
     meta: parseMeta(root.meta),
     medications,
+    feeding: parseStoredFeedingSnapshot(root.feeding),
     generatedAt: typeof root.generatedAt === "string" ? root.generatedAt : new Date(0).toISOString()
   };
 }
@@ -322,13 +327,7 @@ export async function loadTlDigiBoardSnapshot(
   return loadTlDigiBoardSnapshotFromStore(client);
 }
 
-export async function saveTlDigiBoardSnapshot(
-  supabase: SupabaseClient,
-  snapshot: TlDigiBoardSnapshot
-): Promise<boolean> {
-  const { saveTlDigiBoardSnapshotToStore } = await import("./snapshot-store");
-  return saveTlDigiBoardSnapshotToStore(supabase, snapshot);
-}
+
 
 export type UpdateTlDigiBoardConfigActor = {
   role?: string | null;
@@ -465,36 +464,54 @@ export async function updateTlDigiBoardConfig(
   return parsed;
 }
 
+export function enabledTlCareSources() {
+  return {
+    medication: isSchedulerEnabled(process.env.TL_MEDICATION_SYNC_ENABLED),
+    feeding: isSchedulerEnabled(process.env.TL_FEEDING_SYNC_ENABLED)
+  };
+}
+
 export async function getTlDigiBoardSnapshot(
   supabase?: SupabaseClient,
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; scheduledSlot?: string; medication?: boolean; feeding?: boolean }
 ): Promise<TlDigiBoardSnapshot> {
   const client = resolveSupabase(supabase);
-  const forceRefresh = Boolean(options?.forceRefresh);
-  // Do not read tl_digi_board_config from the 7MiB admin_settings default blob.
-  // That lookup starves the TV GET connection pool. Fitdog overnight mappings
-  // are already in DEFAULT_TL_DIGI_BOARD_CONFIG.
-  const previous = await loadTlDigiBoardSnapshot(client).catch(() => null);
+  const { claimTlCareSync, publishTlCareSync } = await import("./snapshot-store");
+  const startedAt = await claimTlCareSync(client, options?.scheduledSlot);
+  const previous = await loadTlDigiBoardSnapshot(client);
+  if (!startedAt) {
+    return previous
+      ? rehydrateTlBoardSnapshot(previous, new Date())
+      : buildUnavailableTlBoardSnapshot(new Date(), "A Team Lead care sync has already been requested.");
+  }
 
-  const persist = async (snapshot: TlDigiBoardSnapshot) => {
-    const shouldPersist =
-      forceRefresh ||
-      !previous ||
-      snapshot.generatedAt !== previous.generatedAt ||
-      snapshot.meta.lastAttemptAt !== previous.meta.lastAttemptAt ||
-      snapshot.meta.lastSuccessfulSyncAt !== previous.meta.lastSuccessfulSyncAt;
-    if (!shouldPersist) return;
-    await saveTlDigiBoardSnapshot(client, snapshot).catch(() => {
-      // Sync result is still returned if persist fails.
-    });
+  const now = new Date(startedAt);
+  const enabled = enabledTlCareSources();
+  const medicationEnabled = options?.medication ?? enabled.medication;
+  const feedingEnabled = options?.feeding ?? enabled.feeding;
+  const reservations = medicationEnabled && feedingEnabled && parseFeedingContract(process.env.TL_GINGR_FEEDING_CONTRACT)
+    ? loadTlBoardReservationBundle(now)
+    : undefined;
+  const [medication, feeding] = await Promise.all([
+    medicationEnabled ? syncTlDigiBoardState(client, {
+      forceRefresh: options?.forceRefresh ?? true, previousSnapshot: previous,
+      config: DEFAULT_TL_DIGI_BOARD_CONFIG, now, reservations
+    }) : previous ?? buildUnavailableTlBoardSnapshot(now, "Medication synchronization is disabled."),
+    syncTlBoardFeedingState({ now, enabled: feedingEnabled, previous: previous?.feeding, reservations })
+  ]);
+  const snapshot = {
+    ...medication,
+    generatedAt: medicationEnabled ? medication.generatedAt : now.toISOString(),
+    feeding,
+    meta: { ...medication.meta, allClear: medication.meta.allClear && feedingAllClear(feeding) }
   };
-
-  return syncTlDigiBoardState(client, {
-    forceRefresh,
-    previousSnapshot: previous,
-    config: DEFAULT_TL_DIGI_BOARD_CONFIG,
-    persist
-  });
+  if (snapshot.generatedAt !== new Date(startedAt).toISOString()) {
+    throw new Error("Team Lead care sync result does not match the current lease.");
+  }
+  const retryAfter = tlGingrRetryAfterAt();
+  if (retryAfter > Date.now()) snapshot.meta.retryNotBefore = new Date(retryAfter).toISOString();
+  await publishTlCareSync(client, startedAt, snapshot);
+  return snapshot;
 }
 
 export function assembleTlDigiBoardPublicPayload(options: {

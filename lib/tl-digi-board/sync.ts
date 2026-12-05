@@ -1,3 +1,4 @@
+import { parseFeedingContract, syncGingrFeeding, unavailableFeeding } from "./gingr-feeding";
 import { todayInLosAngeles } from "@/lib/gingr-checked-in-dogs";
 import { fetchGingrBackOfHouse, type GingrBackOfHouseRecord } from "@/lib/gingr-board-sync";
 import type { GingrReservation } from "@/lib/integrations/gingr/types";
@@ -12,11 +13,13 @@ import { loadTlBoardReservationsForAdditionalServices } from "./gingr-reservatio
 import { requireTlGingrApiKey } from "./gingr-auth";
 import {
   fetchGingrMedicationInfo,
+  medicationScheduleAppliesOn,
   resolveGingrMedicationInfo
 } from "./gingr-medication";
 import {
   extractAdministrationRecordsFromHistory,
   fetchGingrMedicationReportHistory,
+  isStaleMedicationRevision,
   resolveAdministrationForSchedule
 } from "./gingr-medication-report";
 import {
@@ -25,7 +28,6 @@ import {
   matchOvernightLodgingArea,
   parseRunName
 } from "./lodging";
-import type { TlLodgingAreaKey } from "./constants";
 import { buildTlGingrMedicationRecords } from "./normalize";
 import { enrichTlBoardMedicationPhotos } from "./animal-photos";
 import { syncTlBoardAdditionalServices } from "./additional-services";
@@ -154,8 +156,9 @@ export function buildOvernightDogsFromReservations(
     if (!mapped) continue;
     const areaKey = matchOvernightLodgingArea(mapped.reservationTypeName, mapped.reservationTypeId, config);
     if (!areaKey || !isApprovedOvernightLodging(areaKey, config)) continue;
-    if (seen.has(mapped.animalId)) continue;
-    seen.add(mapped.animalId);
+    const key = JSON.stringify([mapped.animalId, mapped.reservationId]);
+    if (seen.has(key)) continue;
+    seen.add(key);
     overnight.push({
       animalId: mapped.animalId,
       dogName: mapped.dogName,
@@ -169,73 +172,7 @@ export function buildOvernightDogsFromReservations(
   return overnight;
 }
 
-function normalizeStoredLodgingAreaKey(
-  key: TlLodgingAreaKey | null | undefined
-): TlOvernightLodgingArea | null {
-  if (!key) return null;
-  if (key === "dens") return "den";
-  if (key === "petite_suites") return "petite_suite";
-  if (key === "suites") return "suite";
-  if (key === "den" || key === "petite_suite" || key === "suite") return key;
-  return null;
-}
-
-/** Last-known animal ids when Gingr reservations are temporarily unavailable. */
-function overnightDogsFromPreviousSnapshot(
-  previous: TlDigiBoardSnapshot | null,
-  config: TlDigiBoardConfig
-): OvernightDog[] {
-  if (!previous) return [];
-  const overnight: OvernightDog[] = [];
-  const seen = new Set<string>();
-
-  const push = (input: {
-    animalId: string;
-    dogName: string;
-    reservationId: string | null;
-    reservationTypeName: string | null;
-    photoUrl: string | null;
-    areaKey: TlOvernightLodgingArea | null;
-  }) => {
-    const areaKey = input.areaKey;
-    if (!areaKey || !isApprovedOvernightLodging(areaKey, config)) return;
-    if (seen.has(input.animalId)) return;
-    seen.add(input.animalId);
-    overnight.push({
-      animalId: input.animalId,
-      dogName: input.dogName,
-      reservationId: input.reservationId,
-      reservationTypeId: null,
-      reservationTypeName: input.reservationTypeName,
-      photoUrl: input.photoUrl,
-      overnightAreaKey: areaKey
-    });
-  };
-
-  for (const med of previous.medications) {
-    push({
-      animalId: med.gingrAnimalId,
-      dogName: med.dogName,
-      reservationId: med.gingrReservationId,
-      reservationTypeName: null,
-      photoUrl: med.photoUrl,
-      areaKey: normalizeStoredLodgingAreaKey(med.lodgingAreaKey)
-    });
-  }
-  for (const svc of previous.additionalServices) {
-    push({
-      animalId: svc.gingrAnimalId,
-      dogName: svc.dogName,
-      reservationId: svc.gingrReservationId,
-      reservationTypeName: null,
-      photoUrl: svc.photoUrl,
-      areaKey: parseRunName(svc.lodgingLabel).areaKey
-    });
-  }
-  return overnight;
-}
-
-async function loadTlBoardReservationBundle(now: Date) {
+export async function loadTlBoardReservationBundle(now: Date) {
   let lastError: unknown;
   for (let attempt = 0; attempt < TL_RESERVATIONS_LOAD_RETRIES; attempt += 1) {
     try {
@@ -287,7 +224,8 @@ async function loadLodgingMapByAnimal(): Promise<Map<string, LodgingInfo>> {
 }
 
 function resolveLodgingForDog(dog: OvernightDog, lodgingMap: Map<string, LodgingInfo>, config: TlDigiBoardConfig) {
-  const fromBoh = lodgingMap.get(dog.animalId) ?? null;
+  const lodging = lodgingMap.get(dog.animalId);
+  const fromBoh = lodging?.reservationId === dog.reservationId ? lodging : null;
   const preferBoh = config.display.preferBackOfHouseLodging;
 
   const areaKey =
@@ -305,17 +243,19 @@ function resolveLodgingForDog(dog: OvernightDog, lodgingMap: Map<string, Lodging
     lodgingRunName: runName,
     lodgingLabel,
     photoUrl: fromBoh?.photoUrl || dog.photoUrl,
-    reservationId: dog.reservationId || fromBoh?.reservationId || null
+    reservationId: dog.reservationId
   };
 }
 
 function emptySnapshot(partial: {
   medications?: TlGingrMedicationRecord[];
+  feeding?: TlDigiBoardSnapshot["feeding"];
   additionalServices?: TlDigiBoardSnapshot["additionalServices"];
   servicesSummary?: TlDigiBoardSnapshot["servicesSummary"];
   packageGroupWalks?: TlDigiBoardSnapshot["packageGroupWalks"];
   packageGroupWalksSummary?: TlDigiBoardSnapshot["packageGroupWalksSummary"];
   lastSuccessfulSyncAt?: string | null;
+  lastMedicationSyncAt?: string | null;
   lastAttemptAt?: string | null;
   lastError?: string | null;
   syncSucceeded: boolean;
@@ -345,6 +285,7 @@ function emptySnapshot(partial: {
       medications,
       now,
       lastSuccessfulSyncAt: partial.lastSuccessfulSyncAt ?? null,
+      lastMedicationSyncAt: partial.lastMedicationSyncAt,
       lastAttemptAt: partial.lastAttemptAt ?? now.toISOString(),
       lastError: partial.lastError ?? null,
       syncSucceeded: partial.syncSucceeded,
@@ -376,8 +317,9 @@ function emptySnapshot(partial: {
     packageGroupWalksSummary: partial.packageGroupWalksSummary ?? {
       ...EMPTY_PACKAGE_GROUP_WALKS_SUMMARY
     },
-    meta,
+    meta: { ...meta, allClear: false },
     medications,
+    feeding: partial.feeding ? { ...partial.feeding, verified: false } : undefined,
     generatedAt: now.toISOString()
   };
 }
@@ -387,7 +329,7 @@ export type SyncTlDigiBoardStateOptions = {
   previousSnapshot?: TlDigiBoardSnapshot | null;
   config?: TlDigiBoardConfig;
   now?: Date;
-  persist?: (snapshot: TlDigiBoardSnapshot) => Promise<void>;
+  reservations?: ReturnType<typeof loadTlBoardReservationBundle>;
 };
 
 async function withSyncBudget(
@@ -414,11 +356,13 @@ async function withSyncBudget(
     if (previous) {
       return emptySnapshot({
         medications: previous.medications,
+        feeding: previous.feeding,
         additionalServices: previous.additionalServices,
         servicesSummary: previous.servicesSummary,
         packageGroupWalks: previous.packageGroupWalks,
         packageGroupWalksSummary: previous.packageGroupWalksSummary,
         lastSuccessfulSyncAt: previous.meta.lastSuccessfulSyncAt,
+        lastMedicationSyncAt: previous.meta.lastMedicationSyncAt,
         lastAttemptAt: now.toISOString(),
         lastError: message,
         syncSucceeded: false,
@@ -456,9 +400,8 @@ async function withSyncBudget(
  * On Gingr failure: return previous last-known-good (if provided) marked stale —
  * never present an empty board as ALL CLEAR after a failed sync.
  *
- * Concurrent callers share one in-flight Gingr pull (TV `after()` + cron).
- * Callers that hit the sync budget still return last-known-good; the in-flight
- * work continues and `persist` writes the real result when it finishes.
+ * Concurrent callers in the same isolate share an in-flight pull. Its caller
+ * owns publication and discards results that exceed the sync budget.
  */
 export async function syncTlDigiBoardState(
   _supabase: SupabaseClient,
@@ -488,11 +431,6 @@ export async function syncTlDigiBoardState(
     });
   }
 
-  if (options?.persist) {
-    const persist = options.persist;
-    void inFlightSync.then((snapshot) => persist(snapshot).catch(() => undefined));
-  }
-
   return withSyncBudget(inFlightSync, previous, now);
 }
 
@@ -509,27 +447,11 @@ async function runTlDigiBoardSync(
   const attemptedAt = now.toISOString();
 
   try {
-    let reservationBundle: Awaited<ReturnType<typeof loadTlBoardReservationsForAdditionalServices>> | null = null;
-    let reservationsLoadError: string | null = null;
-    try {
-      reservationBundle = await loadTlBoardReservationBundle(now);
-    } catch (error) {
-      reservationsLoadError = error instanceof Error ? error.message : "Gingr reservations failed.";
-    }
+    const reservationBundle = await (options?.reservations ?? loadTlBoardReservationBundle(now));
+    const overnightDogs = buildOvernightDogsFromReservations(reservationBundle.reservations, config);
 
-    const overnightDogs = reservationBundle
-      ? buildOvernightDogsFromReservations(reservationBundle.reservations, config)
-      : overnightDogsFromPreviousSnapshot(previous, config);
-
-    if (reservationsLoadError && !overnightDogs.length) {
-      throw new Error(reservationsLoadError);
-    }
-
-    const [additionalServicesResult, packageGroupWalksResult] = await Promise.all([
-      (reservationBundle
-        ? syncTlBoardAdditionalServices({ config, now, preloaded: reservationBundle })
-        : Promise.reject(new Error(reservationsLoadError ?? "Gingr reservations unavailable."))
-      ).catch((error) => ({
+    const supportingWork = Promise.all([
+      syncTlBoardAdditionalServices({ config, now, preloaded: reservationBundle }).catch((error) => ({
         services: previous?.additionalServices ?? [],
         summary: previous?.servicesSummary ?? {
           due: 0,
@@ -555,47 +477,49 @@ async function runTlDigiBoardSync(
     ]);
     const lodgingMap = await loadLodgingMapByAnimal();
     const serviceDate = todayInLosAngeles(now);
+    const occurrenceKey = (row: TlGingrMedicationRecord) => JSON.stringify([
+      row.gingrAnimalId, row.gingrReservationId, row.gingrMedicationId, row.serviceDate, row.scheduleKind
+    ]);
+    const previousMedications = new Map(previous?.medications.map((row) => [occurrenceKey(row), row]));
 
     const perDogResults = await mapPool(overnightDogs, MEDICATION_FETCH_CONCURRENCY, async (dog) => {
       try {
         const lodging = resolveLodgingForDog(dog, lodgingMap, config);
         const reservationId = lodging.reservationId;
 
-        const [payload, historyResult] = await Promise.all([
-          fetchGingrMedicationInfo(dog.animalId),
-          reservationId
-            ? fetchGingrMedicationReportHistory(reservationId)
-                .then((history) => ({ ok: true as const, history }))
-                .catch((error) => ({
-                  ok: false as const,
-                  error: error instanceof Error ? error.message : "medication_report_history_failed"
-                }))
-            : Promise.resolve({ ok: false as const, error: "missing_reservation_id" })
-        ]);
-
+        const payload = await fetchGingrMedicationInfo(dog.animalId);
         const resolvedInfo = resolveGingrMedicationInfo(payload);
-        const resolved = resolvedInfo.schedules;
+        const resolved = resolvedInfo.schedules.filter((schedule) =>
+          medicationScheduleAppliesOn(schedule.item, serviceDate)
+        );
         const administrationByScheduleId = new Map<
           string,
           ReturnType<typeof resolveAdministrationForSchedule>
         >();
-        let administrationStatusAvailable = false;
+        if (!reservationId) throw new Error("Gingr returned a boarding dog without a reservation ID.");
 
-        if (historyResult.ok) {
-          const adminRecords = extractAdministrationRecordsFromHistory(historyResult.history, {
-            reservationId
-          });
-          administrationStatusAvailable = true;
-          for (const schedule of resolved) {
-            administrationByScheduleId.set(
-              String(schedule.item.id),
-              resolveAdministrationForSchedule({
-                records: adminRecords,
-                animalMedicationScheduleId: String(schedule.item.id),
-                serviceDate
-              })
-            );
-          }
+        const adminRecords = resolved.length
+          ? extractAdministrationRecordsFromHistory(await fetchGingrMedicationReportHistory(reservationId), {
+              reservationId
+            })
+          : [];
+        const periodsBySchedule = new Map<string, Set<string>>();
+        for (const schedule of resolved) {
+          const key = String(schedule.item.id);
+          const periods = periodsBySchedule.get(key) ?? new Set();
+          periods.add(schedule.scheduleKind);
+          periodsBySchedule.set(key, periods);
+        }
+        for (const schedule of resolved) {
+          if (periodsBySchedule.get(String(schedule.item.id))?.size !== 1) continue;
+          administrationByScheduleId.set(
+            String(schedule.item.id),
+            resolveAdministrationForSchedule({
+              records: adminRecords,
+              animalMedicationScheduleId: String(schedule.item.id),
+              serviceDate
+            })
+          );
         }
 
         let records = buildTlGingrMedicationRecords(
@@ -619,15 +543,30 @@ async function runTlDigiBoardSync(
             (row) => row.scheduleKind !== "other_special" || row.gingrScheduleLabel === "NOTES"
           );
         }
+        const administrationStatusAvailable = records.every(
+          (row) => row.administrationStatus !== "verification_required" || row.gingrScheduleLabel === "NOTES"
+        );
+        let foundOlderReport = false;
+        records = records.map((row) => {
+          const old = previousMedications.get(occurrenceKey(row));
+          if (!old) return row;
+          const older = isStaleMedicationRevision(row, old);
+          if (older) foundOlderReport = true;
+          const lastKnownCompleted = old.administrationStatus === "administered" ||
+            old.administrationStatus === "owner_administered";
+          return older || (row.administrationStatus === "verification_required" && lastKnownCompleted) ? old : row;
+        });
         return {
           ok: true as const,
           records,
-          administrationStatusAvailable,
-          historyError: historyResult.ok ? null : historyResult.error
+          administrationStatusAvailable: administrationStatusAvailable && !foundOlderReport
         };
       } catch (error) {
         return {
           ok: false as const,
+          records: previous?.medications.filter((row) =>
+            row.gingrAnimalId === dog.animalId && row.gingrReservationId === dog.reservationId
+          ) ?? [],
           error: error instanceof Error ? error.message : "medication_info_failed"
         };
       }
@@ -635,32 +574,23 @@ async function runTlDigiBoardSync(
 
     const medications: TlGingrMedicationRecord[] = [];
     const medErrors: string[] = [];
-    const historyWarnings: string[] = [];
-    let administrationStatusAvailable = false;
+    let administrationStatusAvailable = true;
 
     for (const result of perDogResults) {
-      if (result.ok) {
-        medications.push(...result.records);
-        if (result.administrationStatusAvailable) {
-          administrationStatusAvailable = true;
-        } else if (result.historyError && result.historyError !== "missing_reservation_id") {
-          if (historyWarnings.length < 2) historyWarnings.push(result.historyError);
-        }
-      } else {
+      medications.push(...result.records);
+      if (!result.ok) {
         medErrors.push(result.error);
+        administrationStatusAvailable = false;
+      } else if (!result.administrationStatusAvailable) {
+        administrationStatusAvailable = false;
       }
     }
 
-    // If every medication pull failed and we had overnight dogs, treat as sync failure.
-    if (overnightDogs.length > 0 && medications.length === 0 && medErrors.length === overnightDogs.length) {
-      throw new Error(medErrors[0] || "All medication_info requests failed.");
+    const lastErrorParts = medErrors.slice(0, 2);
+    if (!administrationStatusAvailable && !medErrors.length) {
+      lastErrorParts.push("Some medication occurrences could not be verified in the Gingr report.");
     }
-
-    const lastErrorParts = [
-      ...(reservationsLoadError ? [reservationsLoadError] : []),
-      ...medErrors.slice(0, 2),
-      ...historyWarnings.slice(0, 1)
-    ];
+    const [additionalServicesResult, packageGroupWalksResult] = await supportingWork;
     const additionalServices = additionalServicesResult.services;
     const servicesSummary = additionalServicesResult.summary;
     const servicesCompletionStatusAvailable = additionalServicesResult.completionStatusAvailable;
@@ -678,9 +608,11 @@ async function runTlDigiBoardSync(
       lastErrorParts.push(packageGroupWalksResult.error);
     }
     const lastError = lastErrorParts.length ? lastErrorParts.join("; ") : null;
-    const medicationsHealth: import("./types").TlGingrSourceHealth = reservationsLoadError
-      ? "stale"
-      : "ok";
+    const medicationsHealth = administrationStatusAvailable
+      ? ("ok" as const)
+      : previous?.meta.lastSuccessfulSyncAt || medications.length
+        ? ("stale" as const)
+        : ("error" as const);
     const servicesHealth = additionalServicesError
       ? previous?.additionalServices?.length
         ? ("stale" as const)
@@ -693,11 +625,11 @@ async function runTlDigiBoardSync(
         : ("error" as const);
 
     const medicationsWithPhotos = await enrichTlBoardMedicationPhotos(medications);
-
-    const syncSucceeded = !reservationsLoadError;
-    const lastSuccessfulSyncAt = syncSucceeded
+    const syncSucceeded = administrationStatusAvailable && !additionalServicesError && servicesCompletionStatusAvailable;
+    const lastMedicationSyncAt = administrationStatusAvailable
       ? attemptedAt
-      : previous?.meta.lastSuccessfulSyncAt ?? attemptedAt;
+      : previous?.meta.lastMedicationSyncAt ?? previous?.meta.lastSuccessfulSyncAt ?? null;
+    const lastSuccessfulSyncAt = syncSucceeded ? attemptedAt : previous?.meta.lastSuccessfulSyncAt ?? null;
 
     const built = buildTlBoardMedicationRows({
       medications: medicationsWithPhotos,
@@ -714,6 +646,7 @@ async function runTlDigiBoardSync(
         medications: medicationsWithPhotos,
         now,
         lastSuccessfulSyncAt,
+        lastMedicationSyncAt,
         lastAttemptAt: attemptedAt,
         lastError,
         syncSucceeded,
@@ -769,11 +702,13 @@ async function runTlDigiBoardSync(
     if (previous) {
       return emptySnapshot({
         medications: previous.medications,
+        feeding: previous.feeding,
         additionalServices: previous.additionalServices,
         servicesSummary: previous.servicesSummary,
         packageGroupWalks: previous.packageGroupWalks,
         packageGroupWalksSummary: previous.packageGroupWalksSummary,
         lastSuccessfulSyncAt: previous.meta.lastSuccessfulSyncAt,
+        lastMedicationSyncAt: previous.meta.lastMedicationSyncAt,
         lastAttemptAt: attemptedAt,
         lastError: message,
         syncSucceeded: false,
@@ -802,6 +737,45 @@ async function runTlDigiBoardSync(
       packageGroupWalksHealth: "error",
       now
     });
+  }
+}
+
+/** Feeding has its own deadline so a slow feed provider cannot discard a medication result. */
+export async function syncTlBoardFeedingState(options: {
+  now: Date;
+  enabled: boolean;
+  previous?: TlDigiBoardSnapshot["feeding"];
+  reservations?: ReturnType<typeof loadTlBoardReservationBundle>;
+}) {
+  const { now, enabled, previous } = options;
+  const attemptedAt = now.toISOString();
+  if (!enabled) return unavailableFeeding(attemptedAt, previous, "disabled");
+  if (!parseFeedingContract(process.env.TL_GINGR_FEEDING_CONTRACT)) {
+    return unavailableFeeding(attemptedAt, previous, "configuration_required");
+  }
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const failed = () => unavailableFeeding(attemptedAt, previous, "source_error");
+  try {
+    const deadline = new Promise<ReturnType<typeof failed>>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve(failed());
+      }, TL_GINGR_SYNC_BUDGET_MS);
+    });
+    const work = (async () => {
+      const bundle = await (options.reservations ?? loadTlBoardReservationBundle(now));
+      const overnight = buildOvernightDogsFromReservations(bundle.reservations, DEFAULT_TL_DIGI_BOARD_CONFIG);
+      const bookings = overnight.flatMap(({ reservationId, animalId, dogName }) =>
+        reservationId ? [{ reservationId, animalId, dogName }] : []);
+      if (bookings.length !== overnight.length) return failed();
+      return syncGingrFeeding(bookings, todayInLosAngeles(now), attemptedAt, previous, controller.signal);
+    })();
+    return await Promise.race([work, deadline]);
+  } catch {
+    return failed();
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

@@ -1,3 +1,4 @@
+import { feedingAllClear, feedingForActiveDay } from "./gingr-feeding";
 import type {
   TlBoardDisplayState,
   TlBoardMedicationRow,
@@ -9,6 +10,7 @@ import type {
 } from "./types";
 import {
   completedMedicationVisibleInPeriod,
+  laServiceDate,
   currentMedicationPeriodAt,
   incompleteMedicationIsOverdue,
   nextMedicationPeriodAt,
@@ -25,6 +27,7 @@ export type BuildTlBoardStateInput = {
   medications: TlGingrMedicationRecord[];
   now?: Date;
   lastSuccessfulSyncAt: string | null;
+  lastMedicationSyncAt?: string | null;
   lastAttemptAt?: string | null;
   lastError?: string | null;
   syncSucceeded: boolean;
@@ -48,7 +51,7 @@ function dedupeMedications(medications: TlGingrMedicationRecord[]): TlGingrMedic
       row.gingrAnimalId,
       row.gingrReservationId ?? "",
       row.serviceDate,
-      row.gingrScheduleLabel
+      row.scheduleKind
     ].join("|");
     if (!seen.has(key)) seen.set(key, row);
   }
@@ -58,6 +61,7 @@ function dedupeMedications(medications: TlGingrMedicationRecord[]): TlGingrMedic
 function displayStatusForOpenRow(
   status: TlGingrMedicationRecord["administrationStatus"]
 ): TlBoardMedicationRow["displayStatus"] {
+  if (status === "verification_required") return "verification_required";
   if (status === "prepared") return "prepared";
   if (status === "partially_administered") return "partially_administered";
   if (status === "refused" || status === "unable_to_administer") return "refused";
@@ -85,8 +89,10 @@ function classifyMedication(row: TlGingrMedicationRecord, now: Date, currentPeri
   }
 
   const recordedOutcome =
-    row.administrationStatus === "refused" || row.administrationStatus === "unable_to_administer";
-  const overdue = incompleteMedicationIsOverdue(row.scheduleKind, currentPeriod, now) && !recordedOutcome;
+    row.administrationStatus === "refused" || row.administrationStatus === "unable_to_administer" ||
+    row.administrationStatus === "verification_required";
+  const overdue =
+    currentPeriod !== null && !recordedOutcome && incompleteMedicationIsOverdue(row.scheduleKind, currentPeriod, now);
 
   if (overdue) {
     const overdueSourcePeriod = row.scheduleKind === "other_special" ? null : row.scheduleKind;
@@ -121,7 +127,8 @@ export function buildTlBoardMedicationRows(input: BuildTlBoardStateInput): {
 } {
   const now = input.now ?? new Date();
   const currentPeriod = currentMedicationPeriodAt(now);
-  const deduped = dedupeMedications(input.medications);
+  const serviceDate = laServiceDate(now);
+  const deduped = dedupeMedications(input.medications.filter((row) => row.serviceDate === serviceDate));
 
   const overdue: TlBoardMedicationRow[] = [];
   const current: TlBoardMedicationRow[] = [];
@@ -144,6 +151,7 @@ export function buildTlBoardMedicationRows(input: BuildTlBoardStateInput): {
     ...sortedCurrent.filter(
       (r) =>
         r.displayStatus === "needs_medication" ||
+        r.displayStatus === "verification_required" ||
         r.displayStatus === "prepared" ||
         r.displayStatus === "partially_administered" ||
         r.displayStatus === "refused" ||
@@ -173,14 +181,15 @@ export function buildTlBoardSyncMeta(input: BuildTlBoardStateInput, summary: TlM
   let isStale = false;
 
   if (!input.lastSuccessfulSyncAt) {
-    gingrSyncHealth = input.syncSucceeded ? "live" : "connection_issue";
-    isStale = !input.syncSucceeded;
+    gingrSyncHealth = "connection_issue";
+    isStale = true;
   } else {
-    const ageMs = now.getTime() - new Date(input.lastSuccessfulSyncAt).getTime();
-    isStale = ageMs > TL_GINGR_SYNC_STALE_MS;
+    const lastSuccess = new Date(input.lastSuccessfulSyncAt);
+    const ageMs = now.getTime() - lastSuccess.getTime();
+    isStale = !Number.isFinite(ageMs) || ageMs < 0 || ageMs > TL_GINGR_SYNC_STALE_MS;
     if (!input.syncSucceeded) {
       gingrSyncHealth = ageMs > TL_GINGR_SYNC_STALE_MS ? "connection_issue" : "delayed";
-    } else if (ageMs > TL_GINGR_SYNC_DELAYED_MS) {
+    } else if (isStale || ageMs > TL_GINGR_SYNC_DELAYED_MS || laServiceDate(lastSuccess) !== laServiceDate(now)) {
       gingrSyncHealth = "delayed";
     } else {
       gingrSyncHealth = "live";
@@ -195,11 +204,13 @@ export function buildTlBoardSyncMeta(input: BuildTlBoardStateInput, summary: TlM
     input.packageGroupWalksHealth ?? "unevaluated";
 
   const medicationsAllClear =
-    medicationsHealth === "ok" &&
+    medicationsHealth === "ok" && input.syncSucceeded && gingrSyncHealth === "live" &&
     summary.remaining === 0 &&
     summary.overdue === 0 &&
     !isStale;
-  const servicesAllClear = servicesHealth === "ok" && (input.servicesRemaining ?? 0) === 0 && !isStale;
+  const servicesAllClear =
+    servicesHealth === "ok" && input.syncSucceeded && gingrSyncHealth === "live" &&
+    input.servicesCompletionStatusAvailable === true && (input.servicesRemaining ?? 0) === 0 && !isStale;
   const packageGroupWalksAllClear =
     packageGroupWalksHealth === "ok" && (input.packageGroupWalksRemaining ?? 0) === 0 && !isStale;
   const allClear = medicationsAllClear && servicesAllClear;
@@ -218,6 +229,8 @@ export function buildTlBoardSyncMeta(input: BuildTlBoardStateInput, summary: TlM
     currentPeriod,
     gingrSyncHealth,
     lastSuccessfulSyncAt: input.lastSuccessfulSyncAt,
+    lastMedicationSyncAt: input.lastMedicationSyncAt ??
+      (medicationsHealth === "ok" && input.syncSucceeded ? input.lastSuccessfulSyncAt : null),
     lastAttemptAt: input.lastAttemptAt ?? null,
     lastError: input.lastError ?? null,
     isStale,
@@ -276,11 +289,14 @@ const EMPTY_PACKAGE_GROUP_WALKS_SUMMARY = {
 
 /** Rebuild current/overdue rows and period from stored medications at `now`. */
 export function rehydrateTlBoardSnapshot(snapshot: TlDigiBoardSnapshot, now: Date): TlDigiBoardSnapshot {
-  const syncSucceeded = snapshot.meta.medicationsHealth === "ok";
+  const syncSucceeded =
+    snapshot.meta.medicationsHealth === "ok" && snapshot.meta.servicesHealth === "ok" &&
+    snapshot.meta.lastSuccessfulSyncAt === snapshot.meta.lastAttemptAt;
   const input: BuildTlBoardStateInput = {
     medications: snapshot.medications,
     now,
     lastSuccessfulSyncAt: snapshot.meta.lastSuccessfulSyncAt,
+    lastMedicationSyncAt: snapshot.meta.lastMedicationSyncAt,
     lastAttemptAt: snapshot.meta.lastAttemptAt,
     lastError: snapshot.meta.lastError,
     syncSucceeded,
@@ -295,6 +311,7 @@ export function rehydrateTlBoardSnapshot(snapshot: TlDigiBoardSnapshot, now: Dat
   };
   const built = buildTlBoardMedicationRows(input);
   const meta = buildTlBoardSyncMeta(input, built.summary);
+  const feeding = feedingForActiveDay(snapshot.feeding, now);
   return {
     overdue: built.overdue,
     current: built.current,
@@ -303,8 +320,13 @@ export function rehydrateTlBoardSnapshot(snapshot: TlDigiBoardSnapshot, now: Dat
     servicesSummary: snapshot.servicesSummary,
     packageGroupWalks: snapshot.packageGroupWalks ?? [],
     packageGroupWalksSummary: snapshot.packageGroupWalksSummary ?? { ...EMPTY_PACKAGE_GROUP_WALKS_SUMMARY },
-    meta,
+    meta: {
+      ...meta,
+      allClear: meta.allClear && feedingAllClear(feeding),
+      synchronizing: snapshot.meta.synchronizing
+    },
     medications: snapshot.medications,
+    feeding,
     generatedAt: snapshot.generatedAt
   };
 }
