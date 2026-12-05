@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { legacyMedicationQueue } from "../lib/tl-digi-board/display-state";
+import type { TlBoardMedicationRow, TlBoardSyncMeta } from "../lib/tl-digi-board/types";
 import {
   buildTlBoardMedicationRows,
   buildTlBoardSyncMeta,
@@ -425,6 +427,32 @@ function sampleSnapshot(nowIso: string, medications: TlGingrMedicationRecord[]):
     }),
     "all_clear"
   );
+}
+
+{
+  const now = new Date("2026-12-04T17:01:00Z");
+  const confirmed = { serviceDate: "2026-12-04", gingrReportStatusLabel: "Prepared" } as TlBoardMedicationRow;
+  const historical = { ...confirmed, serviceDate: "2026-11-24" };
+  const blank = { ...confirmed, gingrReportStatusLabel: null };
+  const unknown = { ...confirmed, gingrReportStatusLabel: "Unrecognized" };
+  const notAdministered = { ...confirmed, gingrReportStatusLabel: "Not Administered" };
+  const refused = { ...confirmed, gingrReportStatusLabel: "Refused" };
+  const rows = [historical, confirmed, blank, unknown, notAdministered, refused];
+  const verified = {
+    lastSuccessfulSyncAt: "2026-12-04T17:00:00Z", medicationsHealth: "ok", administrationStatusAvailable: true
+  } as TlBoardSyncMeta;
+  assert.deepEqual(legacyMedicationQueue(now, verified, rows, false), {
+    current: true, complete: false, rows: [confirmed, notAdministered, refused]
+  });
+  assert.deepEqual(legacyMedicationQueue(now, { ...verified, lastSuccessfulSyncAt: "2026-11-24T17:00:00Z" }, rows, false).rows, []);
+  assert.equal(legacyMedicationQueue(now, verified, rows, true).current, false);
+  assert.equal(legacyMedicationQueue(new Date("2026-12-05T08:00:10Z"), {
+    ...verified, lastSuccessfulSyncAt: "2026-12-05T07:59:50Z"
+  }, rows, false).current, false);
+  assert.equal(legacyMedicationQueue(now, verified, [confirmed], false, [confirmed, blank]).complete, false);
+  assert.equal(legacyMedicationQueue(now, verified, [], false, [historical]).complete, false);
+  assert.equal(legacyMedicationQueue(now, verified, [confirmed], false, [confirmed]).complete, true);
+  assert.deepEqual(rows, [historical, confirmed, blank, unknown, notAdministered, refused]);
 }
 
 console.log("test-tl-digi-board-states: ok");

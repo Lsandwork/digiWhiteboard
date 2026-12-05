@@ -4,11 +4,13 @@
  * Empty arrays are never treated as "All Clear". That status is only valid after
  * a successful, validated Gingr evaluation with zero outstanding items.
  */
-import { periodLabel } from "./medication-windows";
-import type { TlMedicationPeriod } from "./constants";
+import { laServiceDate, periodLabel } from "./medication-windows";
+import { TL_GINGR_SYNC_STALE_MS, type TlMedicationPeriod } from "./constants";
 import type {
   TlBoardDisplayState,
   TlBoardSyncMeta,
+  TlBoardMedicationRow,
+  TlGingrMedicationRecord,
   TlGingrSourceHealth
 } from "./types";
 
@@ -200,5 +202,30 @@ export function mergeTlBoardClientPayload<T extends TlClientBoardPayload>(previo
         : previous.meta?.packageGroupWalksHealth,
       boardState: "STALE"
     }
+  };
+}
+
+/** Legacy snapshot presentation guard. Retains the stored snapshot for review. */
+export function legacyMedicationQueue(
+  now: Date | null,
+  meta: TlBoardSyncMeta | undefined,
+  rows: TlBoardMedicationRow[],
+  browserError: boolean,
+  sourceRows: TlGingrMedicationRecord[] = rows
+) {
+  const timestamp = Date.parse(meta?.lastSuccessfulSyncAt ?? "");
+  const age = (now?.getTime() ?? NaN) - timestamp;
+  const current = now !== null && !browserError && meta?.medicationsHealth === "ok" &&
+    meta.administrationStatusAvailable === true && age >= 0 && age <= TL_GINGR_SYNC_STALE_MS &&
+    laServiceDate(new Date(timestamp)) === laServiceDate(now);
+  const day = now ? laServiceDate(now) : null;
+  const hasRecognizedStatus = (row: TlGingrMedicationRecord) =>
+    /^(administered|n\/a|prepared|refused|partially administered|owner administered|not administered|unable to administer)$/i.test(
+      row.gingrReportStatusLabel?.trim() ?? ""
+    );
+  return {
+    current,
+    complete: current && sourceRows.every((row) => row.serviceDate === day && hasRecognizedStatus(row)),
+    rows: current ? rows.filter((row) => row.serviceDate === day && hasRecognizedStatus(row)) : []
   };
 }
