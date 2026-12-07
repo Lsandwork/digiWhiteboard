@@ -1740,6 +1740,20 @@ export function canAccessAdminTab(
 ): boolean {
   if (tab === "demo_push") return options?.isDemo === true && board === "staff";
 
+  // Retired floor tools are unavailable to every role and board. Keep their
+  // internal identifiers so historical links and shared services remain
+  // compatible, while preventing navigation or direct URL access.
+  if (
+    tab === "package_group_walks" ||
+    tab === "ruffops_checklist" ||
+    tab === "checklist" ||
+    tab === "shift_handoff" ||
+    tab === "yard_command" ||
+    tab === "trainer_ops"
+  ) {
+    return false;
+  }
+
   // Brecken is an authenticated staff product, deliberately independent of management-only permissions.
   // Public lobby and CAST-TV/marketing surfaces must never expose canine assessments.
   if (tab === "brecken") return board === "staff" && Boolean(legacyRole || access?.userId || access?.email);
@@ -1812,14 +1826,6 @@ export function canAccessAdminTab(
     );
   }
 
-  // Every authenticated staff member can view and complete Package Group Walks.
-  if (tab === "package_group_walks") {
-    if (board !== "staff") return false;
-    if (isFullAdminLegacyRole(legacyRole) || isSuperAdminAccess(access)) return true;
-    if (isMarketingLegacyRole(legacyRole)) return false;
-    return true;
-  }
-
   // Floor handlers record body checks. Marketing and the lobby board stay out.
   if (tab === "body_checks") {
     if (board !== "staff") return false;
@@ -1836,13 +1842,6 @@ export function canAccessAdminTab(
     return true;
   }
 
-  // Shared Gingr-style ops checklist — Team Leads, Managers, and Admins only.
-  if (tab === "ruffops_checklist") {
-    if (board !== "staff") return false;
-    if (isFullAdminLegacyRole(legacyRole) || isSuperAdminAccess(access)) return true;
-    if (isAdminOrManagementLegacyRole(legacyRole) || isTeamLeaderLegacyRole(legacyRole)) return true;
-    return false;
-  }
 
   // TL Digi Board admin config — Owner Admin / Manager Admin (full admin) only.
   // Team Lead, Management (assistant_manager), Front Desk, trainers, etc. must not open this tab.

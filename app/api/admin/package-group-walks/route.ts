@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdminRequest, unauthorizedAdminResponse } from "@/lib/admin/api-auth";
+import { accessFromLegacyRole, canAccessAdminTab } from "@/lib/admin/permissions";
 import { writeAdminAuditLog } from "@/lib/admin/audit";
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { blockDemoWrite } from "@/lib/admin/api-auth";
@@ -19,12 +20,22 @@ import {
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+function retiredResponse(request: Request) {
+  const session = getAdminSessionFromRequest(request);
+  const access = accessFromLegacyRole(session?.adminUserId ?? null, session?.email ?? null, session?.role);
+  return canAccessAdminTab(access, "package_group_walks", session?.role, "staff")
+    ? null
+    : NextResponse.json({ error: "Package Group Walks is no longer available." }, { status: 410 });
+}
+
 /**
  * Package Group Walks state for any authenticated RuffOps user.
  * Read-only; never mutates Gingr.
  */
 export async function GET(request: Request) {
   if (!isAdminRequest(request)) return unauthorizedAdminResponse();
+  const retired = retiredResponse(request);
+  if (retired) return retired;
 
   const session = getAdminSessionFromRequest(request);
   if (!session?.email) {
@@ -59,6 +70,8 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   if (!isAdminRequest(request)) return unauthorizedAdminResponse();
+  const retired = retiredResponse(request);
+  if (retired) return retired;
 
   const session = getAdminSessionFromRequest(request);
   if (!session?.email) {

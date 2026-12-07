@@ -51,7 +51,7 @@ const HUB: HubCard[] = [
   },
   {
     kind: "walks",
-    title: "Walks Board",
+    title: "Team Reminders",
     detail: "Physical whiteboard walk-check completions by person and date.",
     icon: Footprints,
     overviewKey: "walksCompleted"

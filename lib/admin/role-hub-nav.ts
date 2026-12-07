@@ -114,8 +114,6 @@ export const ROLE_HUB_NAV: Record<HubNavRole, RoleHubNavConfig> = {
     primary: [
       { tab: "my_shift" },
       { tab: "ops_command_center", label: "Live Floor" },
-      { tab: "yard_command" },
-      { tab: "ruffops_checklist" },
       { tab: "sa_floor_hub" },
       { tab: "sa_whiteboard_hub" },
       { tab: "sa_apps_hub", label: "Apps" },
@@ -131,7 +129,6 @@ export const ROLE_HUB_NAV: Record<HubNavRole, RoleHubNavConfig> = {
     primary: [
       { tab: "my_shift" },
       { tab: "ops_command_center", label: "Live Floor" },
-      { tab: "trainer_ops" },
       { tab: "trainer_push" },
       { tab: "package_commissions", label: "Commissions" },
       { tab: "sa_floor_hub" },

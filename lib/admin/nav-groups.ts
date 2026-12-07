@@ -211,7 +211,7 @@ const TAB_LABELS: Record<AdminTab, string> = {
   handler_shift_entry: "Handler Shift Entry Log",
   hr_pip: "Track PIP",
   remote_cast: "Remote Whiteboard Cast",
-  walks_board: "Walks Board",
+  walks_board: "Team Reminders",
   package_group_walks: "Package Group Walks",
   ruffops_checklist: "RuffOps Checklist",
   body_checks: "Body Checks",
@@ -285,7 +285,7 @@ const TAB_DESCRIPTIONS: Partial<Record<AdminTab, string>> = {
   ms_hub: "Command center for urgent alerts, PIPs, complaints, requests, compliance, and AI-assisted manager actions.",
   templates: "Reusable message templates for staff communications.",
   notifications: "Internal staff notifications and replies.",
-  walks_board: "2-hour alarm to update the physical No Plays, Grooming, and Walks Board. Cannot be snoozed.",
+  walks_board: "Team reminders for the physical No Plays, Grooming, and walk boards. Cannot be snoozed.",
   package_group_walks:
     "Checked-in dogs with Monthly Unlimited or 20-Day PLUS Package that include today's complimentary group walk.",
   ruffops_checklist:
@@ -302,7 +302,7 @@ const TAB_DESCRIPTIONS: Partial<Record<AdminTab, string>> = {
   integrations: "Gingr sync, webhooks, and connection status.",
   help: "Setup guides and how-to articles.",
   analytics: "Operational metrics and board activity summary.",
-  reports: "Checklist completions, photo uploads, logins, Walks Board, Team Log, and support analytics.",
+  reports: "Checklist completions, photo uploads, logins, Team Reminders, Team Log, and support analytics.",
   demo_push: "Try push notices in demo mode.",
   bulk_photo_upload: "Upload, store, view, and download photos in Digi-Board.",
   media_library: "Browse all uploaded photos and videos in the RuffOps cloud archive.",

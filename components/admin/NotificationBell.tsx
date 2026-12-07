@@ -197,7 +197,7 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
         body: JSON.stringify({ action: "complete", cycleId: alert.id, version: alert.version })
       });
       const body = await readResponseJson(response);
-      if (!response.ok) throw new Error(body.error ?? "Walks Board action failed.");
+      if (!response.ok) throw new Error(body.error ?? "Team Reminders action failed.");
       showToast("Walk check marked complete.", "success");
       await load();
     } catch (error) {
@@ -282,7 +282,7 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
             {walkAlerts.length > 0 ? (
               <section className="admin-notification-bell__section">
                 <div className="admin-notification-bell__section-head">
-                  <h3>Walks Board alarm</h3>
+                  <h3>Team Reminders alarm</h3>
                   <span className="admin-notification-bell__chip admin-notification-bell__chip--urgent">
                     Cannot snooze
                   </span>
@@ -324,7 +324,7 @@ export function NotificationBell({ onOpenTab }: NotificationBellProps) {
                     onOpenTab("walks_board");
                   }}
                 >
-                  Open Walks Board
+                  Open Team Reminders
                 </button>
               </section>
             ) : null}

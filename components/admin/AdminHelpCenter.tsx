@@ -36,7 +36,7 @@ const QUICK_LINKS: QuickLinkItem[] = [
   { href: "/admin?board=staff&tab=route_generator", label: "Route Generator", roles: ["admin", "staff_ops"] },
   { href: "/admin?board=staff&tab=vip_auto_book", label: "VIP Auto Book", roles: ["admin", "staff_ops"] },
   { href: "/admin?board=staff&tab=push_notices", label: "Push Notices", roles: ["admin", "staff_ops"] },
-  { href: "/admin?board=staff&tab=walks_board", label: "Walks Board", roles: ["admin", "staff_ops", "handler"] },
+  { href: "/admin?board=staff&tab=walks_board", label: "Team Reminders", roles: ["admin", "staff_ops", "handler"] },
   { href: "/admin?board=staff&tab=staff_directory", label: "Staff Directory", roles: ["admin", "staff_ops"] },
   { href: "/admin?board=lobby&tab=promotions", label: "Lobby Promotions", roles: ["admin", "marketing", "viewer"] },
   { href: "/admin?tab=integrations", label: "Integrations", roles: ["admin"] },
