@@ -21,7 +21,7 @@
  * and the board shows `COMPLETION UNKNOWN` rather than assuming incomplete.
  */
 import { todayInLosAngeles } from "@/lib/gingr-checked-in-dogs";
-import { createGingrClient, normalizeGingrReservationList } from "@/lib/integrations/gingr/client";
+import { createGingrClient, normalizeGingrReservationList, unwrapGingrData } from "@/lib/integrations/gingr/client";
 import type { GingrReservation } from "@/lib/integrations/gingr/types";
 import { TL_GINGR_RESERVATIONS_TIMEOUT_MS } from "./constants";
 import { requireTlGingrApiKey, tlGingrClientConfig } from "./gingr-auth";
@@ -52,28 +52,35 @@ function reservationIdOf(reservation: GingrReservation): string | null {
   return pickString(reservation.reservation_id, reservation.id);
 }
 
+function hasRecordedTime(value: unknown): boolean {
+  return value != null && value !== false && value !== 0 && value !== "0" && value !== "";
+}
+
 function reservationCancelled(reservation: GingrReservation): boolean {
   const record = reservation as Record<string, unknown>;
-  if (record.cancelled_date || record.cancelled_at || record.cancelled) return true;
+  if (hasRecordedTime(record.cancelled_date) || hasRecordedTime(record.cancelled_at) ||
+      [true, 1, "1", "true"].includes(record.cancelled as string | number | boolean)) return true;
   const status = pickString(record.status, record.state)?.toLowerCase() || "";
   return status.includes("cancel") || status.includes("void");
 }
 
 function isCheckedInReservation(reservation: GingrReservation): boolean {
   const record = reservation as Record<string, unknown>;
-  if (record.check_out_stamp || record.check_out_date || record.checked_out_at) return false;
-  if (record.check_in_stamp || record.check_in_date || record.checked_in === true || record.checked_in === "1") {
+  const status = pickString(record.status, record.status_string, record.state)?.toLowerCase() || "";
+  if (hasRecordedTime(record.check_out_stamp) || hasRecordedTime(record.check_out_date) ||
+      hasRecordedTime(record.checked_out_at) || /checked[ _]out/.test(status)) return false;
+  if (hasRecordedTime(record.check_in_stamp) || hasRecordedTime(record.check_in_date) ||
+      [true, 1, "1", "true"].includes(record.checked_in as string | number | boolean)) {
     return true;
   }
-  const status = pickString(record.status, record.status_string, record.state)?.toLowerCase() || "";
   return status.includes("checked in") || status === "checked_in";
 }
 
-async function postReservations(fields: Record<string, string>): Promise<GingrReservation[]> {
+async function postReservationPage(fields: Record<string, string>, page: number) {
   const apiKey = requireTlGingrApiKey();
   const { subdomain, locationId } = tlGingrClientConfig();
   const client = createGingrClient({ apiKey, subdomain, locationId });
-  const body = new URLSearchParams({ key: client.config.apiKey, location_id: client.config.locationId, ...fields });
+  const body = new URLSearchParams({ key: client.config.apiKey, location_id: client.config.locationId, ...fields, page: String(page) });
   const response = await fetchTlGingrResponse(
     `${client.config.baseUrl}/api/v1/reservations`,
     {
@@ -89,10 +96,39 @@ async function postReservations(fields: Record<string, string>): Promise<GingrRe
     TL_GINGR_RESERVATIONS_TIMEOUT_MS
   );
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`Gingr reservations ${response.status}: ${text.slice(0, 180) || response.statusText}`);
+    throw new Error("Gingr reservations HTTP " + response.status);
   }
-  return normalizeGingrReservationList(await response.json());
+  const payload: unknown = await response.json();
+  const root = asRecord(payload);
+  if (root?.error || root?.status === "error") throw new Error("Gingr reservations returned an error.");
+  const data = unwrapGingrData(payload);
+  if (!Array.isArray(data) && !asRecord(data)) {
+    throw new Error("Gingr returned an unrecognized reservation response.");
+  }
+  const rows = normalizeGingrReservationList(payload);
+  if (rows.some((row) => !asRecord(row) || !reservationIdOf(row))) {
+    throw new Error("Gingr returned a reservation without a stable ID.");
+  }
+  const meta = asRecord(root?.meta);
+  const lastPage = Number(meta?.lastPage ?? meta?.last_page ?? 0);
+  return { rows, lastPage };
+}
+
+async function postReservations(fields: Record<string, string>): Promise<GingrReservation[]> {
+  const records = new Map<string, GingrReservation>();
+  let previousPage: string | null = null;
+  for (let page = 1; page <= 8; page += 1) {
+    const { rows, lastPage } = await postReservationPage(fields, page);
+    const signature = JSON.stringify(rows.map(reservationIdOf).sort());
+    if (lastPage && page < lastPage && (!rows.length || signature === previousPage)) {
+      throw new Error("Gingr reservation pagination was incomplete.");
+    }
+    if (!rows.length || signature === previousPage) return [...records.values()];
+    for (const row of rows) records.set(reservationIdOf(row)!, row);
+    if (lastPage && page >= lastPage) return [...records.values()];
+    previousPage = signature;
+  }
+  throw new Error("Gingr reservation paging limit was reached before the list ended.");
 }
 
 /** Checked-in reservations — primary TL additional-services source. */
@@ -177,7 +213,7 @@ export async function loadTlBoardReservationsForAdditionalServices(now = new Dat
   const date = todayInLosAngeles(now);
   const [checkedIn, byDate] = await Promise.all([
     loadTlBoardCheckedInReservations(),
-    loadTlBoardReservationsByDate(date).catch(() => [] as GingrReservation[])
+    loadTlBoardReservationsByDate(date)
   ]);
   return {
     date,

@@ -34,11 +34,13 @@ function parseSignedSlot(body: string, timestamp: string): string | null {
   return slot;
 }
 
-async function callJob(requestUrl: string, path: string, cronSecret: string): Promise<Response> {
+async function callJob(
+  requestUrl: string, path: string, cronSecret: string
+): Promise<Response> {
   const url = new URL(path, requestUrl);
   const init: RequestInit = {
     method: "GET",
-    headers: { authorization: `Bearer ${cronSecret}` },
+    headers: { authorization: "Bearer " + cronSecret },
     signal: AbortSignal.timeout(SCHEDULER_JOB_TIMEOUT_MS)
   };
   try {
@@ -75,7 +77,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  if (!isSchedulerEnabled(process.env.CLOUDFLARE_CRONS_ENABLED)) {
+  const careOnly = isSchedulerEnabled(process.env.TL_CARE_SYNC_ONLY);
+  if (!careOnly && !isSchedulerEnabled(process.env.CLOUDFLARE_CRONS_ENABLED)) {
     schedulerLog("info", "scheduler_dispatch_disabled", {});
     return NextResponse.json({ ok: true, disabled: true, results: [] });
   }
@@ -85,6 +88,28 @@ export async function POST(request: Request) {
   if (!slot) {
     schedulerLog("error", "scheduler_dispatch_rejected", { code: "bad_slot" });
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+
+  if (careOnly) {
+    try {
+      // The signed scheduler and manual sync share the database lease.
+      const { runScheduledTlCareSync } = await import("@/lib/tl-digi-board/scheduled-sync");
+      const sync = await runScheduledTlCareSync(slot);
+      const result = { id: "tl-digi-board-sync", ok: sync.ok, status: sync.ok ? 200 : 503 };
+      schedulerLog(sync.ok ? "info" : "error", "scheduler_dispatch_tl_care", {
+        slot, ...result,
+        medicationHealth: sync.medication.health,
+        medicationLastSuccessAt: sync.medication.lastSuccessfulSyncAt,
+        medicationLastAttemptAt: sync.medication.lastAttemptAt,
+        feedingHealth: sync.feeding.health,
+        feedingLastSuccessAt: sync.feeding.lastSuccessfulSyncAt,
+        feedingLastAttemptAt: sync.feeding.lastAttemptAt
+      });
+      return NextResponse.json({ ok: sync.ok, results: [result] }, { status: result.status });
+    } catch {
+      schedulerLog("error", "scheduler_dispatch_tl_care", { slot, code: "dispatch_failed" });
+      return NextResponse.json({ ok: false }, { status: 503 });
+    }
   }
 
   const customerEnabled = isCustomerJobsEnabled(process.env.SCHEDULER_CUSTOMER_JOBS_ENABLED);

@@ -98,23 +98,9 @@ export const SUPER_ADMIN_HUBS: Record<(typeof SUPER_ADMIN_HUB_TABS)[number], Sup
           tabLink("owner_follow_up", "Owner Follow Up", "Owner callbacks and follow-ups."),
           tabLink("active_issues", "Active Issues", "Open floor issues and escalations."),
           tabLink("vip_auto_book", "VIP Auto Book", "VIP clients who always want auto-booking."),
-          tabLink("walks_board", "Walks Board", "Physical whiteboard walk-check alarm."),
-          tabLink(
-            "package_group_walks",
-            "Package Group Walks",
-            "Checked-in dogs whose package includes today's complimentary group walk."
-          ),
-          tabLink(
-            "ruffops_checklist",
-            "RuffOps Checklist",
-            "Shared Gingr-style checklist for yard reminders, walks, meds, services, and alerts."
-          ),
           tabLink("body_checks", "Body Checks", "Ears, nails, and coat checks saved as historical reports."),
           tabLink("track_incidents", "Track Incidents", "Incident tracking with Gingr sync."),
           tabLink("vet_visits", "Vet Visits", "Vet visits and required owner follow-up."),
-          tabLink("checklist", "Check List", "Personal handler checklist."),
-          tabLink("write_ups", "Write Ups", "Submit your write-up forms."),
-          tabLink("notifications", "Notifications", "Internal staff notifications."),
           tabLink("settings", "Settings", "Your Digi-Board settings / profile.")
         ]
       },
@@ -262,7 +248,7 @@ export const SUPER_ADMIN_HUBS: Record<(typeof SUPER_ADMIN_HUB_TABS)[number], Sup
         title: "Insights",
         links: [
           tabLink("overview", "Overview", "Alerts, HR, PIP, tasks, and board health snapshot."),
-          tabLink("reports", "Reports", "Checklist, photos, logins, Walks Board, Team Log, and support analytics."),
+          tabLink("reports", "Reports", "Checklist, photos, logins, Team Reminders, Team Log, and support analytics."),
           tabLink("analytics", "Analytics", "Operational metrics summary.")
         ]
       },

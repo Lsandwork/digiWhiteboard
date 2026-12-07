@@ -892,3 +892,21 @@
   flex-direction: column;
   background: #0b1220;
 }
+
+.tl-care-section {
+  margin: 1rem 0;
+  min-width: 0;
+}
+
+.tl-care-section h3,
+.tl-care-section summary {
+  font-size: 1rem;
+  font-weight: 700;
+  padding: .5rem .75rem;
+}
+
+.tl-badge--verification_required,
+.tl-badge--not_current_period {
+  background: #fff0ce;
+  color: #633800;
+}

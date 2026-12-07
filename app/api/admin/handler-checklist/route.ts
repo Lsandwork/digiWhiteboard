@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAdminRequest, unauthorizedAdminResponse } from "@/lib/admin/api-auth";
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
+import { accessFromLegacyRole, canAccessAdminTab } from "@/lib/admin/permissions";
 import { normalizeAdminUserId } from "@/lib/admin/users";
 import { listHandlerDailyChecklistItems } from "@/lib/staff/handler-checklist-daily";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -13,6 +14,14 @@ type ChecklistItemState = {
 };
 
 type ChecklistState = Record<string, ChecklistItemState>;
+
+function retiredResponse(request: Request) {
+  const session = getAdminSessionFromRequest(request);
+  const access = accessFromLegacyRole(session?.adminUserId ?? null, session?.email ?? null, session?.role);
+  return canAccessAdminTab(access, "checklist", session?.role, "staff")
+    ? null
+    : NextResponse.json({ error: "Checklist is no longer available." }, { status: 410 });
+}
 
 function normalizeChecklistState(value: unknown): ChecklistState {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -36,6 +45,8 @@ function normalizeChecklistState(value: unknown): ChecklistState {
 
 export async function GET(request: Request) {
   if (!isAdminRequest(request)) return unauthorizedAdminResponse();
+  const retired = retiredResponse(request);
+  if (retired) return retired;
 
   const session = getAdminSessionFromRequest(request);
   const adminUserId = normalizeAdminUserId(session?.adminUserId);
@@ -66,6 +77,8 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   if (!isAdminRequest(request)) return unauthorizedAdminResponse();
+  const retired = retiredResponse(request);
+  if (retired) return retired;
 
   const session = getAdminSessionFromRequest(request);
   const adminUserId = normalizeAdminUserId(session?.adminUserId);

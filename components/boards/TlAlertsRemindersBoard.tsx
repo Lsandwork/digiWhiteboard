@@ -7,16 +7,21 @@ import { retainSlowHardRefresh } from "@/lib/tv-hard-refresh";
 import { TlBoardClock, useLaBoardNow } from "@/components/boards/TlBoardClock";
 import {
   currentMedicationPeriodAt,
+  laServiceDate,
   formatLaBoardClock,
   periodLabel
 } from "@/lib/tl-digi-board/medication-windows";
+import { TL_GINGR_SYNC_STALE_MS } from "@/lib/tl-digi-board/constants";
+import { withBrowserSupabase } from "@/lib/supabase/browser";
 import { tlDogPhotoCandidates } from "@/lib/tl-digi-board/animal-photos";
 import { splitMedicationDisplayNotes } from "@/lib/tl-digi-board/medication-notes";
+import type { TlFeedingRecord } from "@/lib/tl-digi-board/gingr-feeding";
 import type {
   TlBoardAdditionalServiceRow,
   TlBoardDisplayState,
   TlBoardMedicationRow,
-  TlDigiBoardSnapshot
+  TlDigiBoardSnapshot,
+  TlGingrMedicationRecord
 } from "@/lib/tl-digi-board/types";
 import {
   didTlBoardRecover,
@@ -52,6 +57,7 @@ type BoardPayload = TlDigiBoardSnapshot & {
     scheduledTime: string;
   }>;
   error?: string;
+  canSync?: boolean;
 };
 
 const FITDOG_LOGO = "/assets/fitdog/fitdog-logo-white.svg";
@@ -61,27 +67,6 @@ const TL_BOARD_LAST_GOOD_KEY = "fitdog-tl-board-last-good";
 const TL_SERVICES_PAGE_INTERVAL_MS = 10_000;
 const TL_SERVICES_PAGE_SIZE_WITH_REMINDERS = 6;
 const TL_SERVICES_PAGE_SIZE_EXPANDED = 14;
-
-function readStoredTlBoard(): BoardPayload | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(TL_BOARD_LAST_GOOD_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as BoardPayload;
-    if (!parsed?.meta) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredTlBoard(payload: BoardPayload) {
-  try {
-    window.localStorage.setItem(TL_BOARD_LAST_GOOD_KEY, JSON.stringify(payload));
-  } catch {
-    // TV browsers can reject storage; in-memory last-good still holds.
-  }
-}
 
 function payloadHasRows(payload: BoardPayload | null) {
   if (!payload) return false;
@@ -132,6 +117,8 @@ function scheduleBadge(row: TlBoardMedicationRow) {
 }
 
 function medicationStatusLabel(row: TlBoardMedicationRow) {
+  if (row.displayStatus === "verification_required") return "VERIFY IN GINGR";
+  if (row.displayStatus === "not_current_period") return "UPCOMING";
   const gingrLabel = row.gingrReportStatusLabel?.trim();
   if (gingrLabel) return gingrLabel.toUpperCase();
   if (row.displayStatus === "overdue") return "NOT ADMINISTERED";
@@ -193,13 +180,10 @@ function DogPhoto({
     () => tlDogPhotoCandidates(animalId, photoUrl),
     [animalId, photoUrl]
   );
-  const [failedSrcs, setFailedSrcs] = useState<string[]>([]);
-
-  useEffect(() => {
-    setFailedSrcs([]);
-  }, [candidates]);
-
-  const src = candidates.find((url) => !failedSrcs.includes(url)) ?? null;
+  const candidateKey = JSON.stringify(candidates);
+  const [failures, setFailures] = useState<{ key: string; urls: string[] } | null>(null);
+  const failedUrls = failures?.key === candidateKey ? failures.urls : [];
+  const src = candidates.find((url) => !failedUrls.includes(url)) ?? null;
 
   if (!src) {
     return (
@@ -217,7 +201,7 @@ function DogPhoto({
       className="tl-table__photo"
       // Each candidate is retired permanently. Tracking only the last failure
       // made the board alternate between two dead URLs forever.
-      onError={() => setFailedSrcs((previous) => (previous.includes(src) ? previous : [...previous, src]))}
+      onError={() => setFailures({ key: candidateKey, urls: [...failedUrls, src] })}
     />
   );
 }
@@ -232,7 +216,7 @@ function MedicationTableRow({ row }: { row: TlBoardMedicationRow }) {
         ? "tl-table__row--needs"
         : row.displayStatus === "refused"
           ? "tl-table__row--overdue"
-          : "tl-table__row--done";
+          : row.displayStatus === "administered" ? "tl-table__row--done" : "";
 
   return (
     <tr className={`tl-table__row ${tone}`}>
@@ -291,6 +275,7 @@ function BoardInner() {
   const now = useLaBoardNow();
   const [snapshot, setSnapshot] = useState<BoardPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [manualSync, setManualSync] = useState(false);
   const [hasResolved, setHasResolved] = useState(false);
   const [retryInSec, setRetryInSec] = useState<number | null>(null);
   const snapshotRef = useRef<BoardPayload | null>(null);
@@ -299,7 +284,7 @@ function BoardInner() {
   const timerRef = useRef<number | null>(null);
   const countdownRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const loadRef = useRef<(force?: boolean) => Promise<void>>(async () => undefined);
+  const loadRef = useRef<() => Promise<void>>(async () => undefined);
 
   const clearTimers = useCallback(() => {
     if (timerRef.current != null) {
@@ -317,7 +302,7 @@ function BoardInner() {
       clearTimers();
       const plan = planTlBoardRefresh({ consecutiveFailures, boardState });
       if (plan.delayMs <= 0) {
-        void loadRef.current(plan.force);
+        void loadRef.current();
         return;
       }
       const dueAt = Date.now() + plan.delayMs;
@@ -330,24 +315,31 @@ function BoardInner() {
         }, 1000);
       }
       timerRef.current = window.setTimeout(() => {
-        void loadRef.current(plan.force);
+        void loadRef.current();
       }, plan.delayMs);
     },
     [clearTimers]
   );
 
   const load = useCallback(
-    async (force = false) => {
-      abortRef.current?.abort();
+    async () => {
+      if (abortRef.current) return;
       const controller = new AbortController();
       abortRef.current = controller;
       const timeoutId = window.setTimeout(() => controller.abort(), TL_BOARD_CLIENT_FETCH_TIMEOUT_MS);
       lastAttemptRef.current = Date.now();
       try {
-        const url = force ? "/api/boards/tl-alerts-reminders?force=1" : "/api/boards/tl-alerts-reminders";
-        const res = await fetch(url, { cache: "no-store", signal: controller.signal });
+        const res = await fetch("/api/boards/tl-alerts-reminders", { cache: "no-store", signal: controller.signal });
         const json = (await res.json().catch(() => ({}))) as BoardPayload;
         if (abortRef.current !== controller) return;
+        if (res.status === 401 || res.status === 403) {
+          snapshotRef.current = null;
+          setSnapshot(null);
+          setError("Team Lead care access required.");
+          setHasResolved(true);
+          clearTimers();
+          return;
+        }
         const payload = json.meta ? json : null;
         if (!payload) {
           throw new Error(json.error || "Failed to load board.");
@@ -367,7 +359,6 @@ function BoardInner() {
         snapshotRef.current = merged;
         setSnapshot(merged);
         setHasResolved(true);
-        if (usable) writeStoredTlBoard(merged);
         if (syncFailed) {
           failCountRef.current += 1;
           setError(merged.meta.lastError || json.error || "Gingr is temporarily unavailable.");
@@ -387,24 +378,14 @@ function BoardInner() {
         const timedOut =
           (err instanceof DOMException && err.name === "AbortError") ||
           (err instanceof Error && (err.name === "AbortError" || /aborted|timed out/i.test(err.message)));
-        if (!payloadHasRows(snapshotRef.current)) {
-          setError(
-            timedOut
-              ? "Board request timed out waiting for Gingr status."
-              : err instanceof Error
-                ? err.message
-                : "Failed to load board."
-          );
-        }
-        if (payloadHasRows(snapshotRef.current)) {
-          castKeeper?.markDataFresh();
-        }
+        setError(timedOut ? "Board request timed out. Check Gingr directly." : "Unable to verify. Check Gingr directly.");
         scheduleNext(snapshotRef.current?.meta.boardState ?? "CONNECTION_ERROR", failCountRef.current);
       } finally {
         window.clearTimeout(timeoutId);
+        if (abortRef.current === controller) abortRef.current = null;
       }
     },
-    [castKeeper, scheduleNext]
+    [castKeeper, clearTimers, scheduleNext]
   );
 
   useEffect(() => {
@@ -412,13 +393,25 @@ function BoardInner() {
   }, [load]);
 
   useEffect(() => {
-    const stored = readStoredTlBoard();
-    if (stored && payloadHasRows(stored)) {
-      snapshotRef.current = stored;
-      setSnapshot(stored);
-      setHasResolved(true);
+    try {
+      window.localStorage.removeItem(TL_BOARD_LAST_GOOD_KEY);
+    } catch {
+      // A blocked storage API does not prevent a fresh authorized read.
     }
-    void loadRef.current(false);
+    const unsubscribe = withBrowserSupabase((client) => {
+      if (!client) return;
+      const channel = client.channel("ruffops-tl-care-sync")
+        .on("broadcast", { event: "refetch" }, () => {
+          // Broadcast is a public hint. The authorized fetch and its regular poll
+          // remain authoritative, even if another subscriber floods the topic.
+          if (Date.now() - (lastAttemptRef.current ?? 0) >= 5_000) void loadRef.current();
+        })
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") void loadRef.current();
+        });
+      return () => { void client.removeChannel(channel); };
+    });
+    void loadRef.current();
 
     function maybeWakeSync() {
       if (
@@ -428,7 +421,7 @@ function BoardInner() {
           boardState: snapshotRef.current?.meta.boardState ?? "INITIAL_LOADING"
         })
       ) {
-        void loadRef.current(true);
+        void loadRef.current();
       }
     }
 
@@ -439,7 +432,7 @@ function BoardInner() {
       maybeWakeSync();
     }
     function onOnline() {
-      void loadRef.current(true);
+      void loadRef.current();
     }
 
     document.addEventListener("visibilitychange", onVisible);
@@ -450,6 +443,7 @@ function BoardInner() {
       abortRef.current?.abort();
       abortRef.current = null;
       clearTimers();
+      unsubscribe?.();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onOnline);
@@ -465,7 +459,7 @@ function BoardInner() {
   const meta = snapshot?.meta;
   const periodText = headerPeriodText(meta?.currentPeriod, now ? currentMedicationPeriodAt(now) : null);
 
-  const headerKind = resolveTlHeaderKind({
+  const headerKind = manualSync || meta?.synchronizing ? "syncing" : error ? "issue" : resolveTlHeaderKind({
     phase,
     boardState: meta?.boardState,
     gingrSyncHealth: meta?.gingrSyncHealth
@@ -480,38 +474,45 @@ function BoardInner() {
           : "tl-sync--issue";
   const syncLabel = headerLabelForKind(headerKind);
 
-  const lastSync = (() => {
-    if (!meta?.lastSuccessfulSyncAt) return headerLastSyncText({ phase, formattedSuccess: null });
-    try {
-      return headerLastSyncText({
-        phase,
-        formattedSuccess: formatLaBoardClock(new Date(meta.lastSuccessfulSyncAt))
-      });
-    } catch {
-      return headerLastSyncText({ phase, formattedSuccess: null });
-    }
-  })();
+  function formatSyncTime(value: string | null | undefined) {
+    const time = Date.parse(value ?? "");
+    return Number.isFinite(time) ? new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "medium"
+    }).format(time) + " PT" : null;
+  }
 
+  const lastSync = headerLastSyncText({ phase, formattedSuccess: formatSyncTime(meta?.lastSuccessfulSyncAt) });
+  const medicationSync = meta?.lastMedicationSyncAt ?? meta?.lastSuccessfulSyncAt;
+  const feeding = snapshot?.feeding;
+  const feedingSync = feeding?.lastSuccessfulSyncAt ?? (feeding?.verified ? feeding.checkedAt : null);
+  const day = now ? laServiceDate(now) : null;
+  const currentRows = snapshot?.current.filter((row) => row.serviceDate === day) ?? [];
+  const lastKnownOverdue = snapshot?.overdue.filter((row) => row.serviceDate === day) ?? [];
+  const clock = now?.getTime() ?? Date.parse(snapshot?.generatedAt ?? "");
+  const isCurrent = (value: string | null | undefined) => {
+    const time = Date.parse(value ?? "");
+    const age = clock - time;
+    return day !== null && age >= 0 && age <= TL_GINGR_SYNC_STALE_MS && laServiceDate(new Date(time)) === day;
+  };
+  const verifiedMedicationData = !error && meta?.medicationsHealth === "ok" && isCurrent(medicationSync);
+  const verifiedFeedingData = feeding?.verified === true && !error && isCurrent(feedingSync) &&
+    feeding.rows.every((row) => row.serviceDate === day);
+  const overdueRows = verifiedMedicationData ? lastKnownOverdue : [];
   const medicationRows = snapshot
     ? [
-        ...snapshot.overdue.filter((row) => row.displayStatus !== "administered"),
-        ...snapshot.current.filter(
-          (row) =>
-            row.displayStatus === "needs_medication" ||
-            row.displayStatus === "overdue" ||
-            row.displayStatus === "prepared" ||
-            row.displayStatus === "refused" ||
-            row.displayStatus === "partially_administered"
+        ...overdueRows,
+        ...currentRows.filter((row) =>
+          verifiedMedicationData && (row.displayStatus === "needs_medication" || row.displayStatus === "prepared")
         )
       ]
     : [];
 
-  const serviceRows = snapshot?.additionalServices ?? [];
+  const serviceRows = snapshot?.additionalServices.filter((row) => row.serviceDate === day) ?? [];
   // Full-width meds when Additional Services are all complete in Gingr (resolved meta only).
   const medicationsFocus = shouldUseMedicationsFocusLayout({
     hasResolved,
     servicesHealth: meta?.servicesHealth,
-    servicesAllClear: Boolean(meta?.servicesAllClear)
+    servicesAllClear: Boolean(meta?.servicesAllClear && !error)
   });
   // Layout from resolved Additional Services only — avoids flash before first payload / last-good.
   const showDailyTeamReminders =
@@ -526,16 +527,47 @@ function BoardInner() {
   const medCard = resolveTlCardKind({
     phase,
     health: meta?.medicationsHealth,
-    allClear: Boolean(meta?.medicationsAllClear),
-    hasRows: medicationRows.length > 0
+    allClear: Boolean(meta?.medicationsAllClear && verifiedMedicationData),
+    hasRows: medicationRows.length > 0 || lastKnownOverdue.length > 0 ||
+      currentRows.some((row) => row.displayStatus !== "administered")
   });
   const serviceCard = resolveTlCardKind({
     phase,
     health: meta?.servicesHealth,
-    allClear: Boolean(meta?.servicesAllClear),
+    allClear: Boolean(meta?.servicesAllClear && !error),
     hasRows: serviceRows.length > 0
   });
-  const overdueCount = summary?.overdue ?? 0;
+  const overdueCount = overdueRows.length;
+  const todayRows = snapshot?.medications.filter((row) => row.serviceDate === day) ?? [];
+  const completedRows = verifiedMedicationData ? todayRows.filter((row) =>
+    row.administrationStatus === "administered" || row.administrationStatus === "owner_administered"
+  ) : [];
+  const exceptions: TlBoardMedicationRow[] = [...lastKnownOverdue, ...currentRows].flatMap((row) => {
+    if (row.displayStatus === "administered") return [];
+    if (row.displayStatus === "refused" || row.displayStatus === "partially_administered" ||
+        row.displayStatus === "verification_required") return [row];
+    return verifiedMedicationData ? [] : [{ ...row, displayStatus: "verification_required" }];
+  });
+  const activeKeys = new Set([...medicationRows, ...exceptions].map(medicationKey));
+  const upcoming = verifiedMedicationData ? todayRows.filter((row) =>
+    !activeKeys.has(medicationKey(row)) && row.administrationStatus === "not_administered"
+  ) : [];
+
+  async function requestSync() {
+    if (manualSync) return;
+    setManualSync(true);
+    try {
+      const response = await fetch("/api/boards/tl-alerts-reminders", {
+        method: "POST", cache: "no-store", signal: AbortSignal.timeout(58_000)
+      });
+      if (!response.ok) throw new Error("Sync unavailable.");
+      await loadRef.current();
+    } catch {
+      setError("Unable to start synchronization. Check Gingr directly.");
+    } finally {
+      setManualSync(false);
+    }
+  }
 
   const retryLabel =
     retryInSec != null && (headerKind === "issue" || headerKind === "stale" || headerKind === "delayed")
@@ -562,29 +594,51 @@ function BoardInner() {
         </div>
         <TlBoardClock now={now} />
         <div className={`tl-board__sync ${syncClass}`}>
-          <p className="tl-board__sync-label">{syncLabel}</p>
+          <p className="tl-board__sync-label" role="status">{syncLabel}</p>
           <p className="tl-board__sync-meta">Last synced: {lastSync}</p>
+          <p className="tl-board__sync-meta">Medication last successful sync: {formatSyncTime(medicationSync) ?? "Unavailable"}</p>
+          <p className="tl-board__sync-meta">Feeding last successful sync: {formatSyncTime(feedingSync) ?? "Unavailable"}</p>
           <p className="tl-board__sync-meta">
             Period {periodText} · America/Los_Angeles
           </p>
+          {snapshot?.canSync ? (
+            <button type="button" onClick={() => void requestSync()} disabled={manualSync || meta?.synchronizing}>
+              Sync now
+            </button>
+          ) : null}
           {retryLabel ? <p className="tl-board__sync-meta tl-board__sync-retry">{retryLabel}</p> : null}
         </div>
       </header>
 
       {meta && !meta.servicesCompletionStatusAvailable && serviceCard !== "checking" && serviceCard !== "error" ? (
         <p className="tl-board__api-note" role="status">
-          One or more additional services could not read completion status from Gingr reservation rows (missing{" "}
-          <code>complete</code> field). Those rows show COMPLETION UNKNOWN and are not treated as incomplete. See{" "}
-          {meta.servicesCompletionAudit?.documentationPath || "docs/tl-digi-board/ADDITIONAL_SERVICES_GINGR.md"}.
+          Some additional service outcomes are unverified. Check their current status in Gingr.
         </p>
       ) : null}
 
       {meta && !meta.administrationStatusAvailable && medCard !== "checking" && medCard !== "error" ? (
         <p className="tl-board__api-note" role="status">
-          Medication schedules are syncing from Gingr, but administration status could not be loaded from Gingr’s
-          Medication Report yet. Doses still must be recorded in Gingr — this board will show ADMINISTERED once report
-          history syncs.
+          Some medication outcomes are unverified. Check the Medication Report in Gingr directly.
         </p>
+      ) : null}
+
+      <section className="tl-panel tl-care-section" aria-label="Feeding responsibilities">
+        <h3>Feeding responsibilities</h3>
+        {verifiedFeedingData ? (
+          feeding.rows.length ? (
+            <ul>
+              {feeding.rows.map((row) => (
+                <li key={JSON.stringify([row.reservationId, row.animalId, row.scheduleId])}>
+                  <strong>{row.dogName}</strong> · {row.period} · {row.statusLabel}
+                </li>
+              ))}
+            </ul>
+          ) : <p>No feeding responsibilities were returned for the checked-in boarding cohort.</p>
+        ) : <p role="alert">FEEDING NOT SYNCHRONIZED — VERIFY IN GINGR</p>}
+      </section>
+
+      {hasResolved && !verifiedMedicationData ? (
+        <p className="tl-board__stale" role="alert">Medication information is unavailable or stale. Verify medication responsibilities in Gingr.</p>
       ) : null}
 
       {headerKind === "stale" && lastSync ? (
@@ -595,7 +649,7 @@ function BoardInner() {
 
       {error && headerKind === "issue" ? <p className="tl-board__error">{error}</p> : null}
 
-      {medicationsFocus && medCard !== "checking" && medCard !== "error" ? (
+      {medicationsFocus && verifiedMedicationData && medCard !== "checking" && medCard !== "error" ? (
         <section className="tl-focus-banner" aria-label="Medication focus reminders">
           <div className="tl-focus-banner__head">
             <p className="tl-focus-banner__eyebrow">Additional Services · All Clear in Gingr</p>
@@ -603,7 +657,7 @@ function BoardInner() {
               Focus on medication{overdueCount > 0 ? ` · ${overdueCount} overdue` : ""}
             </h2>
             <p className="tl-focus-banner__lead">
-              Record every dose in Gingr. Flashing rows mean NOT ADMINISTERED — mark them now.
+              Record medication outcomes in Gingr. Confirm the current status in Gingr before acting.
             </p>
           </div>
           <ul className="tl-focus-banner__list">
@@ -619,71 +673,56 @@ function BoardInner() {
               <span>
                 Remaining <strong>{summary.remaining}</strong>
               </span>
-              <span className={summary.overdue > 0 ? "tl-focus-banner__stat--overdue" : ""}>
-                Overdue <strong>{summary.overdue}</strong>
+              <span className={overdueCount > 0 ? "tl-focus-banner__stat--overdue" : ""}>
+                Verified overdue <strong>{overdueCount}</strong>
               </span>
             </div>
           ) : null}
         </section>
       ) : null}
 
-      {!medicationsFocus && summary && medCard !== "checking" && medCard !== "error" ? (
+      {!medicationsFocus && verifiedMedicationData && summary && medCard !== "checking" && medCard !== "error" ? (
         <section className="tl-board__stats" aria-label="Medication summary">
           <div className="tl-stat">
             <span className="tl-stat__label">Medications Due</span>
             <strong className="tl-stat__value">{summary.due}</strong>
           </div>
           <div className="tl-stat">
-            <span className="tl-stat__label">Completed</span>
-            <strong className="tl-stat__value">{summary.completed}</strong>
+            <span className="tl-stat__label">Completed today</span>
+            <strong className="tl-stat__value">{completedRows.length}</strong>
           </div>
           <div className="tl-stat">
             <span className="tl-stat__label">Remaining</span>
             <strong className="tl-stat__value">{summary.remaining}</strong>
           </div>
-          <div className={`tl-stat ${summary.overdue > 0 ? "tl-stat--overdue" : ""}`}>
-            <span className="tl-stat__label">Overdue</span>
-            <strong className="tl-stat__value">{summary.overdue}</strong>
+          <div className={`tl-stat ${overdueCount > 0 ? "tl-stat--overdue" : ""}`}>
+            <span className="tl-stat__label">Verified overdue</span>
+            <strong className="tl-stat__value">{overdueCount}</strong>
           </div>
         </section>
       ) : null}
 
       <section className={`tl-board__split${medicationsFocus ? " tl-board__split--meds-only" : ""}`}>
         <GingrStatusCard
-          title="Medication Reminders"
-          subtitle={
-            medicationsFocus
-              ? "Full-width focus — mark doses in Gingr. Overdue (NOT ADMINISTERED) rows flash."
-              : "Only shows items not yet completed in Gingr."
-          }
+          title="Medication Responsibilities"
+          subtitle="Source: Gingr medication report. Verify missing or delayed status in Gingr."
           kind={medCard}
           lastSync={lastSync}
           retryLabel={retryLabel}
           errorNoun="medications"
           className={medicationsFocus ? "tl-panel--meds-focus" : undefined}
         >
-          {medicationRows.length ? (
-            <div className="tl-table-wrap">
-              <table className={`tl-table${medicationsFocus ? " tl-table--meds-focus" : ""}`}>
-                <thead>
-                  <tr>
-                    <th>Dog</th>
-                    <th>Lodging</th>
-                    <th>Schedule</th>
-                    <th>Medication</th>
-                    <th>Dosage</th>
-                    <th>Instructions / Notes</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {medicationRows.map((row) => (
-                    <MedicationTableRow key={`${row.gingrMedicationId}-${row.gingrScheduleLabel}`} row={row} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
+          <CareRows title="Immediate Attention" rows={overdueRows} />
+          <CareRows title="Due Now" rows={medicationRows.filter((row) => row.displayStatus !== "overdue")} />
+          <CareRows title="Unresolved Exceptions" rows={exceptions} />
+          <CareRows title="Upcoming Responsibilities" rows={upcoming.map((row) => ({
+            ...row, displayStatus: "not_current_period", evaluatedPeriod: row.scheduleKind === "other_special"
+              ? "pm" : row.scheduleKind, overdueSourcePeriod: null
+          }))} />
+          <CareRows title="Recently Completed" collapsible rows={completedRows.map((row) => ({
+            ...row, displayStatus: "administered", evaluatedPeriod: row.scheduleKind === "other_special"
+              ? "pm" : row.scheduleKind, overdueSourcePeriod: null
+          }))} />
         </GingrStatusCard>
 
         {!medicationsFocus ? (
@@ -750,9 +789,122 @@ function BoardInner() {
           </div>
         ) : null}
       </section>
+      {snapshot?.canSync ? (
+        <>
+          <CareHistory exceptions />
+          <CareHistory />
+          {snapshot.feeding ? <CareHistory kind="feeding" exceptions /> : null}
+          {snapshot.feeding ? <CareHistory kind="feeding" /> : null}
+        </>
+      ) : null}
       </main>
       <TlBoardPushTakeover />
     </>
+  );
+}
+
+function medicationKey(row: TlGingrMedicationRecord) {
+  return JSON.stringify([
+    row.gingrAnimalId, row.gingrReservationId, row.gingrMedicationId, row.serviceDate, row.scheduleKind
+  ]);
+}
+
+function CareHistory({ exceptions = false, kind = "medication" }: {
+  exceptions?: boolean;
+  kind?: "medication" | "feeding";
+}) {
+  const [rows, setRows] = useState<Array<TlGingrMedicationRecord | TlFeedingRecord> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+
+  async function loadPage() {
+    if (loading) return;
+    setLoading(true);
+    setError(false);
+    try {
+      const params = new URLSearchParams({
+        offset: String(rows?.length ?? 0),
+        exceptions: exceptions ? "1" : "0",
+        kind
+      });
+      const response = await fetch("/api/boards/tl-alerts-reminders/history?" + params, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000)
+      });
+      if (!response.ok) throw new Error("Care history unavailable.");
+      const result = await response.json() as { rows: Array<TlGingrMedicationRecord | TlFeedingRecord> };
+      setHasMore(result.rows.length === 50);
+      setRows((previous) => [...(previous ?? []), ...result.rows]);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <details className="tl-panel tl-care-section" onToggle={(event) => {
+      if (event.currentTarget.open && rows === null && !error) void loadPage();
+    }}>
+      <summary>
+        {kind === "feeding"
+          ? exceptions ? "Management Review · Historical Feeding Exceptions" : "Historical Feeding Records"
+          : exceptions ? "Management Review · Historical Medication Exceptions" : "Historical Medication Records"}
+      </summary>
+      {exceptions ? <p className="tl-panel__sub">Verify unresolved historical outcomes in Gingr.</p> : null}
+      {error ? <p role="alert">Care history is unavailable.</p> : null}
+      {rows?.length === 0 ? <p>No records found.</p> : null}
+      {rows?.length ? (
+        <ul>
+          {rows.map((row, index) => "scheduleId" in row ? (
+            <li key={JSON.stringify([row.reservationId, row.animalId, row.scheduleId, row.serviceDate, index])}>
+              <strong>{row.dogName}</strong> · {row.serviceDate} · {row.period}
+              {" · "}{row.statusLabel || row.outcome.replaceAll("_", " ")}
+            </li>
+          ) : (
+            <li key={medicationKey(row) + ":" + index}>
+              <strong>{row.dogName}</strong> · {row.medicationName} · {row.serviceDate} · {row.gingrScheduleLabel}
+              {" · "}{row.gingrReportStatusLabel || row.administrationStatus.replaceAll("_", " ")}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {loading ? <p role="status">Loading care history…</p> : null}
+      {hasMore || error ? (
+        <button type="button" disabled={loading} onClick={() => void loadPage()}>
+          {error ? "Retry" : "Load more"}
+        </button>
+      ) : null}
+    </details>
+  );
+}
+
+function CareRows({ title, rows, collapsible }: {
+  title: string;
+  rows: TlBoardMedicationRow[];
+  collapsible?: boolean;
+}) {
+  if (!rows.length) return null;
+  const table = (
+    <div className="tl-table-wrap">
+      <table className="tl-table">
+        <thead>
+          <tr>
+            <th>Dog</th><th>Lodging</th><th>Schedule</th><th>Medication</th>
+            <th>Dosage</th><th>Instructions / Notes</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => <MedicationTableRow key={medicationKey(row)} row={row} />)}
+        </tbody>
+      </table>
+    </div>
+  );
+  return collapsible ? (
+    <details className="tl-care-section"><summary>{title} ({rows.length})</summary>{table}</details>
+  ) : (
+    <section className="tl-care-section"><h3>{title} ({rows.length})</h3>{table}</section>
   );
 }
 
@@ -814,7 +966,7 @@ function GingrStatusCard({
           {allClearDetail ? <p className="tl-panel__sub">{allClearDetail}</p> : null}
         </div>
       ) : null}
-      {kind === "stale" || kind === "rows" ? (
+      {kind === "stale" || kind === "rows" || kind === "all_clear" ? (
         <>
           {kind === "stale" && lastSync ? (
             <p className="tl-card-state__stale-note">Showing last synced data from {lastSync}</p>

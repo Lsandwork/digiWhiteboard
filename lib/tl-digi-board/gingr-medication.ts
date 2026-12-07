@@ -19,6 +19,8 @@ export type GingrMedicationScheduleDef = {
 export type GingrAnimalMedicationScheduleItem = {
   id: string;
   medication_schedule_id: string;
+  startDate?: string | null;
+  endDate?: string | null;
   medication_notes?: { value?: string | null; value_string?: string | null } | string | null;
   medication_amount?: { value?: string | null; value_string?: string | null } | null;
   medication_type?: { value?: string | null; value_string?: string | null } | null;
@@ -255,6 +257,8 @@ function normalizeScheduleItem(
   return {
     id,
     medication_schedule_id,
+    startDate: readString(row.start_date ?? row.startDate),
+    endDate: readString(row.end_date ?? row.endDate),
     medication_notes: notesObject
       ? (notesObject as GingrAnimalMedicationScheduleItem["medication_notes"])
       : notesText
@@ -363,6 +367,15 @@ export function resolveGingrMedicationInfo(
   };
 }
 
+export function medicationScheduleAppliesOn(item: GingrAnimalMedicationScheduleItem, serviceDate: string): boolean {
+  const start = item.startDate?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  const end = item.endDate?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  if ((item.startDate && !start) || (item.endDate && !end)) {
+    throw new Error("Gingr returned an unrecognized medication schedule date.");
+  }
+  return (!start || start <= serviceDate) && (!end || end >= serviceDate);
+}
+
 export function medicationNameFromItem(item: GingrAnimalMedicationScheduleItem): string {
   return readFieldValue(item.medication_type) ?? "Medication";
 }
@@ -433,13 +446,17 @@ export async function fetchGingrMedicationInfo(animalId: string): Promise<GingrM
   );
 
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    // Do not include request URL (contains key) in error messages.
-    throw new Error(
-      `Gingr get_medication_info ${response.status}: ${text.slice(0, 180) || response.statusText}`
-    );
+    throw new Error("Gingr get_medication_info HTTP " + response.status);
   }
 
-  const json = await response.json();
-  return unwrapMedicationPayload(json);
+  const json: unknown = await response.json();
+  const root = asRecord(json);
+  const result = unwrapMedicationPayload(json);
+  if (!root || root.error || root.status === "error" ||
+      (!Array.isArray(result.medicationSchedules) &&
+        !asRecord(result.animal_medication_schedules) &&
+        !Array.isArray(result.animal_medication_schedules))) {
+    throw new Error("Gingr returned an unrecognized medication schedule response.");
+  }
+  return result;
 }

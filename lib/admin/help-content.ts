@@ -257,12 +257,12 @@ export const HELP_ARTICLES: HelpArticle[] = [
       "team lead"
     ],
     steps: [
-      "Open RuffOps Checklist (Team Leads have it on the sidebar; Managers and Admins open Floor Ops → RuffOps Checklist).",
-      "The list combines today’s yard daily reminders, Walks Board alarms, Gingr medications, Gingr additional services, and live staff alerts into one time-ordered checklist.",
+      "Team reminders and live operational alerts are available from the active Floor Ops tools.",
+      "The list combines today’s yard daily reminders, Team Reminders alarms, Gingr medications, Gingr additional services, and live staff alerts into one time-ordered checklist.",
       "Click a checkbox when the work is done. Everyone on the team sees the same completion, with your name and timestamp.",
       "Medications and additional services still must be completed in Gingr. Use Open in Gingr, then the row follows Gingr. Checking in RuffOps only stamps the shared reminder.",
-      "Walk Check rows complete the Walks Board alarm for everyone. Those cannot be unchecked.",
-      "Dog Handler Check List stays personal and separate. This shared list is the Team Lead / Manager / Admin reminder that sits next to Gingr."
+      "Walk Check rows complete the Team Reminders alarm for everyone. Those cannot be unchecked.",
+      "Team Reminders preserve the existing shared records and completion behavior."
     ],
     tips: [
       "Gingr tracks the operation. RuffOps Checklist is the shared final reminder so nothing is missed while staff work in both systems."
@@ -281,7 +281,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       "Trainer primary: My Shift, Trainer Ops, Trainer Push, Commissions, Floor Ops, Apps, Submit Request, Notifications, Settings, Help.",
       "Groomer primary: My Shift, Grooming Push, Live Preview, Floor Ops, Apps, Submit Request, Notifications, Settings, Help. Ops Command Center is under Floor Ops when your login includes it.",
       "My Shift Needs Attention shows Open Log and Active Issues assigned to you. Today’s additional services come from the Gingr facility calendar (walks, taxi, club food, enrichment, and private training add-ons excluded).",
-      "Floor Ops opens Team Log, Walks Board, and Video Links.",
+      "Floor Ops opens Team Log, Team Reminders, and Video Links.",
       "Apps opens Gingr and Ruffly."
     ],
     audiences: ["staff_ops"]
@@ -294,7 +294,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     keywords: ["daycare", "driver", "hiker", "handler", "menu", "checklist", "write ups"],
     steps: [
       "Primary tabs: My Shift, Floor Ops, Apps, Submit Request, Notifications, Settings, Help.",
-      "Floor Ops opens Team Log, Checklist, Walks Board, photo upload / Media Library, and Write Ups.",
+      "Floor Ops opens Team Log, Team Reminders, and photo upload / Media Library. Write Ups remain in Support.",
       "Apps opens Gingr when you need the business system of record. Driver/Hiker (Transportation) also gets Route Generator there."
     ],
     audiences: ["staff_ops"]
@@ -934,7 +934,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       "On Team Log, use Crossover Log for today’s notes. Assessment dogs: Mark Check Out so they stay on today’s log until the next day.",
       "You can delete only Team Log entries you created.",
       "Trainers: open Commissions (one click) to review package/class earnings, comment, or dispute a row.",
-      "Both roles also have Notifications, Video Links, Walks Board, and Help Center."
+      "Both roles also have Notifications, Video Links, Team Reminders, and Help Center."
     ],
     adminTab: "grooming_push",
     adminBoard: "staff",
@@ -947,15 +947,15 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     id: "dog-handler-basics",
     title: "What can a Dog Handler do?",
-    summary: "Dog Handler, Driver, and Hiker accounts use My Shift, Check List, Walks Board, Staff Whiteboard, and Team Log for yard work.",
+    summary: "Dog Handler, Driver, and Hiker accounts use My Shift, Team Reminders, Staff Whiteboard, and Team Log for yard work.",
     category: "Users & Login",
     keywords: ["dog handler", "daycare", "handler", "walks", "checklist", "team log", "driver", "hiker", "my shift"],
     steps: [
       "Sign in at Fitdog Digi-Board with your assigned email and password.",
       "Primary tabs: My Shift, Floor Ops, Apps, Submit Request, Notifications, Settings, Help.",
-      "Open Floor Ops → Check List for today’s dog-handler daily recurring push notices and mark each one completed.",
+      "Use My Shift and the active Floor Ops tools for today’s operational reminders.",
       "Use the Staff Digital Whiteboard for live check-ins, check-outs, and yard reminders (including grooming catch notices).",
-      "Open Floor Ops → Walks Board when the 2-hour alarm sounds. Update the physical No Plays, Grooming, and Walks Board, check No Plays during the walk, take and upload pictures, then mark complete. This alarm cannot be snoozed.",
+      "Open Floor Ops → Team Reminders when the 2-hour alarm sounds. Update the physical No Plays, Grooming, and Team Reminders boards, check No Plays during the walk, take and upload pictures, then mark complete. This alarm cannot be snoozed.",
       "Open Floor Ops → Team Log → Crossover Log to add or review today’s handoff notes. You can delete only entries you created.",
       "Open Notifications for alerts assigned to you, and Help Center anytime you need a guide.",
       "Dog Handler / Driver / Hiker accounts do not manage Lobby content, admin users, integrations, or global settings."
