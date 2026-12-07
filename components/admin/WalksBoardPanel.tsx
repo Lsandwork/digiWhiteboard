@@ -81,13 +81,13 @@ export function WalksBoardPanel() {
           signal: controller.signal
         });
         const body = (await readResponseJson(response)) as WalkBoardPublicState & { error?: string };
-        if (!response.ok) throw new Error(body.error ?? "Unable to load Walks Board.");
+        if (!response.ok) throw new Error(body.error ?? "Unable to load Team Reminders.");
         setData(body);
         setHasLoaded(true);
         setReconnecting(false);
       } catch (error) {
         if (!hasLoaded) {
-          showToast(error instanceof Error ? error.message : "Unable to load Walks Board.", "error");
+          showToast(error instanceof Error ? error.message : "Unable to load Team Reminders.", "error");
         } else {
           setReconnecting(true);
         }
@@ -219,9 +219,9 @@ export function WalksBoardPanel() {
               <AlarmClock className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="text-2xl font-black admin-text-emphasis sm:text-3xl">Walks Board</h1>
+              <h1 className="text-2xl font-black admin-text-emphasis sm:text-3xl">Team Reminders</h1>
               <p className="mt-1 max-w-2xl text-sm text-admin-muted sm:text-base">
-                Alarm-clock reminder to update the No Plays, Grooming, and Walks Board physical whiteboard — not the
+                Alarm-clock reminder to update the No Plays, Grooming, and Team Reminders physical whiteboard — not the
                 digital board. Every 2 hours, 8:00 AM–7:00 PM Pacific, 7 days a week.
               </p>
             </div>
@@ -258,7 +258,7 @@ export function WalksBoardPanel() {
       </header>
 
       {loading && !hasLoaded ? (
-        <div className="admin-card p-8 text-center text-slate-400">Loading Walks Board…</div>
+        <div className="admin-card p-8 text-center text-slate-400">Loading Team Reminders…</div>
       ) : (
         <article className={`walks-board-card admin-card ${urgencyClass(urgency)}`}>
           <div className="walks-board-card__grid">
