@@ -193,65 +193,26 @@ assert.equal(canEditFrontDeskLogForRole("maintenance"), false, "maintenance cann
 assert.equal(canCreateFrontDeskLogForRole("daycare"), true, "handlers can create team log");
 assert.equal(canEditFrontDeskLogForRole("daycare"), true, "handlers can edit team log");
 
+for (const retiredTab of [
+  "package_group_walks",
+  "ruffops_checklist",
+  "checklist",
+  "shift_handoff",
+  "yard_command",
+  "trainer_ops"
+] as const) {
+  for (const role of ["owner_admin", "manager_admin", "team_leader", "daycare", "trainer", "viewer"] as const) {
+    assert.equal(
+      canAccessAdminTab(accessFromLegacyRole(null, null, role), retiredTab, role, "staff"),
+      false,
+      `${retiredTab} is retired for ${role}`
+    );
+  }
+}
 assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "viewer"), "checklist", "viewer", "staff"),
-  false,
-  "viewer cannot open checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "overnight"), "checklist", "overnight", "staff"),
-  false,
-  "overnight cannot open checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "daycare"), "checklist", "daycare", "staff"),
+  canAccessAdminTab(accessFromLegacyRole(null, null, "team_leader"), "notifications", "team_leader", "staff"),
   true,
-  "handlers can open checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "team_leader"), "checklist", "team_leader", "staff"),
-  true,
-  "team leads can open checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "team_leader"), "ruffops_checklist", "team_leader", "staff"),
-  true,
-  "team leads can open the shared RuffOps Checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "assistant_manager"), "ruffops_checklist", "assistant_manager", "staff"),
-  true,
-  "managers can open the shared RuffOps Checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "manager_admin"), "ruffops_checklist", "manager_admin", "staff"),
-  true,
-  "admins can open the shared RuffOps Checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "owner_admin"), "ruffops_checklist", "owner_admin", "staff"),
-  true,
-  "super admins can open the shared RuffOps Checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "daycare"), "ruffops_checklist", "daycare", "staff"),
-  false,
-  "handlers use the personal Check List, not the shared RuffOps Checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "groomer"), "ruffops_checklist", "groomer", "staff"),
-  false,
-  "groomers cannot open the shared RuffOps Checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "front_desk_coordinator"), "ruffops_checklist", "front_desk_coordinator", "staff"),
-  false,
-  "front desk coordinators cannot open the shared RuffOps Checklist"
-);
-assert.equal(
-  canAccessAdminTab(accessFromLegacyRole(null, null, "team_leader"), "ruffops_checklist", "team_leader", "lobby"),
-  false,
-  "RuffOps Checklist is staff-board only"
+  "global notifications remain available outside Floor Ops"
 );
 assert.equal(
   canAccessAdminTab(accessFromLegacyRole(null, null, "owner_admin"), "reports", "owner_admin", "staff"),
