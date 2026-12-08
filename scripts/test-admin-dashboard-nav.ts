@@ -6,7 +6,7 @@ import {
   parseAdminDashboardSearch,
   parseKnownAdminTab
 } from "../lib/admin/dashboard-nav";
-import { hubLinkHref } from "../lib/admin/super-admin-nav";
+import { hubLinkHref, SUPER_ADMIN_HUBS } from "../lib/admin/super-admin-nav";
 
 const root = process.cwd();
 
@@ -41,6 +41,12 @@ assert.equal(
   hubLinkHref({ kind: "tab", tab: "crossover_communication", label: "Team Log", description: "" }),
   "/admin?board=staff&tab=crossover_communication"
 );
+const teamRemindersLink = SUPER_ADMIN_HUBS.sa_floor_hub.sections
+  .flatMap((section) => section.links)
+  .find((link) => link.kind === "tab" && link.tab === "walks_board");
+assert.ok(teamRemindersLink, "Floor Ops should include the Team Reminders tile");
+assert.equal(teamRemindersLink.label, "Team Reminders");
+assert.equal(hubLinkHref(teamRemindersLink), "/admin?board=staff&tab=walks_board");
 assert.equal(
   hubLinkHref({
     kind: "route",
