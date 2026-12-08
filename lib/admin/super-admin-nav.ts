@@ -95,6 +95,11 @@ export const SUPER_ADMIN_HUBS: Record<(typeof SUPER_ADMIN_HUB_TABS)[number], Sup
         title: "Front desk & floor",
         links: [
           tabLink("crossover_communication", "Team Log", "Team handoff log between shifts."),
+          tabLink(
+            "walks_board",
+            "Team Reminders",
+            "Two-hour checks for the physical No Plays, Grooming, and walk boards."
+          ),
           tabLink("owner_follow_up", "Owner Follow Up", "Owner callbacks and follow-ups."),
           tabLink("active_issues", "Active Issues", "Open floor issues and escalations."),
           tabLink("vip_auto_book", "VIP Auto Book", "VIP clients who always want auto-booking."),
