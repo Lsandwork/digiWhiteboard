@@ -4,6 +4,7 @@ import {
   isAdminRequest,
   unauthorizedAdminResponse
 } from "@/lib/admin/api-auth";
+import { accessFromLegacyRole, canAccessAdminTab } from "@/lib/admin/permissions";
 import { isFullAdminRole } from "@/lib/admin/users";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { isTlGingrKeyConfigured } from "@/lib/tl-digi-board/gingr-auth";
@@ -70,6 +71,14 @@ async function probeDatabase() {
  */
 export async function GET(request: Request) {
   if (!isAdminRequest(request)) return unauthorizedAdminResponse();
+  const session = getEffectiveAdminRole(request);
+  const access = accessFromLegacyRole(null, null, session);
+  if (!canAccessAdminTab(access, "package_group_walks", session, "staff")) {
+    return NextResponse.json(
+      { ok: false, error: "Package Group Walks is no longer available." },
+      { status: 410, headers: NO_STORE }
+    );
+  }
   if (!isFullAdminRole(getEffectiveAdminRole(request))) {
     return NextResponse.json(
       { ok: false, error: "FORBIDDEN", message: "Admin access required." },

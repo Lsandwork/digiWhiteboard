@@ -714,22 +714,31 @@ assert.equal(nameFromEmail(""), "Staff");
 }
 
 /* ------------------------------------------------------------------ *
- * Access control — any authenticated staff user
+ * Access control — retired surface stays hidden for every role
  * ------------------------------------------------------------------ */
 
 assert.ok((ADMIN_TABS as readonly string[]).includes("package_group_walks"));
 {
-  // Nav wiring is asserted from source: importing nav-groups here would create a
-  // circular import with permissions and hit the TAB_LABELS temporal dead zone.
+  // Keep the internal identifier and dashboard renderer for legacy links, but
+  // do not expose the retired tool in any navigation or allow it for any role.
   const nav = source("lib/admin/nav-groups.ts");
   assert.match(nav, /package_group_walks: "Package Group Walks"/);
   assert.match(nav, /"walks_board",\n\s+"package_group_walks",/);
   const superAdminNav = source("lib/admin/super-admin-nav.ts");
-  assert.match(superAdminNav, /tabLink\(\s*"package_group_walks"/);
+  assert.doesNotMatch(superAdminNav, /tabLink\(\s*"package_group_walks"/);
   const dashboard = source("components/admin/AdminDashboard.tsx");
   assert.match(dashboard, /tab === "package_group_walks" \? <PackageGroupWalksPanel \/> : null/);
   // Full-width operational page — no whiteboard preview rail.
   assert.match(dashboard, /"walks_board", "package_group_walks"/);
+
+  const route = source("app/api/admin/package-group-walks/route.ts");
+  assert.match(route, /canAccessAdminTab\(access, "package_group_walks"/);
+  assert.match(route, /Package Group Walks is no longer available\./);
+  assert.equal((route.match(/const retired = retiredResponse\(request\);/g) ?? []).length, 2);
+  assert.match(route, /status: 410/);
+  const diagnostics = source("app/api/admin/package-group-walks/diagnostics/route.ts");
+  assert.match(diagnostics, /canAccessAdminTab\(access, "package_group_walks"/);
+  assert.match(diagnostics, /status: 410/);
 }
 
 for (const role of [
@@ -748,8 +757,8 @@ for (const role of [
 ]) {
   assert.equal(
     canAccessAdminTab(null, "package_group_walks", role, "staff"),
-    true,
-    `${role} must be able to open Package Group Walks`
+    false,
+    `${role} must not be able to open retired Package Group Walks`
   );
 }
 
