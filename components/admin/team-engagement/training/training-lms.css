@@ -1,0 +1,78 @@
+.te-training {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.te-training-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(220px, 280px) 1fr;
+}
+
+@media (max-width: 900px) {
+  .te-training-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.te-training-module-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.te-training-module-btn {
+  width: 100%;
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ro-te-border, #d7dce5) 80%, transparent);
+  background: var(--ro-te-surface, #fff);
+  cursor: pointer;
+}
+
+.te-training-module-btn.is-active {
+  border-color: var(--ro-te-accent, #0f6cbd);
+  box-shadow: 0 0 0 1px var(--ro-te-accent, #0f6cbd);
+}
+
+.te-training-module-btn.is-done {
+  border-left: 3px solid #1a7f37;
+}
+
+.te-training-player video {
+  width: 100%;
+  max-height: 420px;
+  border-radius: 8px;
+  background: #000;
+}
+
+.te-training-player-shell {
+  border: 1px solid color-mix(in srgb, var(--ro-te-border, #d7dce5) 80%, transparent);
+  border-radius: 10px;
+  padding: 1rem;
+  background: var(--ro-te-surface, #fff);
+}
+
+.te-training-notice {
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.te-training-mgmt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.te-training-mgmt-table th,
+.te-training-mgmt-table td {
+  border-bottom: 1px solid #e5e9f0;
+  padding: 0.5rem 0.35rem;
+  text-align: left;
+  vertical-align: top;
+}

@@ -16,6 +16,7 @@ import {
 import { COMMUNITY_GUIDELINE } from "@/lib/team-engagement/community-content";
 import { PACK_GRAPHICS } from "@/lib/team-engagement/pack-assets";
 import { PackAssetImage } from "@/components/admin/team-engagement/pack/PackAssetImage";
+import TrainingTabLazy from "@/components/admin/team-engagement/training/TrainingTabLazy";
 
 type BarkOutItem = {
   id: string;
@@ -120,10 +121,11 @@ type HomePayload = {
   participation: { minMessageLength: number };
 };
 
-type PackSection = "pack" | "bark_outs" | "milestones" | "goals" | "fun" | "voice" | "pulse" | "ideas";
+type PackSection = "pack" | "bark_outs" | "milestones" | "goals" | "fun" | "voice" | "pulse" | "ideas" | "training";
 
 const NAV: { id: PackSection; label: string }[] = [
   { id: "pack", label: "The Pack" },
+  { id: "training", label: "Training" },
   { id: "bark_outs", label: "Bark Outs" },
   { id: "milestones", label: "Milestones & Celebrations" },
   { id: "goals", label: "Pack Goals" },
@@ -1507,6 +1509,8 @@ export default function PackExperience() {
           </section>
         )
       ) : null}
+      {section === "training" ? <TrainingTabLazy /> : null}
+
       {section === "ideas" ? (
         pack.sectionStatus.ideas?.ready ? (
           <section className="pack-card">

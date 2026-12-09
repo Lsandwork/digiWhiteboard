@@ -163,6 +163,7 @@ export const LEADERSHIP_VIEW_RULES = {
   pack_ideas_admin: { permission: "engagement.manage_team" },
   pack_milestones_admin: { permission: "engagement.manage_team" },
   template_library_admin: { permission: "engagement.manage_team" },
+  training_lms_admin: { permission: "engagement.manage_team" },
   voice_survey_results: { permission: "engagement.manage_team" }
 } as const satisfies Record<string, ViewRule>;
 export type LeadershipView = keyof typeof LEADERSHIP_VIEW_RULES;
@@ -317,7 +318,8 @@ export type EngagementSectionId =
   | "fun_zone_admin"
   | "pack_ideas_admin"
   | "pack_milestones_admin"
-  | "template_library_admin";
+  | "template_library_admin"
+  | "training_lms_admin";
 
 export type EngagementNavItem = {
   id: EngagementSectionId;
@@ -363,7 +365,8 @@ const MANAGEMENT_NAV: EngagementNavGroup[] = [
       item("fun_zone_admin", "Fun Zone", "check", "fun_zone_admin"),
       item("pack_ideas_admin", "Ideas for the Pack", "feedback", "pack_ideas_admin"),
       item("pack_milestones_admin", "Milestones", "calendar-shift", "pack_milestones_admin"),
-      item("template_library_admin", "Template Library", "programs", "template_library_admin")
+      item("template_library_admin", "Template Library", "programs", "template_library_admin"),
+      item("training_lms_admin", "Training LMS", "development", "training_lms_admin")
     ]
   }
 ];
@@ -399,7 +402,8 @@ const ADMIN_NAV: EngagementNavGroup[] = [
       item("fun_zone_admin", "Fun Zone", "check", "fun_zone_admin"),
       item("pack_ideas_admin", "Ideas for the Pack", "feedback", "pack_ideas_admin"),
       item("pack_milestones_admin", "Milestones", "calendar-shift", "pack_milestones_admin"),
-      item("template_library_admin", "Template Library", "programs", "template_library_admin")
+      item("template_library_admin", "Template Library", "programs", "template_library_admin"),
+      item("training_lms_admin", "Training LMS", "development", "training_lms_admin")
     ]
   }
 ];
@@ -450,7 +454,8 @@ const SUPER_ADMIN_NAV: EngagementNavGroup[] = [
       item("fun_zone_admin", "Fun Zone", "check", "fun_zone_admin"),
       item("pack_ideas_admin", "Ideas for the Pack", "feedback", "pack_ideas_admin"),
       item("pack_milestones_admin", "Milestones", "calendar-shift", "pack_milestones_admin"),
-      item("template_library_admin", "Template Library", "programs", "template_library_admin")
+      item("template_library_admin", "Template Library", "programs", "template_library_admin"),
+      item("training_lms_admin", "Training LMS", "development", "training_lms_admin")
     ]
   }
 ];

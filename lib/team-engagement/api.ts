@@ -304,6 +304,8 @@ export async function runLeadershipView(ctx: ServiceContext, view: LeadershipVie
       return milestonesView(ctx);
     case "template_library_admin":
       return templateLibraryView(ctx, params);
+    case "training_lms_admin":
+      return { clientManaged: true, migration: "125_training_lms" };
     case "voice_survey_results":
       return voiceSurveyResults(ctx, params);
   }
