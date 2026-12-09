@@ -23,6 +23,7 @@ import {
   headerLabelForKind,
   headerLastSyncText,
   headerPeriodText,
+  legacyMedicationQueue,
   mergeTlBoardClientPayload,
   planTlBoardRefresh,
   resolveTlCardKind,
@@ -225,7 +226,7 @@ function DogPhoto({
 function MedicationTableRow({ row }: { row: TlBoardMedicationRow }) {
   const tone =
     row.displayStatus === "overdue"
-      ? "tl-table__row--overdue tl-table__row--overdue-flash"
+      ? "tl-table__row--overdue"
       : row.displayStatus === "needs_medication" ||
           row.displayStatus === "prepared" ||
           row.displayStatus === "partially_administered"
@@ -485,13 +486,19 @@ function BoardInner() {
     try {
       return headerLastSyncText({
         phase,
-        formattedSuccess: formatLaBoardClock(new Date(meta.lastSuccessfulSyncAt))
+        formattedSuccess: new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "short"
+        }).format(new Date(meta.lastSuccessfulSyncAt)) + " PT"
       });
     } catch {
       return headerLastSyncText({ phase, formattedSuccess: null });
     }
   })();
 
+  const medicationQueue = legacyMedicationQueue(
+    now, meta, [...(snapshot?.overdue ?? []), ...(snapshot?.current ?? [])], Boolean(error), snapshot?.medications
+  );
+  const verifiedRows = new Set(medicationQueue.rows);
   const medicationRows = snapshot
     ? [
         ...snapshot.overdue.filter((row) => row.displayStatus !== "administered"),
@@ -503,7 +510,7 @@ function BoardInner() {
             row.displayStatus === "refused" ||
             row.displayStatus === "partially_administered"
         )
-      ]
+      ].filter((row) => verifiedRows.has(row))
     : [];
 
   const serviceRows = snapshot?.additionalServices ?? [];
@@ -525,8 +532,8 @@ function BoardInner() {
     (!showDailyTeamReminders && serviceRows.length >= 8);
   const medCard = resolveTlCardKind({
     phase,
-    health: meta?.medicationsHealth,
-    allClear: Boolean(meta?.medicationsAllClear),
+    health: medicationQueue.complete ? meta?.medicationsHealth : "stale",
+    allClear: Boolean(meta?.medicationsAllClear && medicationQueue.complete),
     hasRows: medicationRows.length > 0
   });
   const serviceCard = resolveTlCardKind({
@@ -535,7 +542,7 @@ function BoardInner() {
     allClear: Boolean(meta?.servicesAllClear),
     hasRows: serviceRows.length > 0
   });
-  const overdueCount = summary?.overdue ?? 0;
+  const overdueCount = medicationRows.filter((row) => row.displayStatus === "overdue").length;
 
   const retryLabel =
     retryInSec != null && (headerKind === "issue" || headerKind === "stale" || headerKind === "delayed")
@@ -587,6 +594,14 @@ function BoardInner() {
         </p>
       ) : null}
 
+      <p className="tl-board__api-note" role="alert">FEEDING NOT SYNCHRONIZED — VERIFY IN GINGR</p>
+      {hasResolved && !medicationQueue.complete ? (
+        <p className="tl-board__stale" role="alert">
+          Medication data is stale or unverified. Last successful sync {lastSync || "unknown"}. Verify the complete
+          medication list and unresolved historical exceptions in Gingr before acting.
+        </p>
+      ) : null}
+
       {headerKind === "stale" && lastSync ? (
         <p className="tl-board__stale" role="alert">
           Showing last synced data from {lastSync}
@@ -595,7 +610,7 @@ function BoardInner() {
 
       {error && headerKind === "issue" ? <p className="tl-board__error">{error}</p> : null}
 
-      {medicationsFocus && medCard !== "checking" && medCard !== "error" ? (
+      {medicationsFocus && medicationQueue.complete && medCard !== "checking" && medCard !== "error" ? (
         <section className="tl-focus-banner" aria-label="Medication focus reminders">
           <div className="tl-focus-banner__head">
             <p className="tl-focus-banner__eyebrow">Additional Services · All Clear in Gingr</p>
@@ -603,7 +618,7 @@ function BoardInner() {
               Focus on medication{overdueCount > 0 ? ` · ${overdueCount} overdue` : ""}
             </h2>
             <p className="tl-focus-banner__lead">
-              Record every dose in Gingr. Flashing rows mean NOT ADMINISTERED — mark them now.
+              Verify the current medication status in Gingr before acting.
             </p>
           </div>
           <ul className="tl-focus-banner__list">
@@ -627,7 +642,7 @@ function BoardInner() {
         </section>
       ) : null}
 
-      {!medicationsFocus && summary && medCard !== "checking" && medCard !== "error" ? (
+      {!medicationsFocus && medicationQueue.complete && summary && medCard !== "checking" && medCard !== "error" ? (
         <section className="tl-board__stats" aria-label="Medication summary">
           <div className="tl-stat">
             <span className="tl-stat__label">Medications Due</span>
@@ -653,8 +668,8 @@ function BoardInner() {
           title="Medication Reminders"
           subtitle={
             medicationsFocus
-              ? "Full-width focus — mark doses in Gingr. Overdue (NOT ADMINISTERED) rows flash."
-              : "Only shows items not yet completed in Gingr."
+              ? "Verify medication responsibilities in Gingr before acting."
+              : "Shows current rows with a recognized Gingr status. Verify care in Gingr."
           }
           kind={medCard}
           lastSync={lastSync}
