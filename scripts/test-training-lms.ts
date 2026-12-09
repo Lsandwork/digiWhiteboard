@@ -272,4 +272,24 @@ const packSource = readFileSync(
 assert.ok(packSource.includes("TrainingTabLazy"));
 assert.ok(packSource.includes('section === "training"'));
 
-console.log("test-training-lms: ok (28 areas)");
+// 29. Management UI uploads to the private signed URL and persists the path on the module.
+const managementUi = readFileSync(
+  join(process.cwd(), "components/admin/team-engagement/training/TrainingManagementPanel.tsx"),
+  "utf8"
+);
+assert.match(managementUi, /type="file"/);
+assert.match(managementUi, /action: "prepare_upload"/);
+assert.match(managementUi, /method: "PUT"/);
+assert.match(managementUi, /videoStoragePath: draft\.videoStoragePath/);
+assert.match(managementUi, /signed_upload_url/);
+assert.match(managementUi, /Upload a training video before publishing this module/);
+const trainingService = readFileSync(join(process.cwd(), "lib/training-lms/service.ts"), "utf8");
+assert.match(trainingService, /patch\.status === "published" && !patch\.video_storage_path/);
+const teamEngagementManagementUi = readFileSync(
+  join(process.cwd(), "components/admin/team-engagement/TeamEngagementPanel.tsx"),
+  "utf8"
+);
+assert.match(teamEngagementManagementUi, /dynamic\(/);
+assert.match(teamEngagementManagementUi, /import\("@\/components\/admin\/team-engagement\/training\/TrainingManagementPanel"\)/);
+
+console.log("test-training-lms: ok (29 areas)");

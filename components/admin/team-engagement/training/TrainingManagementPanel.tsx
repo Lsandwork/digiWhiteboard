@@ -20,6 +20,11 @@ type ManagePayload = {
   }>;
 };
 
+type TrainingUploadTarget = {
+  storage_path?: string;
+  signed_upload_url?: string;
+};
+
 const EMPTY_DRAFT = {
   title: "",
   slug: "",
@@ -28,7 +33,9 @@ const EMPTY_DRAFT = {
   durationSeconds: 0,
   required: true,
   targetRoles: "",
-  targetDepartments: ""
+  targetDepartments: "",
+  videoStoragePath: "",
+  videoMimeType: ""
 };
 
 export default function TrainingManagementPanel() {
@@ -36,6 +43,7 @@ export default function TrainingManagementPanel() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [draft, setDraft] = useState({ ...EMPTY_DRAFT, categoryId: "" });
+  const [uploadingVideo, setUploadingVideo] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -53,6 +61,10 @@ export default function TrainingManagementPanel() {
 
   async function saveModule() {
     setMessage(null);
+    if (draft.status === "published" && !draft.videoStoragePath) {
+      setMessage("Upload a training video before publishing this module.");
+      return;
+    }
     try {
       const { ok, body } = await fetchAdminJson<{ error?: string }>("/api/admin/training-lms", {
         method: "POST",
@@ -73,7 +85,9 @@ export default function TrainingManagementPanel() {
           targetDepartments: draft.targetDepartments
             .split(",")
             .map((v) => v.trim())
-            .filter(Boolean)
+            .filter(Boolean),
+          videoStoragePath: draft.videoStoragePath || null,
+          videoMimeType: draft.videoMimeType || null
         })
       });
       if (!ok) throw new Error(body.error ?? "Save failed.");
@@ -82,6 +96,60 @@ export default function TrainingManagementPanel() {
       await load();
     } catch (err) {
       setMessage(humanizeUnknownError(err, "Save failed."));
+    }
+  }
+
+  async function uploadVideo(file: File) {
+    setMessage(null);
+    const mimeType = file.type.toLowerCase() || "video/mp4";
+    if (!mimeType.startsWith("video/")) {
+      setMessage("Choose a video file.");
+      return;
+    }
+    if (!file.size || file.size > 250 * 1024 * 1024) {
+      setMessage("Choose a video file that is no larger than 250MB.");
+      return;
+    }
+
+    setUploadingVideo(true);
+    try {
+      const { ok, body } = await fetchAdminJson<{ upload?: TrainingUploadTarget; error?: string }>(
+        "/api/admin/training-lms",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "prepare_upload",
+            fileName: file.name,
+            mimeType,
+            fileSize: file.size,
+            kind: "video"
+          })
+        }
+      );
+      const target = body.upload;
+      if (!ok || !target?.signed_upload_url || !target.storage_path) {
+        throw new Error(body.error ?? "Unable to prepare video upload.");
+      }
+
+      const response = await fetch(target.signed_upload_url, {
+        method: "PUT",
+        headers: { "Content-Type": mimeType },
+        body: file
+      });
+      if (!response.ok) throw new Error(`Video upload failed (${response.status}).`);
+
+      setDraft((current) => ({
+        ...current,
+        videoStoragePath: target.storage_path!,
+        videoMimeType: mimeType,
+        title: current.title || file.name.replace(/\.[^.]+$/, "")
+      }));
+      setMessage("Video uploaded to private storage. Save the module to attach it.");
+    } catch (uploadError) {
+      setMessage(humanizeUnknownError(uploadError, "Video upload failed."));
+    } finally {
+      setUploadingVideo(false);
     }
   }
 
@@ -160,8 +228,29 @@ export default function TrainingManagementPanel() {
               onChange={(e) => setDraft((d) => ({ ...d, targetDepartments: e.target.value }))}
             />
           </label>
+          <label className="text-sm md:col-span-2">
+            Training video (MP4, WebM, or MOV; up to 250MB)
+            <input
+              className="admin-input w-full"
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              disabled={uploadingVideo}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void uploadVideo(file);
+              }}
+            />
+            <span className="admin-muted block mt-1">
+              {uploadingVideo
+                ? "Uploading video…"
+                : draft.videoStoragePath
+                  ? "Video uploaded and ready to attach when you save this module."
+                  : "Upload a private video before publishing the module."}
+            </span>
+          </label>
         </div>
-        <button type="button" className="admin-btn mt-3" onClick={() => void saveModule()}>
+        <button type="button" className="admin-btn mt-3" disabled={uploadingVideo} onClick={() => void saveModule()}>
           Save module
         </button>
         {message ? <p className="text-sm mt-2">{message}</p> : null}

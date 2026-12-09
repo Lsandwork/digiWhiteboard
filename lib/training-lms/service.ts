@@ -479,6 +479,9 @@ export async function trainingSaveModule(
         : null
   };
   if (!patch.title) throw new Error("Title is required.");
+  if (patch.status === "published" && !patch.video_storage_path) {
+    throw new Error("Upload a training video before publishing this module.");
+  }
 
   if (id) {
     const { data, error } = await db.from("training_lms_modules").update(patch).eq("id", id).select("*").single();
