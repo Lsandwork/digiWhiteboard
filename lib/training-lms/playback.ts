@@ -1,6 +1,7 @@
 import {
   TRAINING_CHECKPOINT_INTERVAL_SECONDS,
   TRAINING_DEFAULT_MIN_WATCH_RATIO,
+  TRAINING_MAX_IDLE_BEFORE_TIGHT_SEEK_SECONDS,
   TRAINING_MAX_SEEK_SLACK_SECONDS
 } from "@/lib/training-lms/constants";
 
@@ -14,6 +15,7 @@ export type SessionPlaybackState = {
   maxVerifiedPositionSeconds: number;
   lastCheckpointPositionSeconds: number;
   lastCheckpointAt: Date | null;
+  lastCheckpointWasPlaying: boolean;
   checkpointCount: number;
   playingCheckpointCount: number;
 };
@@ -28,6 +30,8 @@ export class TrainingPlaybackError extends Error {
       | "inactive_playback"
       | "insufficient_watch"
       | "already_completed"
+      | "content_changed"
+      | "session_conflict"
   ) {
     super(message);
     this.name = "TrainingPlaybackError";
@@ -41,10 +45,24 @@ function finitePosition(value: number) {
   return value;
 }
 
+function checkpointBucket(positionSeconds: number) {
+  return Math.floor(positionSeconds / TRAINING_CHECKPOINT_INTERVAL_SECONDS);
+}
+
+/** Replayed or duplicate client reports in the same interval must not inflate playing checkpoint counts. */
+export function isReplayCheckpoint(state: SessionPlaybackState, input: CheckpointInput, now: Date) {
+  if (!input.isPlaying || !state.lastCheckpointAt || !state.lastCheckpointWasPlaying) return false;
+  const elapsed = (now.getTime() - state.lastCheckpointAt.getTime()) / 1000;
+  if (elapsed > TRAINING_CHECKPOINT_INTERVAL_SECONDS + TRAINING_MAX_SEEK_SLACK_SECONDS) return false;
+  const sameBucket = checkpointBucket(input.positionSeconds) === checkpointBucket(state.lastCheckpointPositionSeconds);
+  const samePosition = Math.abs(input.positionSeconds - state.lastCheckpointPositionSeconds) <= TRAINING_MAX_SEEK_SLACK_SECONDS;
+  return sameBucket && samePosition;
+}
+
 /**
  * Validates a client checkpoint against server state. Checkpoints while paused may only
  * report positions at or behind the verified watermark (rewind). Active playback may
- * advance in small steps — not large forward seeks.
+ * advance in bounded steps — not large forward seeks (including after long idle gaps).
  */
 export function applyCheckpoint(
   state: SessionPlaybackState,
@@ -60,6 +78,14 @@ export function applyCheckpoint(
     throw new TrainingPlaybackError("Position is past the end of this training video.", "invalid_position");
   }
 
+  if (isReplayCheckpoint(state, input, now)) {
+    return {
+      ...state,
+      lastCheckpointAt: now,
+      lastCheckpointWasPlaying: input.isPlaying
+    };
+  }
+
   const maxVerified = state.maxVerifiedPositionSeconds;
   if (!input.isPlaying) {
     if (position > maxVerified + TRAINING_MAX_SEEK_SLACK_SECONDS) {
@@ -69,6 +95,7 @@ export function applyCheckpoint(
       ...state,
       lastCheckpointAt: now,
       lastCheckpointPositionSeconds: Math.min(position, maxVerified),
+      lastCheckpointWasPlaying: false,
       checkpointCount: state.checkpointCount + 1
     };
   }
@@ -76,7 +103,12 @@ export function applyCheckpoint(
   let allowedAdvance = TRAINING_MAX_SEEK_SLACK_SECONDS;
   if (state.lastCheckpointAt) {
     const elapsed = (now.getTime() - state.lastCheckpointAt.getTime()) / 1000;
-    allowedAdvance = Math.max(allowedAdvance, elapsed + TRAINING_MAX_SEEK_SLACK_SECONDS);
+    const continuousCap = TRAINING_CHECKPOINT_INTERVAL_SECONDS + TRAINING_MAX_SEEK_SLACK_SECONDS;
+    if (elapsed > TRAINING_MAX_IDLE_BEFORE_TIGHT_SEEK_SECONDS) {
+      allowedAdvance = TRAINING_MAX_SEEK_SLACK_SECONDS;
+    } else {
+      allowedAdvance = Math.min(elapsed + TRAINING_MAX_SEEK_SLACK_SECONDS, continuousCap);
+    }
   }
   const ceiling = maxVerified + allowedAdvance;
   if (position > ceiling) {
@@ -88,8 +120,23 @@ export function applyCheckpoint(
     maxVerifiedPositionSeconds: nextMax,
     lastCheckpointPositionSeconds: position,
     lastCheckpointAt: now,
+    lastCheckpointWasPlaying: true,
     checkpointCount: state.checkpointCount + 1,
     playingCheckpointCount: state.playingCheckpointCount + 1
+  };
+}
+
+export function mergeConcurrentCheckpointWinner(
+  prior: SessionPlaybackState,
+  contender: SessionPlaybackState
+): SessionPlaybackState {
+  return {
+    maxVerifiedPositionSeconds: Math.max(prior.maxVerifiedPositionSeconds, contender.maxVerifiedPositionSeconds),
+    lastCheckpointPositionSeconds: contender.lastCheckpointPositionSeconds,
+    lastCheckpointAt: contender.lastCheckpointAt,
+    lastCheckpointWasPlaying: contender.lastCheckpointWasPlaying,
+    checkpointCount: Math.max(prior.checkpointCount, contender.checkpointCount),
+    playingCheckpointCount: Math.max(prior.playingCheckpointCount, contender.playingCheckpointCount)
   };
 }
 
@@ -126,4 +173,14 @@ export function rejectEndedOnlyCompletion() {
     "Training completes only after verified watch time. Keep playing until checkpoints finish.",
     "inactive_playback"
   );
+}
+
+export function assertModuleContentAnchor(stored: string, current: string) {
+  if (!stored) return;
+  if (stored !== current) {
+    throw new TrainingPlaybackError(
+      "This training video was updated after you started. Reload the module and start again.",
+      "content_changed"
+    );
+  }
 }

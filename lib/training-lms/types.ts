@@ -40,6 +40,7 @@ export type TrainingSessionRow = {
   last_checkpoint_position_seconds: number;
   checkpoint_count: number;
   playing_checkpoint_count: number;
+  module_content_anchor: string;
   completed_at: string | null;
 };
 

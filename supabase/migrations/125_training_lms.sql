@@ -52,6 +52,7 @@ create table if not exists public.training_lms_playback_sessions (
   last_checkpoint_position_seconds numeric(10, 2) not null default 0,
   checkpoint_count integer not null default 0 check (checkpoint_count >= 0),
   playing_checkpoint_count integer not null default 0 check (playing_checkpoint_count >= 0),
+  module_content_anchor text not null default '' check (char_length(module_content_anchor) <= 64),
   completed_at timestamptz,
   unique (admin_user_id, module_id)
 );
@@ -107,8 +108,7 @@ begin
     'training_lms_modules',
     'training_lms_playback_sessions',
     'training_lms_completions',
-    'training_lms_activity_events',
-    'staff_training_lesson_progress'
+    'training_lms_activity_events'
   ] loop
     execute format('alter table public.%I enable row level security', v_table);
     execute format('drop policy if exists "No public access" on public.%I', v_table);

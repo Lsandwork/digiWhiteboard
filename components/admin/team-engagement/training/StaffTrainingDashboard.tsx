@@ -193,8 +193,9 @@ export default function StaffTrainingDashboard() {
                 />
               ) : (
                 <p className="te-training-notice">
-                  Video will appear here when management publishes a module with an uploaded file (delivered via signed
-                  URL, not through the Worker).
+                  Video will appear here when management publishes a module with a file in private Supabase Storage (
+                  <code>photo-uploads</code>). Your browser loads a short-lived signed URL; bytes do not pass through
+                  the Worker.
                 </p>
               )}
               <div className="flex flex-wrap gap-2 mt-3">

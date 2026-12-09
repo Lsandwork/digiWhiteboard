@@ -48,7 +48,7 @@ export async function createTrainingSignedUpload(options: {
   };
 }
 
-/** Playback and posters are delivered via signed URLs — not streamed through the primary Worker. */
+/** Playback uses short-lived Supabase Storage signed URLs (`PHOTO_UPLOAD_BUCKET`); bytes do not pass through the Worker. */
 export async function createTrainingSignedPlaybackUrl(storagePath: string | null | undefined) {
   if (!storagePath) return null;
   const supabase = getServiceSupabase();
@@ -61,4 +61,18 @@ export async function createTrainingSignedPlaybackUrl(storagePath: string | null
 
 export function trainingContentFingerprint(parts: string[]) {
   return createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 32);
+}
+
+export function moduleContentAnchor(module: {
+  video_storage_path: string | null;
+  duration_seconds: number;
+  min_watch_ratio: number;
+  updated_at: string;
+}) {
+  return trainingContentFingerprint([
+    module.video_storage_path ?? "",
+    String(module.duration_seconds),
+    String(module.min_watch_ratio),
+    module.updated_at
+  ]);
 }

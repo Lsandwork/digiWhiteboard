@@ -1,9 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchPersonalStaffEmailNotification } from "@/lib/staff/admin-ops";
-import { TRAINING_CHECKPOINT_INTERVAL_SECONDS, TRAINING_LIST_PAGE_SIZE } from "@/lib/training-lms/constants";
+import {
+  TRAINING_CHECKPOINT_INTERVAL_SECONDS,
+  TRAINING_LIST_PAGE_SIZE,
+  TRAINING_MAX_SEEK_SLACK_SECONDS
+} from "@/lib/training-lms/constants";
 import {
   applyCheckpoint,
+  assertModuleContentAnchor,
   canCompleteTraining,
+  isReplayCheckpoint,
+  mergeConcurrentCheckpointWinner,
   TrainingPlaybackError,
   type SessionPlaybackState
 } from "@/lib/training-lms/playback";
@@ -12,7 +19,12 @@ import {
   canManageTrainingLms,
   moduleMatchesAssignee
 } from "@/lib/training-lms/permissions";
-import { createTrainingSignedPlaybackUrl, createTrainingSignedUpload, trainingContentFingerprint } from "@/lib/training-lms/storage";
+import {
+  createTrainingSignedPlaybackUrl,
+  createTrainingSignedUpload,
+  moduleContentAnchor,
+  trainingContentFingerprint
+} from "@/lib/training-lms/storage";
 import type { TrainingModuleRow, TrainingSessionRow } from "@/lib/training-lms/types";
 import type { EngagementActor } from "@/lib/team-engagement/types";
 
@@ -53,8 +65,66 @@ function mapSession(row: Record<string, unknown>): TrainingSessionRow {
     last_checkpoint_position_seconds: Number(row.last_checkpoint_position_seconds ?? 0),
     checkpoint_count: Number(row.checkpoint_count ?? 0),
     playing_checkpoint_count: Number(row.playing_checkpoint_count ?? 0),
+    module_content_anchor: String(row.module_content_anchor ?? ""),
     completed_at: row.completed_at ? String(row.completed_at) : null
   };
+}
+
+function sessionPlaybackState(session: TrainingSessionRow): SessionPlaybackState {
+  return {
+    maxVerifiedPositionSeconds: session.max_verified_position_seconds,
+    lastCheckpointPositionSeconds: session.last_checkpoint_position_seconds,
+    lastCheckpointAt: session.last_checkpoint_at ? new Date(session.last_checkpoint_at) : null,
+    lastCheckpointWasPlaying:
+      session.last_checkpoint_position_seconds + TRAINING_MAX_SEEK_SLACK_SECONDS >= session.max_verified_position_seconds,
+    checkpointCount: session.checkpoint_count,
+    playingCheckpointCount: session.playing_checkpoint_count
+  };
+}
+
+async function persistCheckpoint(
+  db: Db,
+  session: TrainingSessionRow,
+  next: SessionPlaybackState,
+  now: Date
+): Promise<TrainingSessionRow> {
+  const patch = {
+    max_verified_position_seconds: next.maxVerifiedPositionSeconds,
+    last_checkpoint_position_seconds: next.lastCheckpointPositionSeconds,
+    last_checkpoint_at: next.lastCheckpointAt?.toISOString() ?? null,
+    checkpoint_count: next.checkpointCount,
+    playing_checkpoint_count: next.playingCheckpointCount,
+    updated_at: now.toISOString()
+  };
+  const { data, error } = await db
+    .from("training_lms_playback_sessions")
+    .update(patch)
+    .eq("id", session.id)
+    .eq("max_verified_position_seconds", session.max_verified_position_seconds)
+    .eq("checkpoint_count", session.checkpoint_count)
+    .select("*")
+    .maybeSingle();
+  if (error) throw error;
+  if (data) return mapSession(data as Record<string, unknown>);
+
+  const latest = await getSession(db, session.admin_user_id, session.module_id);
+  if (!latest) throw new TrainingPlaybackError("Training session was lost. Start again.", "session_conflict");
+  const merged = mergeConcurrentCheckpointWinner(sessionPlaybackState(latest), next);
+  const { data: retry, error: retryError } = await db
+    .from("training_lms_playback_sessions")
+    .update({
+      ...patch,
+      max_verified_position_seconds: merged.maxVerifiedPositionSeconds,
+      checkpoint_count: merged.checkpointCount,
+      playing_checkpoint_count: merged.playingCheckpointCount
+    })
+    .eq("id", latest.id)
+    .select("*")
+    .single();
+  if (retryError || !retry) {
+    throw new TrainingPlaybackError("Could not save checkpoint. Try again.", "session_conflict");
+  }
+  return mapSession(retry as Record<string, unknown>);
 }
 
 async function storageReady(db: Db) {
@@ -202,18 +272,23 @@ export async function trainingStartSession(db: Db, actor: EngagementActor, modul
   const existing = await getCompletion(db, actor.userId, moduleId);
   if (existing) throw new TrainingPlaybackError("You already completed this training.", "already_completed");
 
+  const anchor = moduleContentAnchor(module);
+  const prior = await getSession(db, actor.userId, moduleId);
   const now = new Date().toISOString();
+  if (prior) {
+    assertModuleContentAnchor(prior.module_content_anchor, anchor);
+    return { session: prior, module: await attachPlaybackUrls(module) };
+  }
+
   const { data, error } = await db
     .from("training_lms_playback_sessions")
-    .upsert(
-      {
-        admin_user_id: actor.userId,
-        module_id: moduleId,
-        started_at: now,
-        updated_at: now
-      },
-      { onConflict: "admin_user_id,module_id" }
-    )
+    .insert({
+      admin_user_id: actor.userId,
+      module_id: moduleId,
+      started_at: now,
+      updated_at: now,
+      module_content_anchor: anchor
+    })
     .select("*")
     .single();
   if (error) throw error;
@@ -232,65 +307,49 @@ export async function trainingCheckpoint(
     throw new TrainingPlaybackError("You already completed this training.", "already_completed");
   }
 
+  const anchor = moduleContentAnchor(module);
   let session = await getSession(db, actor.userId, body.moduleId);
   if (!session) {
     await trainingStartSession(db, actor, body.moduleId);
     session = await getSession(db, actor.userId, body.moduleId);
   }
   if (!session) throw new Error("Unable to start training session.");
+  assertModuleContentAnchor(session.module_content_anchor, anchor);
 
   const now = new Date();
-  const next = applyCheckpoint(
-    {
-      maxVerifiedPositionSeconds: session.max_verified_position_seconds,
-      lastCheckpointPositionSeconds: session.last_checkpoint_position_seconds,
-      lastCheckpointAt: session.last_checkpoint_at ? new Date(session.last_checkpoint_at) : null,
-      checkpointCount: session.checkpoint_count,
-      playingCheckpointCount: session.playing_checkpoint_count
-    },
-    {
-      positionSeconds: body.positionSeconds,
-      isPlaying: body.isPlaying,
-      playbackRate: body.playbackRate
-    },
-    now,
-    module.duration_seconds
-  );
+  const input = {
+    positionSeconds: body.positionSeconds,
+    isPlaying: body.isPlaying,
+    playbackRate: body.playbackRate
+  };
+  const priorState = sessionPlaybackState(session);
+  const replay = isReplayCheckpoint(priorState, input, now);
+  const next = applyCheckpoint(priorState, input, now, module.duration_seconds);
 
-  const { data, error } = await db
-    .from("training_lms_playback_sessions")
-    .update({
-      max_verified_position_seconds: next.maxVerifiedPositionSeconds,
-      last_checkpoint_position_seconds: next.lastCheckpointPositionSeconds,
-      last_checkpoint_at: next.lastCheckpointAt?.toISOString() ?? null,
-      checkpoint_count: next.checkpointCount,
-      playing_checkpoint_count: next.playingCheckpointCount,
-      updated_at: now.toISOString()
-    })
-    .eq("id", session.id)
-    .select("*")
-    .single();
-  if (error) throw error;
+  const saved = await persistCheckpoint(db, session, next, now);
 
-  await logActivity(db, {
-    adminUserId: actor.userId,
-    moduleId: body.moduleId,
-    eventType: "checkpoint",
-    detail: { position: body.positionSeconds, playing: body.isPlaying }
-  });
+  if (!replay) {
+    await logActivity(db, {
+      adminUserId: actor.userId,
+      moduleId: body.moduleId,
+      eventType: "checkpoint",
+      detail: { position: body.positionSeconds, playing: body.isPlaying }
+    });
+  }
 
   const completionCheck = canCompleteTraining({
     durationSeconds: module.duration_seconds,
     minWatchRatio: module.min_watch_ratio,
-    maxVerifiedPositionSeconds: next.maxVerifiedPositionSeconds,
-    playingCheckpointCount: next.playingCheckpointCount
+    maxVerifiedPositionSeconds: saved.max_verified_position_seconds,
+    playingCheckpointCount: saved.playing_checkpoint_count
   });
 
   return {
-    session: mapSession(data as Record<string, unknown>),
-    maxVerifiedPositionSeconds: next.maxVerifiedPositionSeconds,
+    session: saved,
+    maxVerifiedPositionSeconds: saved.max_verified_position_seconds,
     canComplete: completionCheck.ok,
-    completeBlockedReason: completionCheck.ok ? null : completionCheck.reason
+    completeBlockedReason: completionCheck.ok ? null : completionCheck.reason,
+    idempotent: replay
   };
 }
 
@@ -309,6 +368,7 @@ export async function trainingComplete(
   if (!module) throw new TrainingPlaybackError("Training module not found.", "invalid_position");
   const session = await getSession(db, actor.userId, body.moduleId);
   if (!session) throw new TrainingPlaybackError("Start the training video before completing.", "inactive_playback");
+  assertModuleContentAnchor(session.module_content_anchor, moduleContentAnchor(module));
 
   const check = canCompleteTraining({
     durationSeconds: module.duration_seconds,

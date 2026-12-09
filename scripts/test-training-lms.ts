@@ -12,11 +12,15 @@ import {
 } from "../lib/training-lms/constants";
 import {
   applyCheckpoint,
+  assertModuleContentAnchor,
   canCompleteTraining,
+  isReplayCheckpoint,
+  mergeConcurrentCheckpointWinner,
   rejectEndedOnlyCompletion,
   requiredPlayingCheckpoints,
   TrainingPlaybackError
 } from "../lib/training-lms/playback";
+import { PHOTO_UPLOAD_BUCKET } from "../lib/photo-upload-queue/types";
 import {
   assertTrainingPermission,
   canExportTrainingLms,
@@ -54,9 +58,11 @@ assert.match(migrationSql, /training_lms_completions/);
 assert.match(migrationSql, /No public access/);
 assert.match(migrationSql, /training_lms_activity_events/);
 
-// 3. Default Fitdog categories seeded without demo modules.
+// 3. Default Fitdog categories seeded without demo modules; legacy staff_training untouched.
 assert.match(migrationSql, /onboarding/);
 assert.doesNotMatch(migrationSql, /insert into public.training_lms_modules/i);
+assert.doesNotMatch(migrationSql, /staff_training_lesson_progress/);
+assert.match(migrationSql, /module_content_anchor/);
 
 // 4. Staff view permission uses engagement.participate.
 assert.equal(canViewTrainingLms(actor({})), true);
@@ -87,6 +93,7 @@ assert.throws(
         maxVerifiedPositionSeconds: 30,
         lastCheckpointPositionSeconds: 30,
         lastCheckpointAt: new Date(Date.now() - 1000),
+        lastCheckpointWasPlaying: true,
         checkpointCount: 2,
         playingCheckpointCount: 2
       },
@@ -103,6 +110,7 @@ const advanced = applyCheckpoint(
     maxVerifiedPositionSeconds: 10,
     lastCheckpointPositionSeconds: 10,
     lastCheckpointAt: new Date(Date.now() - 20_000),
+    lastCheckpointWasPlaying: true,
     checkpointCount: 1,
     playingCheckpointCount: 1
   },
@@ -120,6 +128,7 @@ assert.throws(
         maxVerifiedPositionSeconds: 20,
         lastCheckpointPositionSeconds: 20,
         lastCheckpointAt: new Date(),
+        lastCheckpointWasPlaying: true,
         checkpointCount: 1,
         playingCheckpointCount: 1
       },
@@ -191,6 +200,7 @@ assert.throws(
         maxVerifiedPositionSeconds: 0,
         lastCheckpointPositionSeconds: 0,
         lastCheckpointAt: null,
+        lastCheckpointWasPlaying: false,
         checkpointCount: 0,
         playingCheckpointCount: 0
       },
@@ -208,4 +218,58 @@ assert.ok(readFileSync(join(process.cwd(), "app/api/admin/training-lms/route.ts"
 const permissionsSource = readFileSync(join(process.cwd(), "lib/admin/permissions.ts"), "utf8");
 assert.match(permissionsSource, /staff_training/);
 
-console.log("test-training-lms: ok (22 areas)");
+// 23. Replay checkpoint does not inflate playing counts.
+const replayState = {
+  maxVerifiedPositionSeconds: 20,
+  lastCheckpointPositionSeconds: 20,
+  lastCheckpointAt: new Date(Date.now() - 2000),
+  lastCheckpointWasPlaying: true,
+  checkpointCount: 2,
+  playingCheckpointCount: 2
+};
+assert.ok(isReplayCheckpoint(replayState, { positionSeconds: 20.5, isPlaying: true }, new Date()));
+const replayed = applyCheckpoint(replayState, { positionSeconds: 20.5, isPlaying: true }, new Date(), 120);
+assert.equal(replayed.playingCheckpointCount, 2);
+
+// 24. Idle resume cannot jump forward.
+assert.throws(
+  () =>
+    applyCheckpoint(
+      {
+        maxVerifiedPositionSeconds: 15,
+        lastCheckpointPositionSeconds: 15,
+        lastCheckpointAt: new Date(Date.now() - 120_000),
+        lastCheckpointWasPlaying: true,
+        checkpointCount: 2,
+        playingCheckpointCount: 2
+      },
+      { positionSeconds: 60, isPlaying: true },
+      new Date(),
+      600
+    ),
+  TrainingPlaybackError
+);
+
+// 25. Module content anchor mismatch blocks completion path.
+assert.throws(() => assertModuleContentAnchor("abc", "def"), TrainingPlaybackError);
+
+// 26. Concurrent merge keeps higher watermark.
+const merged = mergeConcurrentCheckpointWinner(
+  { maxVerifiedPositionSeconds: 10, lastCheckpointPositionSeconds: 10, lastCheckpointAt: null, lastCheckpointWasPlaying: true, checkpointCount: 1, playingCheckpointCount: 1 },
+  { maxVerifiedPositionSeconds: 18, lastCheckpointPositionSeconds: 18, lastCheckpointAt: new Date(), lastCheckpointWasPlaying: true, checkpointCount: 2, playingCheckpointCount: 2 }
+);
+assert.equal(merged.maxVerifiedPositionSeconds, 18);
+
+// 27. Video delivery uses private Supabase Storage bucket, not Worker proxy.
+assert.equal(PHOTO_UPLOAD_BUCKET, "photo-uploads");
+assert.ok(readFileSync(join(process.cwd(), "lib/training-lms/storage.ts"), "utf8").includes("PHOTO_UPLOAD_BUCKET"));
+
+// 28. Player is lazy-loaded only under Team Engagement training section.
+const packSource = readFileSync(
+  join(process.cwd(), "components/admin/team-engagement/pack/PackExperience.tsx"),
+  "utf8"
+);
+assert.ok(packSource.includes("TrainingTabLazy"));
+assert.ok(packSource.includes('section === "training"'));
+
+console.log("test-training-lms: ok (28 areas)");
