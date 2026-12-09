@@ -14,6 +14,7 @@ import {
   PackOverviewBody
 } from "@/components/admin/team-engagement/pack/PackLeadershipViews";
 import { TemplateLibraryAdminBody } from "@/components/admin/team-engagement/pack/TemplateLibraryAdminBody";
+import TrainingManagementPanel from "@/components/admin/team-engagement/training/TrainingManagementPanel";
 import { EngagementPageIntro, EngagementPremiumSection } from "@/components/admin/team-engagement/EngagementAdminChrome";
 import {
   AccessAdminBody,
@@ -380,6 +381,7 @@ function viewBody(
   if (view === "pack_ideas_admin") return <PackIdeasAdminBody data={record} onRefresh={onRefresh} />;
   if (view === "pack_milestones_admin") return <PackMilestonesAdminBody onSync={onRefresh} />;
   if (view === "template_library_admin") return <TemplateLibraryAdminBody data={record} onRefresh={onRefresh} />;
+  if (view === "training_lms_admin") return <TrainingManagementPanel />;
   if (view === "overview") return <OverviewBody data={record} />;
   if (view === "staff") {
     const items = (record.items as Record<string, unknown>[]) ?? [];
@@ -440,7 +442,7 @@ function viewBody(
   );
 }
 
-const VIEWS_WITHOUT_STORAGE = new Set(["template_library_admin", "system_health", "integrations"]);
+const VIEWS_WITHOUT_STORAGE = new Set(["template_library_admin", "training_lms_admin", "system_health", "integrations"]);
 
 export default function TeamEngagementPanel() {
   const [context, setContext] = useState<ContextPayload | null>(null);
