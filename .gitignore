@@ -17,5 +17,8 @@ videos/raw/
 public/assets/fitdog/social-moments/clips-original/
 ruffops-seo-package/
 
+# Training LMS local acceptance pipeline state (never commit)
+.acceptance/
+
 # Sentry Config File
 .env.sentry-build-plugin

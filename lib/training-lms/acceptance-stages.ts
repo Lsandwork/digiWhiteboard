@@ -1,10 +1,11 @@
 /**
- * Multi-stage production acceptance ordering for Training LMS (v73+).
+ * Multi-stage Training LMS production acceptance (v73+).
  *
- * Destructive QA cleanup (disable temporary staff user, archive temp module) must run only
- * after the staff acceptance stage completes. Running cleanup in an earlier stage's `finally`
- * block leaves the QA account inactive and breaks staff Playwright login.
+ * Supported entrypoints live under `scripts/` (see TRAINING-LMS-V73-ACCEPTANCE.md).
+ * `/tmp` one-off runners are unsupported — they bypass this state machine and guards.
  */
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 export const TRAINING_LMS_ACCEPTANCE_STAGES = [
   "super_admin_browser",
@@ -14,20 +15,129 @@ export const TRAINING_LMS_ACCEPTANCE_STAGES = [
 
 export type TrainingLmsAcceptanceStage = (typeof TRAINING_LMS_ACCEPTANCE_STAGES)[number];
 
+/** Default local-only state file (gitignored). Never used by the production Worker app. */
+export const TRAINING_LMS_ACCEPTANCE_DEFAULT_STATE_PATH = join(
+  process.cwd(),
+  ".acceptance",
+  "training-lms-pipeline-state.json"
+);
+
 export type TrainingLmsAcceptanceProgress = {
-  /** Set true only after staff APIs/UI acceptance finishes successfully. */
   staffStageComplete: boolean;
 };
 
-/** Destructive QA teardown is allowed only after {@link TrainingLmsAcceptanceProgress.staffStageComplete}. */
-export function canRunDestructiveQaCleanup(progress: TrainingLmsAcceptanceProgress): boolean {
+export type AcceptancePipelineState = {
+  runId: string;
+  currentStage: TrainingLmsAcceptanceStage | "idle";
+  superAdminBrowserComplete: boolean;
+  staffStageComplete: boolean;
+  qaCleanupComplete: boolean;
+  staffStageError: string | null;
+  updatedAt: string;
+};
+
+export type AcceptanceStateStore = {
+  path: string;
+  load: () => AcceptancePipelineState | null;
+  save: (state: AcceptancePipelineState) => void;
+  clear: () => void;
+};
+
+export type DestructiveQaCleanupActions = {
+  disableQaStaffUser: () => void | Promise<void>;
+  archiveQaModule: () => void | Promise<void>;
+};
+
+export type AcceptanceStageHandlers = {
+  superAdminBrowser: () => void | Promise<void>;
+  staffPlaywright: () => void | Promise<void>;
+};
+
+export type RunAcceptancePipelineOptions = {
+  store: AcceptanceStateStore;
+  handlers: AcceptanceStageHandlers;
+  /** When true, runs destructive QA cleanup after staff stage succeeds. */
+  runCleanup?: boolean;
+  cleanupActions?: DestructiveQaCleanupActions;
+  /**
+   * Stop after this stage succeeds without running later stages.
+   * Never runs destructive cleanup unless `throughStage` is `qa_cleanup` with `runCleanup`.
+   */
+  throughStage?: TrainingLmsAcceptanceStage;
+};
+
+export function createAcceptanceRunId(): string {
+  return `lms-acceptance-${Date.now()}`;
+}
+
+export function createInitialAcceptancePipelineState(runId = createAcceptanceRunId()): AcceptancePipelineState {
+  return {
+    runId,
+    currentStage: "idle",
+    superAdminBrowserComplete: false,
+    staffStageComplete: false,
+    qaCleanupComplete: false,
+    staffStageError: null,
+    updatedAt: new Date().toISOString()
+  };
+}
+
+export function createFileAcceptanceStateStore(statePath = TRAINING_LMS_ACCEPTANCE_DEFAULT_STATE_PATH): AcceptanceStateStore {
+  return {
+    path: statePath,
+    load(): AcceptancePipelineState | null {
+      try {
+        const raw = readFileSync(statePath, "utf8");
+        return JSON.parse(raw) as AcceptancePipelineState;
+      } catch {
+        return null;
+      }
+    },
+    save(state: AcceptancePipelineState): void {
+      mkdirSync(dirname(statePath), { recursive: true });
+      writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+    },
+    clear(): void {
+      try {
+        unlinkSync(statePath);
+      } catch {
+        // absent file is fine
+      }
+    }
+  };
+}
+
+export function createMemoryAcceptanceStateStore(
+  initial: AcceptancePipelineState | null = null
+): AcceptanceStateStore & { snapshot: () => AcceptancePipelineState | null } {
+  let memory: AcceptancePipelineState | null = initial;
+  return {
+    path: ":memory:",
+    load: () => (memory ? { ...memory } : null),
+    save: (state) => {
+      memory = { ...state, updatedAt: state.updatedAt };
+    },
+    clear: () => {
+      memory = null;
+    },
+    snapshot: () => (memory ? { ...memory } : null)
+  };
+}
+
+/** Destructive QA teardown is allowed only after staff acceptance succeeds. */
+export function canRunDestructiveQaCleanup(
+  progress: TrainingLmsAcceptanceProgress | AcceptancePipelineState
+): boolean {
   return progress.staffStageComplete === true;
 }
 
 export function assertDestructiveQaCleanupAllowed(
-  progress: TrainingLmsAcceptanceProgress,
+  progress: TrainingLmsAcceptanceProgress | AcceptancePipelineState | null,
   context = "training-lms acceptance cleanup"
-): void {
+): asserts progress is TrainingLmsAcceptanceProgress | AcceptancePipelineState {
+  if (!progress) {
+    throw new Error(`${context}: no acceptance state loaded`);
+  }
   if (!canRunDestructiveQaCleanup(progress)) {
     throw new Error(
       `${context}: destructive QA cleanup blocked until staff acceptance stage completes (staffStageComplete)`
@@ -35,64 +145,142 @@ export function assertDestructiveQaCleanupAllowed(
   }
 }
 
-/** Runner filenames that may perform destructive QA cleanup (staff-resume cleanup phase only). */
-export const TRAINING_LMS_ACCEPTANCE_CLEANUP_RUNNER_BASENAMES = new Set([
-  "v73-pw-staff-resume.mjs",
-  "v73-pw-staff-resume.js"
-]);
+/** Set only by the pipeline after the staff stage handler resolves successfully. */
+export function markStaffStageSucceeded(state: AcceptancePipelineState): AcceptancePipelineState {
+  return {
+    ...state,
+    staffStageComplete: true,
+    staffStageError: null,
+    currentStage: "staff_playwright",
+    updatedAt: new Date().toISOString()
+  };
+}
 
-/** Super Admin browser runner must not teardown QA fixtures before staff stage. */
-export const TRAINING_LMS_ACCEPTANCE_NO_EARLY_CLEANUP_BASENAMES = new Set([
-  "v73-pw-browser-run.js",
-  "v73-pw-browser-run.mjs",
-  "v73-pw-acceptance.mjs",
-  "v73-pw-acceptance.js"
-]);
+export function markStaffStageFailed(state: AcceptancePipelineState, error: unknown): AcceptancePipelineState {
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    ...state,
+    staffStageComplete: false,
+    staffStageError: message,
+    currentStage: "staff_playwright",
+    updatedAt: new Date().toISOString()
+  };
+}
 
-const DESTRUCTIVE_CLEANUP_SIGNAL =
-  /(?:disable(?:Qa|Temp)?(?:Staff)?User|archive(?:Qa)?Module|status:\s*["']inactive["']|archiveStatus)/i;
-
-const FINALLY_BLOCK = /\bfinally\s*\{[\s\S]*?\}/g;
-
-const STAFF_STAGE_GUARD =
-  /staffStageComplete|canRunDestructiveQaCleanup|assertDestructiveQaCleanupAllowed|runAcceptanceCleanupPhase/i;
-
-export type AcceptanceRunnerAuditOptions = {
-  basename: string;
-};
+export async function runDestructiveQaCleanupPhase(
+  store: AcceptanceStateStore,
+  actions: DestructiveQaCleanupActions,
+  context = "training-lms acceptance cleanup"
+): Promise<AcceptancePipelineState> {
+  const loaded = store.load();
+  assertDestructiveQaCleanupAllowed(loaded, context);
+  if (loaded.qaCleanupComplete) {
+    return loaded;
+  }
+  await actions.disableQaStaffUser();
+  await actions.archiveQaModule();
+  const next: AcceptancePipelineState = {
+    ...loaded,
+    qaCleanupComplete: true,
+    currentStage: "qa_cleanup",
+    updatedAt: new Date().toISOString()
+  };
+  store.save(next);
+  return next;
+}
 
 /**
- * Static guard for committed Playwright acceptance runners. Throws when a `finally` block
- * appears to run destructive QA cleanup without a staff-stage completion guard.
+ * Owner-only emergency teardown — bypasses staff-stage gate. Requires explicit authorization flag.
+ * Not part of the normal `runAcceptancePipeline` flow.
  */
-export function auditAcceptanceRunnerSource(source: string, options: AcceptanceRunnerAuditOptions): void {
-  const { basename } = options;
+export async function runEmergencyDestructiveQaCleanup(
+  store: AcceptanceStateStore,
+  actions: DestructiveQaCleanupActions,
+  options: { authorizedEmergency: boolean }
+): Promise<void> {
+  if (!options.authorizedEmergency) {
+    throw new Error(
+      "Emergency QA cleanup requires --authorized-emergency (owner-only; bypasses staff-stage gate)"
+    );
+  }
+  await actions.disableQaStaffUser();
+  await actions.archiveQaModule();
+  store.clear();
+}
 
-  if (TRAINING_LMS_ACCEPTANCE_NO_EARLY_CLEANUP_BASENAMES.has(basename)) {
-    for (const block of source.matchAll(FINALLY_BLOCK)) {
-      const finallyBody = block[0] ?? "";
-      if (DESTRUCTIVE_CLEANUP_SIGNAL.test(finallyBody)) {
-        throw new Error(
-          `${basename}: destructive QA cleanup must not run in a finally block before staff acceptance; defer to staff-resume cleanup phase`
-        );
-      }
+function stageIndex(stage: TrainingLmsAcceptanceStage): number {
+  return TRAINING_LMS_ACCEPTANCE_STAGES.indexOf(stage);
+}
+
+function shouldStopAfter(stage: TrainingLmsAcceptanceStage, throughStage: TrainingLmsAcceptanceStage): boolean {
+  return stageIndex(stage) >= stageIndex(throughStage);
+}
+
+/**
+ * Canonical multi-stage acceptance runner. Persists progress after each stage for interrupt/resume.
+ * Never runs destructive cleanup in a `finally` block — cleanup is explicit via `runCleanup` or
+ * `runDestructiveQaCleanupPhase`.
+ */
+export async function runAcceptancePipeline(
+  options: RunAcceptancePipelineOptions
+): Promise<AcceptancePipelineState> {
+  const { store, handlers, throughStage = "qa_cleanup", runCleanup = false, cleanupActions } = options;
+  let state = store.load() ?? createInitialAcceptancePipelineState();
+  store.save(state);
+
+  if (!state.superAdminBrowserComplete) {
+    state = { ...state, currentStage: "super_admin_browser", updatedAt: new Date().toISOString() };
+    store.save(state);
+    await handlers.superAdminBrowser();
+    state = {
+      ...state,
+      superAdminBrowserComplete: true,
+      currentStage: "super_admin_browser",
+      updatedAt: new Date().toISOString()
+    };
+    store.save(state);
+    if (shouldStopAfter("super_admin_browser", throughStage)) {
+      return state;
     }
-    return;
   }
 
-  if (!TRAINING_LMS_ACCEPTANCE_CLEANUP_RUNNER_BASENAMES.has(basename)) {
-    return;
+  if (!state.staffStageComplete) {
+    state = { ...state, currentStage: "staff_playwright", updatedAt: new Date().toISOString() };
+    store.save(state);
+    try {
+      await handlers.staffPlaywright();
+      state = markStaffStageSucceeded(state);
+      store.save(state);
+    } catch (error) {
+      state = markStaffStageFailed(state, error);
+      store.save(state);
+      throw error;
+    }
+    if (shouldStopAfter("staff_playwright", throughStage)) {
+      return state;
+    }
   }
 
-  for (const block of source.matchAll(FINALLY_BLOCK)) {
-    const finallyBody = block[0] ?? "";
-    if (!DESTRUCTIVE_CLEANUP_SIGNAL.test(finallyBody)) {
-      continue;
+  if (runCleanup) {
+    if (!cleanupActions) {
+      throw new Error("runCleanup requires cleanupActions");
     }
-    if (!STAFF_STAGE_GUARD.test(finallyBody)) {
-      throw new Error(
-        `${basename}: finally block runs destructive QA cleanup without staffStageComplete (or equivalent) guard`
-      );
-    }
+    state = await runDestructiveQaCleanupPhase(store, cleanupActions);
   }
+
+  return state;
+}
+
+/** Resume staff stage + optional cleanup (used by v73-pw-staff-resume). */
+export async function resumeAcceptanceFromStaffStage(
+  options: Omit<RunAcceptancePipelineOptions, "throughStage"> & { runCleanup?: boolean }
+): Promise<AcceptancePipelineState> {
+  const loaded = options.store.load();
+  if (!loaded?.superAdminBrowserComplete) {
+    throw new Error("Cannot resume staff stage: super_admin_browser stage not complete in persisted state");
+  }
+  return runAcceptancePipeline({
+    ...options,
+    throughStage: options.runCleanup ? "qa_cleanup" : "staff_playwright"
+  });
 }
