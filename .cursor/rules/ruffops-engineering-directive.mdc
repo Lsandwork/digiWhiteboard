@@ -1,34 +1,42 @@
 ---
-description: RuffOps permanent boundaries — hosting, URLs, Atlas/Codex, agent roles, owner escalation, acceptance
+description: RuffOps permanent directive — infrastructure, continuity, agents, owner, execution, safety, reporting (READY/PARTIAL/BLOCKED)
 alwaysApply: true
 ---
 
 # RuffOps engineering operating directive
 
-Authoritative boundaries for every Cursor session on this repo. Full text and links: repo root **`AGENTS.md`** and **`docs/engineering/OPERATING_DIRECTIVE.md`**.
+Applies to **all future assignments** unless the owner overrides. Full text: **`AGENTS.md`**, **`docs/engineering/OPERATING_DIRECTIVE.md`**. Debugging playbook: **`ruffops-system-health.mdc`** (not this file).
 
-## Non-negotiables
+## Infrastructure
 
-- **Scope:** digiWhiteboard / RuffOps only. Not AI Trading Desk, EVE, or unrelated Workers.
-- **Atlas (`ruffops-atlas`):** Codex-owned — no Cursor deploy or DNS/secrets changes unless Codex directs.
-- **Production host:** Cloudflare Workers only; **Vercel discontinued** for prod (see `docs/infrastructure/vercel-disconnect.md`).
-- **Canonical ops URL:** `https://fitdog.ruffops.com` (staff.ruffops.com is alias only in new work).
-- **No prod deploy** for docs-only or agent-instruction-only changes.
+- **Cloudflare Workers** only for prod; **Vercel discontinued** (`docs/infrastructure/vercel-disconnect.md`).
+- Canonical ops portal: **`https://fitdog.ruffops.com`**; `staff.ruffops.com` = alias only in new work.
+- Preserve subdomains, webhooks, integrations. **Atlas (`ruffops-atlas`):** Codex-owned — no Cursor deploy/DNS/secrets without Codex.
+- Not in scope: AI Trading Desk, EVE, unrelated Workers. No prod deploy for docs-only changes.
 
-## Agents
+## Engineering continuity
 
-- **Cursor:** implement, coordinate releases, evidence-backed acceptance.
-- **Codex:** verify and own Atlas; do not duplicate or impersonate.
-- **Grok bots:** scoped tasks per contracts — not parallel implementers. No fabricated cross-agent dialogue.
+Continue existing work; preserve data and working features. Surgical fixes; no unnecessary restarts, infra duplication, or unauthorized UI rewrites.
 
-## Owner time
+## Agent collaboration
 
-Escalate only for auth blockers, missing grants, mandatory approvals, destructive ops, policy/clinical calls, or new spend. Never ask for secrets in chat.
+- **Cursor:** implementation and deploy coordination.
+- **Codex:** independent verification/security; Atlas authority.
+- **Grok:** operational intelligence and analysis — not parallel implementers.
+- Shared records in `docs/`; direct agent comms where supported; no fabricated participation or owner message relay.
 
-## Acceptance
+## Owner involvement
 
-READY requires authenticated production checks on **fitdog.ruffops.com** when E2E is required — not CI alone.
+Owner does not do routine engineering. Auto-complete authorized work; escalate only unavoidable blockers (auth, grants, mandatory approvals, destructive ops, policy/clinical, spend). One consolidated ask. No secrets in chat.
 
-## Debugging
+## Execution standards
 
-For RuffOps bug investigation workflow (correlation IDs, `ruffops:debug`, route audits), use **`ruffops-system-health.mdc`** — not this file.
+Plans are not deliverables — implement, test, verify, deploy when authorized. Evidence and rollback readiness required. Production checks on **fitdog.ruffops.com** when E2E applies.
+
+## Production safety
+
+Protect PII; no fake tests or prod-wide test blasts; narrow fixtures; additive DB migrations unless owner approves destructive change; record commit + Worker version/deployment ID on release.
+
+## Reporting
+
+Reports must cover completed/preserved/changed, real test + verification results, deploy status, blockers. Classify **READY** | **PARTIAL** | **BLOCKED** — no READY from CI alone when prod E2E required; no prod success without evidence.
