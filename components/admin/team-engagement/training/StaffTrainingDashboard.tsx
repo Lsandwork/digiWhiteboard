@@ -145,7 +145,7 @@ export default function StaffTrainingDashboard() {
       </header>
 
       {!payload.modules.length ? (
-        <p className="admin-muted">No published training is assigned to you yet.</p>
+        <p className="admin-muted">No published training is assigned to your role or department yet.</p>
       ) : (
         <div className="te-training-grid">
           <nav aria-label="Training modules">

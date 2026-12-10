@@ -34,6 +34,11 @@ function loadTypeScript(path: string, mutate?: (source: string) => string) {
 const stripCssPlugin: Plugin = {
   name: "training-lms-js-only",
   setup(esbuild) {
+    esbuild.onResolve({ filter: /\.css$/ }, (args) => ({ path: args.path, namespace: "css-omitted" }));
+    esbuild.onLoad({ filter: /.*/, namespace: "css-omitted" }, () => ({
+      contents: "globalThis.__trainingLmsCssOmitted = true;",
+      loader: "js"
+    }));
     esbuild.onLoad({ filter: /\.[cm]?tsx?$/ }, ({ path }) => loadTypeScript(path));
   }
 };
@@ -161,7 +166,7 @@ async function main() {
         estimate: "js-only",
         includesCss: false,
         measuresRouteTransfer: false,
-        baselineInitialJsBytes,
+        baselineInitialJsBytes: baselineInitialBytes,
         candidateInitialJsBytes: candidateInitialBytes,
         initialAddedJsBytes: initialAddedBytes,
         initialRegressionPercent: Number((initialRegressionRatio * 100).toFixed(2)),

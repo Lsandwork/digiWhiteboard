@@ -172,7 +172,9 @@ export default function TrainingManagementPanel() {
       <section className="te-training-player-shell">
         <h3 className="admin-section-title">Create or update module</h3>
         <p className="admin-muted text-sm mb-2">
-          Categories are organizational defaults only. Publish modules when video upload paths are set (signed URL delivery).
+          Categories are organizational defaults only. Publish a module only after its video is in private storage.
+          Assignment is by role or department. Leave both blank to assign every staff member who can open Training.
+          Individual accounts cannot be targeted. Knowledge checks stay in legacy Staff Training.
         </p>
         <div className="grid gap-2 md:grid-cols-2">
           <label className="text-sm">
@@ -274,7 +276,7 @@ export default function TrainingManagementPanel() {
                 <td>{module.status}</td>
                 <td>{module.video_storage_path ? "Uploaded" : "—"}</td>
                 <td>
-                  {[...module.target_roles, ...module.target_departments].join(", ") || "All staff"}
+                  {[...module.target_roles, ...module.target_departments].join(", ") || "All participating staff"}
                 </td>
               </tr>
             ))}

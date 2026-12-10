@@ -40,9 +40,14 @@ jobs:
       - name: Team Engagement authorization tests
         run: npm run test:team-engagement
 
-      - name: Training LMS and canonical portal URLs
+      - name: Training LMS, legacy Staff Training, and canonical portal URLs
         run: |
+          if ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
           npm run test:training-lms
+          npm run test:staff-training
           npm run test:canonical-site-url
 
       - name: Demo auth gates and Sentry redaction

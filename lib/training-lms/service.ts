@@ -15,6 +15,7 @@ import {
   type SessionPlaybackState
 } from "@/lib/training-lms/playback";
 import {
+  assertTrainingAssignmentScope,
   canExportTrainingLms,
   canManageTrainingLms,
   moduleMatchesAssignee
@@ -445,6 +446,7 @@ export async function trainingSaveModule(
   actor: EngagementActor,
   body: Record<string, unknown>
 ) {
+  assertTrainingAssignmentScope(body);
   const id = body.id ? String(body.id) : null;
   const slug = String(body.slug ?? "")
     .trim()
