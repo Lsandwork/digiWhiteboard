@@ -15,6 +15,7 @@ import {
   type SessionPlaybackState
 } from "@/lib/training-lms/playback";
 import {
+  assertTrainingAssignmentScope,
   canExportTrainingLms,
   canManageTrainingLms,
   moduleMatchesAssignee
@@ -23,7 +24,8 @@ import {
   createTrainingSignedPlaybackUrl,
   createTrainingSignedUpload,
   moduleContentAnchor,
-  trainingContentFingerprint
+  trainingContentFingerprint,
+  validateTrainingModuleVideo
 } from "@/lib/training-lms/storage";
 import type { TrainingModuleRow, TrainingSessionRow } from "@/lib/training-lms/types";
 import type { EngagementActor } from "@/lib/team-engagement/types";
@@ -445,6 +447,7 @@ export async function trainingSaveModule(
   actor: EngagementActor,
   body: Record<string, unknown>
 ) {
+  assertTrainingAssignmentScope(body);
   const id = body.id ? String(body.id) : null;
   const slug = String(body.slug ?? "")
     .trim()
@@ -479,6 +482,17 @@ export async function trainingSaveModule(
         : null
   };
   if (!patch.title) throw new Error("Title is required.");
+  if (patch.status === "published" && !patch.video_storage_path) {
+    throw new Error("Upload a training video before publishing this module.");
+  }
+  if (patch.video_storage_path) {
+    await validateTrainingModuleVideo(db, patch.video_storage_path, patch.video_mime_type);
+  }
+  if (patch.status === "published" && patch.target_roles.length === 0 && patch.target_departments.length === 0) {
+    throw new Error(
+      "Set at least one target role or department before publishing. Blank targets assign all staff with Training access."
+    );
+  }
 
   if (id) {
     const { data, error } = await db.from("training_lms_modules").update(patch).eq("id", id).select("*").single();

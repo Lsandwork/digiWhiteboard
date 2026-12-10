@@ -1,14 +1,24 @@
 /**
- * Training LMS — 22 verification areas (playback, RBAC, migrations, reporting).
+ * Training LMS — 29 verification areas (playback, RBAC, migrations, reporting).
+ *
+ * Acceptance scope for this package:
+ * - Manage and upload: leadership tier plus engagement.manage_team. Publish requires a private video path.
+ * - Staff assignment: a published module matches target_roles or target_departments. Both empty means every
+ *   staff member who can open Training. There is no target_user_ids column and no single-account assignment.
+ * - Lesson questions stay in legacy Staff Training (`npm run test:staff-training`). This package does not grade them.
+ * - The bundle check is a JS-only esbuild estimate. It does not measure CSS or per-route transfer.
+ *   Management and the staff player stay behind dynamic import(), off the static initial admin graph.
+ *
  * Run: npx tsx scripts/test-training-lms.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   TRAINING_CHECKPOINT_INTERVAL_SECONDS,
   TRAINING_LIST_PAGE_SIZE,
-  TRAINING_STORAGE_PREFIX
+  TRAINING_STORAGE_PREFIX,
+  TRAINING_VIDEO_BUCKET
 } from "../lib/training-lms/constants";
 import {
   applyCheckpoint,
@@ -20,13 +30,14 @@ import {
   requiredPlayingCheckpoints,
   TrainingPlaybackError
 } from "../lib/training-lms/playback";
-import { PHOTO_UPLOAD_BUCKET } from "../lib/photo-upload-queue/types";
 import {
+  assertTrainingAssignmentScope,
   assertTrainingPermission,
   canExportTrainingLms,
   canManageTrainingLms,
   canViewTrainingLms,
-  moduleMatchesAssignee
+  moduleMatchesAssignee,
+  TrainingAssignmentError
 } from "../lib/training-lms/permissions";
 import { buildTrainingVideoPath, trainingContentFingerprint } from "../lib/training-lms/storage";
 import type { EngagementActor } from "../lib/team-engagement/types";
@@ -173,6 +184,32 @@ assert.equal(
   ),
   false
 );
+assert.equal(
+  moduleMatchesAssignee(
+    { status: "published", target_roles: [], target_departments: ["daycare"] },
+    { legacyRole: "overnight", departments: ["daycare"] }
+  ),
+  true
+);
+assert.equal(
+  moduleMatchesAssignee(
+    { status: "published", target_roles: [], target_departments: ["grooming"] },
+    { legacyRole: "daycare", departments: ["daycare"] }
+  ),
+  false
+);
+// Empty targets assign every staff member who can open Training. A user id is not a target.
+assert.equal(
+  moduleMatchesAssignee(
+    { status: "published", target_roles: [], target_departments: [] },
+    { legacyRole: "daycare", departments: ["daycare"] }
+  ),
+  true
+);
+assert.throws(() => assertTrainingAssignmentScope({ targetUserIds: ["user-1"] }), TrainingAssignmentError);
+assert.throws(() => assertTrainingAssignmentScope({ target_user_ids: ["user-1"] }), TrainingAssignmentError);
+assert.doesNotThrow(() => assertTrainingAssignmentScope({ targetRoles: ["daycare"], targetDepartments: ["daycare"] }));
+assert.doesNotMatch(migrationSql, /target_user_ids/);
 
 // 16. Published status required for assignees.
 assert.equal(
@@ -214,9 +251,26 @@ assert.throws(
 // 21. Route module exists.
 assert.ok(readFileSync(join(process.cwd(), "app/api/admin/training-lms/route.ts"), "utf8").includes("handleTrainingLmsGet"));
 
-// 22. Legacy staff_training tab gate remains unchanged in permissions source.
+// 22. Legacy Staff Training tab, quiz regression, and CI coverage stay outside this package.
 const permissionsSource = readFileSync(join(process.cwd(), "lib/admin/permissions.ts"), "utf8");
 assert.match(permissionsSource, /staff_training/);
+assert.match(readFileSync(join(process.cwd(), "lib/staff-training/catalog.ts"), "utf8"), /quiz:/);
+assert.match(readFileSync(join(process.cwd(), "lib/staff-training/progress.ts"), "utf8"), /quiz_score/);
+const legacyRegression = readFileSync(join(process.cwd(), "scripts/test-staff-training.ts"), "utf8");
+assert.match(legacyRegression, /staff_training/);
+assert.match(legacyRegression, /ffprobe/);
+const lmsPackage = readdirSync(join(process.cwd(), "lib/training-lms"))
+  .filter((name) => name.endsWith(".ts"))
+  .map((name) => readFileSync(join(process.cwd(), "lib/training-lms", name), "utf8"))
+  .join("\n");
+assert.doesNotMatch(lmsPackage, /quiz_score|TrainingQuiz/);
+assert.match(lmsPackage, /Individual account targeting is not supported/);
+const ciSource = readFileSync(join(process.cwd(), ".github/workflows/ci.yml"), "utf8");
+assert.match(ciSource, /npm run test:staff-training/);
+assert.match(ciSource, /npm run test:training-lms/);
+const adminDashboard = readFileSync(join(process.cwd(), "components/admin/AdminDashboard.tsx"), "utf8");
+assert.match(adminDashboard, /StaffTrainingPanel/);
+assert.doesNotMatch(adminDashboard, /TrainingManagementPanel/);
 
 // 23. Replay checkpoint does not inflate playing counts.
 const replayState = {
@@ -260,9 +314,12 @@ const merged = mergeConcurrentCheckpointWinner(
 );
 assert.equal(merged.maxVerifiedPositionSeconds, 18);
 
-// 27. Video delivery uses private Supabase Storage bucket, not Worker proxy.
-assert.equal(PHOTO_UPLOAD_BUCKET, "photo-uploads");
-assert.ok(readFileSync(join(process.cwd(), "lib/training-lms/storage.ts"), "utf8").includes("PHOTO_UPLOAD_BUCKET"));
+// 27. Video delivery uses dedicated private training bucket, not Worker proxy.
+assert.equal(TRAINING_VIDEO_BUCKET, "training-lms-videos");
+const trainingStorage = readFileSync(join(process.cwd(), "lib/training-lms/storage.ts"), "utf8");
+assert.ok(trainingStorage.includes("TRAINING_VIDEO_BUCKET"));
+assert.ok(trainingStorage.includes("validateTrainingModuleVideo"));
+assert.ok(readFileSync(join(process.cwd(), "supabase/migrations/126_training_lms_videos_storage.sql"), "utf8").includes("training-lms-videos"));
 
 // 28. Player is lazy-loaded only under Team Engagement training section.
 const packSource = readFileSync(
@@ -272,4 +329,48 @@ const packSource = readFileSync(
 assert.ok(packSource.includes("TrainingTabLazy"));
 assert.ok(packSource.includes('section === "training"'));
 
-console.log("test-training-lms: ok (28 areas)");
+// 29. Management UI uploads to the private signed URL and persists the path on the module.
+const managementUi = readFileSync(
+  join(process.cwd(), "components/admin/team-engagement/training/TrainingManagementPanel.tsx"),
+  "utf8"
+);
+assert.match(managementUi, /type="file"/);
+assert.match(managementUi, /action: "prepare_upload"/);
+assert.match(managementUi, /method: "PUT"/);
+assert.match(managementUi, /videoStoragePath: draft\.videoStoragePath/);
+assert.match(managementUi, /signed_upload_url/);
+assert.match(managementUi, /Upload a training video before publishing this module/);
+assert.match(managementUi, /Assignment is by role or department/);
+assert.match(managementUi, /Set at least one target before publishing/);
+assert.match(managementUi, /Individual accounts cannot be targeted/);
+assert.match(managementUi, /Knowledge checks stay in legacy Staff Training/);
+assert.match(managementUi, /All participating staff/);
+const trainingService = readFileSync(join(process.cwd(), "lib/training-lms/service.ts"), "utf8");
+assert.match(trainingService, /patch\.status === "published" && !patch\.video_storage_path/);
+assert.match(trainingService, /validateTrainingModuleVideo/);
+assert.match(trainingService, /target_roles\.length === 0 && patch\.target_departments\.length === 0/);
+assert.match(trainingService, /assertTrainingAssignmentScope\(body\)/);
+const teamEngagementManagementUi = readFileSync(
+  join(process.cwd(), "components/admin/team-engagement/TeamEngagementPanel.tsx"),
+  "utf8"
+);
+assert.match(teamEngagementManagementUi, /dynamic\(/);
+assert.doesNotMatch(
+  teamEngagementManagementUi,
+  /import TrainingManagementPanel from "@\/components\/admin\/team-engagement\/training\/TrainingManagementPanel"/
+);
+assert.match(teamEngagementManagementUi, /import\("@\/components\/admin\/team-engagement\/training\/TrainingManagementPanel"\)/);
+const staffDashboard = readFileSync(
+  join(process.cwd(), "components/admin/team-engagement/training/StaffTrainingDashboard.tsx"),
+  "utf8"
+);
+assert.match(staffDashboard, /No published training is assigned to your role or department yet/);
+const benchmark = readFileSync(join(process.cwd(), "scripts/benchmark-training-lms-bundle.ts"), "utf8");
+assert.match(benchmark, /estimate: "js-only"/);
+assert.match(benchmark, /includesCss: false/);
+assert.match(benchmark, /measuresRouteTransfer: false/);
+assert.match(benchmark, /Training management JS must stay out of the static initial admin graph/);
+const trainingHttp = readFileSync(join(process.cwd(), "lib/training-lms/http.ts"), "utf8");
+assert.match(trainingHttp, /error instanceof TrainingAssignmentError[\s\S]{0,180}status: 400/);
+
+console.log("test-training-lms: ok (29 areas)");

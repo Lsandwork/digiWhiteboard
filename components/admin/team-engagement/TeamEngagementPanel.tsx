@@ -2,6 +2,7 @@
 
 import "@/app/styles/team-engagement.css";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchAdminJson } from "@/lib/http/fetch-admin-json";
 import { humanizeUnknownError } from "@/lib/safe-url";
@@ -14,7 +15,6 @@ import {
   PackOverviewBody
 } from "@/components/admin/team-engagement/pack/PackLeadershipViews";
 import { TemplateLibraryAdminBody } from "@/components/admin/team-engagement/pack/TemplateLibraryAdminBody";
-import TrainingManagementPanel from "@/components/admin/team-engagement/training/TrainingManagementPanel";
 import { EngagementPageIntro, EngagementPremiumSection } from "@/components/admin/team-engagement/EngagementAdminChrome";
 import {
   AccessAdminBody,
@@ -35,6 +35,14 @@ import {
   SystemHealthAdminBody,
   WorkloadAdminBody
 } from "@/components/admin/team-engagement/LeadershipManagementViews";
+
+const TrainingManagementPanel = dynamic(
+  () => import("@/components/admin/team-engagement/training/TrainingManagementPanel"),
+  {
+    ssr: false,
+    loading: () => <p className="admin-muted">Loading training management…</p>
+  }
+);
 
 type NavItem = { id: string; label: string; icon: string; view: string };
 type NavGroup = { id: string; label: string; items: NavItem[] };

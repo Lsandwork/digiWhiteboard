@@ -1,6 +1,32 @@
 import type { EngagementPermission } from "@/lib/team-engagement/permissions";
 import type { EngagementActor } from "@/lib/team-engagement/types";
 
+/**
+ * Training LMS permissions:
+ * - View (Staff > Training): engagement.participate.
+ * - Manage (upload and publish): a leadership tier plus engagement.manage_team.
+ *   Publishing also requires a private video storage path.
+ * - Export: a leadership tier plus engagement.view_analytics and engagement.export.
+ *
+ * A published module is assigned by target_roles or target_departments. Both
+ * lists empty means every staff member who can view Training. Migration 125 has
+ * no per-account target. Lesson questions stay in legacy Staff Training.
+ */
+const INDIVIDUAL_TARGET_KEYS = ["targetUserIds", "target_user_ids", "userIds", "user_ids"] as const;
+
+export class TrainingAssignmentError extends Error {
+  constructor() {
+    super("Training LMS assigns modules by role or department. Individual account targeting is not supported.");
+    this.name = "TrainingAssignmentError";
+  }
+}
+
+export function assertTrainingAssignmentScope(body: Record<string, unknown>): void {
+  for (const key of INDIVIDUAL_TARGET_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(body, key)) throw new TrainingAssignmentError();
+  }
+}
+
 export function canViewTrainingLms(actor: EngagementActor): boolean {
   return actor.permissions.includes("engagement.participate");
 }

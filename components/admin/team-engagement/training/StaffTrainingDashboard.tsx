@@ -145,7 +145,7 @@ export default function StaffTrainingDashboard() {
       </header>
 
       {!payload.modules.length ? (
-        <p className="admin-muted">No published training is assigned to you yet.</p>
+        <p className="admin-muted">No published training is assigned to your role or department yet.</p>
       ) : (
         <div className="te-training-grid">
           <nav aria-label="Training modules">
@@ -194,7 +194,7 @@ export default function StaffTrainingDashboard() {
               ) : (
                 <p className="te-training-notice">
                   Video will appear here when management publishes a module with a file in private Supabase Storage (
-                  <code>photo-uploads</code>). Your browser loads a short-lived signed URL; bytes do not pass through
+                  <code>training-lms-videos</code>). Your browser loads a short-lived signed URL; bytes do not pass through
                   the Worker.
                 </p>
               )}

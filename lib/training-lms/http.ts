@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { loadEngagementContext } from "@/lib/team-engagement/authorize";
 import { TrainingPlaybackError } from "@/lib/training-lms/playback";
-import { assertTrainingPermission } from "@/lib/training-lms/permissions";
+import { assertTrainingPermission, TrainingAssignmentError } from "@/lib/training-lms/permissions";
 import {
   trainingCheckpoint,
   trainingComplete,
@@ -19,6 +19,9 @@ const NO_STORE = { "Cache-Control": "no-store" };
 function playbackError(error: unknown) {
   if (error instanceof TrainingPlaybackError) {
     return NextResponse.json({ error: error.message, code: error.code }, { status: 400, headers: NO_STORE });
+  }
+  if (error instanceof TrainingAssignmentError) {
+    return NextResponse.json({ error: error.message }, { status: 400, headers: NO_STORE });
   }
   const message = error instanceof Error ? error.message : "Training request failed.";
   return NextResponse.json({ error: message }, { status: 500, headers: NO_STORE });
