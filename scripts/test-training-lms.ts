@@ -17,7 +17,8 @@ import { join } from "node:path";
 import {
   TRAINING_CHECKPOINT_INTERVAL_SECONDS,
   TRAINING_LIST_PAGE_SIZE,
-  TRAINING_STORAGE_PREFIX
+  TRAINING_STORAGE_PREFIX,
+  TRAINING_VIDEO_BUCKET
 } from "../lib/training-lms/constants";
 import {
   applyCheckpoint,
@@ -29,7 +30,6 @@ import {
   requiredPlayingCheckpoints,
   TrainingPlaybackError
 } from "../lib/training-lms/playback";
-import { PHOTO_UPLOAD_BUCKET } from "../lib/photo-upload-queue/types";
 import {
   assertTrainingAssignmentScope,
   assertTrainingPermission,
@@ -314,9 +314,12 @@ const merged = mergeConcurrentCheckpointWinner(
 );
 assert.equal(merged.maxVerifiedPositionSeconds, 18);
 
-// 27. Video delivery uses private Supabase Storage bucket, not Worker proxy.
-assert.equal(PHOTO_UPLOAD_BUCKET, "photo-uploads");
-assert.ok(readFileSync(join(process.cwd(), "lib/training-lms/storage.ts"), "utf8").includes("PHOTO_UPLOAD_BUCKET"));
+// 27. Video delivery uses dedicated private training bucket, not Worker proxy.
+assert.equal(TRAINING_VIDEO_BUCKET, "training-lms-videos");
+const trainingStorage = readFileSync(join(process.cwd(), "lib/training-lms/storage.ts"), "utf8");
+assert.ok(trainingStorage.includes("TRAINING_VIDEO_BUCKET"));
+assert.ok(trainingStorage.includes("validateTrainingModuleVideo"));
+assert.ok(readFileSync(join(process.cwd(), "supabase/migrations/126_training_lms_videos_storage.sql"), "utf8").includes("training-lms-videos"));
 
 // 28. Player is lazy-loaded only under Team Engagement training section.
 const packSource = readFileSync(
@@ -338,11 +341,14 @@ assert.match(managementUi, /videoStoragePath: draft\.videoStoragePath/);
 assert.match(managementUi, /signed_upload_url/);
 assert.match(managementUi, /Upload a training video before publishing this module/);
 assert.match(managementUi, /Assignment is by role or department/);
+assert.match(managementUi, /Set at least one target before publishing/);
 assert.match(managementUi, /Individual accounts cannot be targeted/);
 assert.match(managementUi, /Knowledge checks stay in legacy Staff Training/);
 assert.match(managementUi, /All participating staff/);
 const trainingService = readFileSync(join(process.cwd(), "lib/training-lms/service.ts"), "utf8");
 assert.match(trainingService, /patch\.status === "published" && !patch\.video_storage_path/);
+assert.match(trainingService, /validateTrainingModuleVideo/);
+assert.match(trainingService, /target_roles\.length === 0 && patch\.target_departments\.length === 0/);
 assert.match(trainingService, /assertTrainingAssignmentScope\(body\)/);
 const teamEngagementManagementUi = readFileSync(
   join(process.cwd(), "components/admin/team-engagement/TeamEngagementPanel.tsx"),

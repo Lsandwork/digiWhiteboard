@@ -7,5 +7,8 @@ export const TRAINING_DEFAULT_MIN_WATCH_RATIO = 0.95;
 export const TRAINING_SIGNED_URL_TTL_SECONDS = 60 * 60;
 export const TRAINING_LIST_PAGE_SIZE = 25;
 export const TRAINING_STORAGE_PREFIX = "training-lms";
+/** Private bucket for LMS module videos (see migration 126_training_lms_videos_storage.sql). */
+export const TRAINING_VIDEO_BUCKET = "training-lms-videos";
+export const TRAINING_VIDEO_MAX_BYTES = 250 * 1024 * 1024;
 
 export const TRAINING_LMS_MIGRATION = "125_training_lms";

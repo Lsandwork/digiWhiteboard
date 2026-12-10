@@ -173,8 +173,8 @@ export default function TrainingManagementPanel() {
         <h3 className="admin-section-title">Create or update module</h3>
         <p className="admin-muted text-sm mb-2">
           Categories are organizational defaults only. Publish a module only after its video is in private storage.
-          Assignment is by role or department. Leave both blank to assign every staff member who can open Training.
-          Individual accounts cannot be targeted. Knowledge checks stay in legacy Staff Training.
+          Assignment is by role or department. Set at least one target before publishing; leave both blank only for
+          drafts. Individual accounts cannot be targeted. Knowledge checks stay in legacy Staff Training.
         </p>
         <div className="grid gap-2 md:grid-cols-2">
           <label className="text-sm">
