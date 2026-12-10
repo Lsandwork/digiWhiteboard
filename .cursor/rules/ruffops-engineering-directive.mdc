@@ -11,7 +11,7 @@ Applies to **all future assignments** unless the owner overrides. Full text: **`
 
 - **Cloudflare Workers** only for prod; **Vercel discontinued** (`docs/infrastructure/vercel-disconnect.md`).
 - Canonical ops portal: **`https://fitdog.ruffops.com`**; `staff.ruffops.com` = alias only in new work.
-- Preserve subdomains, webhooks, integrations. **Atlas (`ruffops-atlas`):** Codex-owned — no Cursor deploy/DNS/secrets without Codex.
+- Preserve subdomains, webhooks, integrations. **Atlas (`ruffops-atlas`):** separate Worker — Codex scope per `docs/engineering/atlas-codex-scope.md`; no Cursor deploy/DNS/secrets without Codex.
 - Not in scope: AI Trading Desk, EVE, unrelated Workers. No prod deploy for docs-only changes.
 
 ## Engineering continuity
