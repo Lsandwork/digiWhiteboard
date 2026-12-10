@@ -1,0 +1,34 @@
+---
+description: RuffOps permanent boundaries — hosting, URLs, Atlas/Codex, agent roles, owner escalation, acceptance
+alwaysApply: true
+---
+
+# RuffOps engineering operating directive
+
+Authoritative boundaries for every Cursor session on this repo. Full text and links: repo root **`AGENTS.md`** and **`docs/engineering/OPERATING_DIRECTIVE.md`**.
+
+## Non-negotiables
+
+- **Scope:** digiWhiteboard / RuffOps only. Not AI Trading Desk, EVE, or unrelated Workers.
+- **Atlas (`ruffops-atlas`):** Codex-owned — no Cursor deploy or DNS/secrets changes unless Codex directs.
+- **Production host:** Cloudflare Workers only; **Vercel discontinued** for prod (see `docs/infrastructure/vercel-disconnect.md`).
+- **Canonical ops URL:** `https://fitdog.ruffops.com` (staff.ruffops.com is alias only in new work).
+- **No prod deploy** for docs-only or agent-instruction-only changes.
+
+## Agents
+
+- **Cursor:** implement, coordinate releases, evidence-backed acceptance.
+- **Codex:** verify and own Atlas; do not duplicate or impersonate.
+- **Grok bots:** scoped tasks per contracts — not parallel implementers. No fabricated cross-agent dialogue.
+
+## Owner time
+
+Escalate only for auth blockers, missing grants, mandatory approvals, destructive ops, policy/clinical calls, or new spend. Never ask for secrets in chat.
+
+## Acceptance
+
+READY requires authenticated production checks on **fitdog.ruffops.com** when E2E is required — not CI alone.
+
+## Debugging
+
+For RuffOps bug investigation workflow (correlation IDs, `ruffops:debug`, route audits), use **`ruffops-system-health.mdc`** — not this file.
