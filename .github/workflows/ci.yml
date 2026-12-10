@@ -42,6 +42,11 @@ jobs:
       - name: Team Engagement authorization tests
         run: npm run test:team-engagement
 
+      - name: Training LMS and canonical portal URLs
+        run: |
+          npm run test:training-lms
+          npm run test:canonical-site-url
+
       - name: Demo auth gates and Sentry redaction
         run: |
           npm run test:security-auth-gates

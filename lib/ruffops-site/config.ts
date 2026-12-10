@@ -13,9 +13,9 @@ export const SITE = {
   serviceArea:
     "Built for pet facilities nationwide · On-site support in Santa Monica, CA and within 10 miles",
   /** Real staff Digi-Board authentication — not a fake marketing login. */
-  loginHref: "https://staff.ruffops.com/admin/login",
+  loginHref: "https://fitdog.ruffops.com/admin/login",
   /** @deprecated Prefer loginHref — kept for older chrome references. */
-  clientLoginHref: "https://staff.ruffops.com/admin/login",
+  clientLoginHref: "https://fitdog.ruffops.com/admin/login",
   attuneDemoHref: "https://www.ruffops.com/attune/demo/"
 } as const;
 
@@ -36,7 +36,7 @@ export const PRIMARY_CTA = {
 
 export const SECONDARY_CTA = {
   label: "Login",
-  href: "https://staff.ruffops.com/admin/login"
+  href: "https://fitdog.ruffops.com/admin/login"
 } as const;
 
 export const FOOTER_PRODUCT_LINKS = [

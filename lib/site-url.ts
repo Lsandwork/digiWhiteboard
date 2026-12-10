@@ -1,5 +1,11 @@
-/** Canonical public Digi-Board host for cast links, webhooks docs, and TV URLs. */
-export const CANONICAL_PRODUCTION_SITE_URL = "https://staff.ruffops.com";
+/** Canonical Fitdog employee Digi-Board portal (cast links, SMS, training, admin URLs). */
+export const CANONICAL_PRODUCTION_SITE_URL = "https://fitdog.ruffops.com";
+
+/**
+ * Legacy staff host — still valid for Ruffly embeds, scheduler dispatch, and bookmarks
+ * until every integration points at {@link CANONICAL_PRODUCTION_SITE_URL}.
+ */
+export const STAFF_PORTAL_ALIAS_SITE_URL = "https://staff.ruffops.com";
 
 /**
  * Normalize a configured site URL.

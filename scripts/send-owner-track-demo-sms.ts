@@ -14,7 +14,7 @@ async function main() {
     throw new Error("Twilio is not configured.");
   }
 
-  const base = getPublicSiteUrl().replace(/\/$/, "") || "https://staff.ruffops.com";
+  const base = getPublicSiteUrl().replace(/\/$/, "") || "https://fitdog.ruffops.com";
   const startedAtMs = Date.now();
   // `t` pins the demo clock so the van starts ~12 min away and moves every poll at 3×.
   const trackUrl = `${base}/track/example?t=${startedAtMs}`;
