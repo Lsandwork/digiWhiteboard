@@ -145,8 +145,8 @@ const cron = readFileSync(join(root, "app/api/cron/heat-alert/route.ts"), "utf8"
 assert.match(cron, /evaluateAndPushHeatAlert/);
 assert.match(cron, /isAuthorizedCron/);
 
-const vercel = readFileSync(join(root, "vercel.json"), "utf8");
-assert.match(vercel, /\/api\/cron\/heat-alert/);
+const legacyCrons = readFileSync(join(root, "docs/infrastructure/legacy-vercel-crons.json"), "utf8");
+assert.match(legacyCrons, /\/api\/cron\/heat-alert/);
 
 const sms = readFileSync(join(root, "lib/staff/super-admin-sms.ts"), "utf8");
 assert.match(sms, /Heat Alert/);

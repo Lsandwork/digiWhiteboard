@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Push Route Generator + worker secrets to Vercel Production.
+# DEPRECATED: Production runs on Cloudflare Workers. See docs/infrastructure/vercel-disconnect.md.
+# Push Route Generator + worker secrets to Vercel Production (legacy).
 # Required:
 #   export VERCEL_TOKEN=...
 #   export GOOGLE_MAPS_API_KEY=...

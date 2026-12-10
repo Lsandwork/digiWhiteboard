@@ -8,7 +8,7 @@ export const DEFAULT_CARD_STUDIO_SETTINGS: CardStudioSettings = {
   defaultBleedMm: 3,
   defaultPrinterId: "os-office",
   defaultTemplateId: null,
-  verificationBaseUrl: "https://staff.ruffops.com",
+  verificationBaseUrl: "https://fitdog.ruffops.com",
   barcodeDefaultSymbology: "code128",
   printBridgeRequired: false
 };

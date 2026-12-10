@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Push Samsara + Route Generator env vars to Vercel Production (staff.ruffops.com).
+# DEPRECATED: Production runs on Cloudflare Workers. See docs/infrastructure/vercel-disconnect.md.
+# Push Samsara + Route Generator env vars to Vercel Production (legacy).
 # Usage:
 #   export VERCEL_TOKEN=...
 #   export SAMSARA_API_TOKEN='samsara_api_...'

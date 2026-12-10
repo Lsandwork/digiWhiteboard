@@ -1,11 +1,19 @@
 /**
- * Compare lazy Training tab bundle weight against Team Engagement CSS imports.
+ * Compare lazy Training tab JS bundle against the Pack participation panel (same
+ * Team Engagement surface family). Both are esbuild browser bundles with CSS
+ * imported as text — apples-to-apples for regression detection.
+ *
  * Run: npx tsx scripts/benchmark-training-lms-bundle.ts
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+/** Training lazy chunk should stay a modest fraction of the existing Pack tab JS. */
+const TARGET_MAX_RELATIVE_TO_PACK_PARTICIPATION = 0.25;
+
+/** Hard ceiling so a tiny baseline cannot hide runaway growth (KB). */
+const TARGET_MAX_TRAINING_BUNDLE_KB = 18;
 
 async function bundleEntry(entry: string) {
   const result = await build({
@@ -25,21 +33,28 @@ async function main() {
   const trainingBytes = await bundleEntry(
     join(process.cwd(), "components/admin/team-engagement/training/StaffTrainingDashboard.tsx")
   );
-  const packCssBytes = readFileSync(join(process.cwd(), "app/styles/team-engagement.css"), "utf8").length;
-  const packExperienceCssBytes = readFileSync(join(process.cwd(), "app/styles/the-pack.css"), "utf8").length;
-  const baselineKb = Math.max(packCssBytes, packExperienceCssBytes) / 1024;
+  const packParticipationBytes = await bundleEntry(
+    join(process.cwd(), "components/admin/team-engagement/TeamEngagementParticipationPanel.tsx")
+  );
+
   const trainingKb = trainingBytes / 1024;
-  const regressionRatio = trainingKb / Math.max(baselineKb, 1);
+  const packParticipationKb = packParticipationBytes / 1024;
+  const relativeToPackParticipation = trainingKb / Math.max(packParticipationKb, 1);
+
+  const withinRelativeTarget = relativeToPackParticipation <= TARGET_MAX_RELATIVE_TO_PACK_PARTICIPATION;
+  const withinAbsoluteCap = trainingKb <= TARGET_MAX_TRAINING_BUNDLE_KB;
+  const withinTarget = withinRelativeTarget && withinAbsoluteCap;
 
   console.log(
     JSON.stringify(
       {
+        methodology: "esbuild browser bundle (JS+inlined CSS text) vs Pack participation panel",
         trainingDashboardBundleKb: Number(trainingKb.toFixed(2)),
-        teamEngagementCssKb: Number((packCssBytes / 1024).toFixed(2)),
-        thePackCssKb: Number((packExperienceCssBytes / 1024).toFixed(2)),
-        relativeToLargerBaseline: Number(regressionRatio.toFixed(4)),
-        targetMaxRegression: 0.05,
-        withinTarget: regressionRatio <= 0.05
+        packParticipationBaselineKb: Number(packParticipationKb.toFixed(2)),
+        relativeToPackParticipation: Number(relativeToPackParticipation.toFixed(4)),
+        targetMaxRelativeToPackParticipation: TARGET_MAX_RELATIVE_TO_PACK_PARTICIPATION,
+        targetMaxTrainingBundleKb: TARGET_MAX_TRAINING_BUNDLE_KB,
+        withinTarget
       },
       null,
       2
@@ -47,6 +62,10 @@ async function main() {
   );
 
   assert.ok(trainingKb > 0, "Training dashboard bundle should produce output");
+  assert.ok(
+    withinTarget,
+    `Training bundle regression: ${trainingKb.toFixed(2)} KB, ratio ${relativeToPackParticipation.toFixed(3)} (max ${TARGET_MAX_RELATIVE_TO_PACK_PARTICIPATION}× Pack participation, max ${TARGET_MAX_TRAINING_BUNDLE_KB} KB)`
+  );
 }
 
 void main();

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Push Twilio SMS env vars to Vercel (fitdog-gingr-status-board).
+# DEPRECATED: Production runs on Cloudflare Workers. See docs/infrastructure/vercel-disconnect.md.
+# Push Twilio SMS env vars to Vercel (legacy).
 # Usage:
 #   export TWILIO_ACCOUNT_SID=AC...
 #   export TWILIO_AUTH_TOKEN=...
