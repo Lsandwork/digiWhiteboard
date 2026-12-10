@@ -74,7 +74,7 @@
     "test:gingr-route-generator": "tsx scripts/test-gingr-route-generator.ts",
     "test:gingr-appointment-routes": "tsx scripts/test-gingr-appointment-option-routes.ts",
     "test:staff-training": "tsx scripts/test-staff-training.ts",
-    "test:training-lms": "tsx scripts/test-training-lms.ts && tsx scripts/benchmark-training-lms-bundle.ts",
+    "test:training-lms": "tsx scripts/test-training-lms.ts && tsx scripts/test-training-lms-acceptance-cleanup.ts && tsx scripts/benchmark-training-lms-bundle.ts",
     "test:canonical-site-url": "tsx scripts/test-canonical-site-url.ts",
     "build:staff-training-voiceover": "tsx scripts/staff-training-build-voiceover.ts",
     "test:route-generator": "tsx scripts/test-route-generator.ts",
