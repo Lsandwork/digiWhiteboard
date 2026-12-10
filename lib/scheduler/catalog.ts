@@ -14,7 +14,8 @@ export type SchedulerJob = {
 };
 
 /**
- * Schedules match vercel.json. webhook-reconcile is intentionally absent:
+ * Schedules match the former vercel.json cron list (production cron dispatch is
+ * external — see workers/scheduler). webhook-reconcile is intentionally absent:
  * that route belongs to PR #394 and does not exist on main. system-health-audit
  * stays manual because unattended auto-fix can hide dogs.
  * There is no catch-up of minutes that were missed while the scheduler was off.

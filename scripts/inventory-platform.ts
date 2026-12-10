@@ -4,6 +4,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { SCHEDULER_JOBS } from "../lib/scheduler/catalog";
 
 const ROOT = process.cwd();
 
@@ -44,9 +45,9 @@ const intervals = walk(ROOT, (n) => n.endsWith(".ts") || n.endsWith(".tsx"))
     return hits;
   });
 
-const vercel = JSON.parse(readFileSync(join(ROOT, "vercel.json"), "utf8")) as {
-  crons?: Array<{ path: string; schedule: string }>;
-};
+const legacyVercel = JSON.parse(
+  readFileSync(join(ROOT, "docs/infrastructure/legacy-vercel-crons.json"), "utf8")
+) as { crons?: Array<{ path: string; schedule: string }> };
 
 console.log(
   JSON.stringify(
@@ -56,7 +57,8 @@ console.log(
       apis: apis.sort(),
       apiCount: apis.length,
       cronRoutes: crons.sort(),
-      vercelCrons: vercel.crons ?? [],
+      schedulerJobs: SCHEDULER_JOBS.map((job) => ({ id: job.id, path: job.path })),
+      legacyVercelCrons: legacyVercel.crons ?? [],
       errorLoadingNotFound: errorFiles.map((f) => relative(ROOT, f)).sort(),
       liveUpdateHits: intervals.sort(),
       hosts: [

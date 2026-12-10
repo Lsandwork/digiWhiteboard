@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Push Fitdog public blog env vars to Vercel Production (fitdog-gingr-status-board).
+# DEPRECATED: Production runs on Cloudflare Workers. See docs/infrastructure/vercel-disconnect.md.
+# Push Fitdog public blog env vars to Vercel Production (legacy).
 # Usage:
 #   export VERCEL_TOKEN=...
 #   ./scripts/push-blog-vercel-env.sh

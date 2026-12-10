@@ -32,10 +32,11 @@ export function resolvePublicSiteUrl(raw?: string | null): string | null {
   }
 }
 
+/**
+ * Public site origin for links in SMS, owner tracking, cast URLs, and server email.
+ * Production runs on Cloudflare Workers — set `NEXT_PUBLIC_SITE_URL` in the Workers
+ * Builds environment (compile-time). Do not rely on `VERCEL_URL` in production.
+ */
 export function getPublicSiteUrl() {
-  return (
-    resolvePublicSiteUrl(process.env.NEXT_PUBLIC_SITE_URL) ||
-    resolvePublicSiteUrl(process.env.VERCEL_URL) ||
-    CANONICAL_PRODUCTION_SITE_URL
-  );
+  return resolvePublicSiteUrl(process.env.NEXT_PUBLIC_SITE_URL) || CANONICAL_PRODUCTION_SITE_URL;
 }

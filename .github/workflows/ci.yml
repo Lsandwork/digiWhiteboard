@@ -1,9 +1,7 @@
 name: CI
 
-# A type error in #100 sat on main for hours: `next build` type-checks, so every
-# Vercel production deploy failed while the dashboard kept serving the last good
-# build. Nothing surfaced it, and fixes merged afterwards silently never shipped.
-# This runs the same checks Vercel runs, on every PR and every push to main.
+# Production ships on Cloudflare Workers (OpenNext). This job is the authoritative
+# typecheck, test, and production build gate on every PR and every push to main.
 
 on:
   pull_request:
@@ -84,6 +82,5 @@ jobs:
           npm run test:checkin-display
           npm run test:checkout-display
 
-      # The check that actually matters for deploys — this is what failed on Vercel.
       - name: Production build
         run: npm run build
