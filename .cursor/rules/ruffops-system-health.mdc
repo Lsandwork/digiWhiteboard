@@ -1,7 +1,6 @@
 ---
-description: RuffOps debugging workflow — system health, route audits, ruffops:debug CLI
-globs:
-  - "**/*"
+description: RuffOps debugging workflow — system health, route audits, ruffops:debug CLI. Apply when investigating production bugs or using ruffops:debug.
+alwaysApply: false
 ---
 
 # RuffOps system health (debugging only)

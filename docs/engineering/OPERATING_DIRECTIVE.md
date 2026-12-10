@@ -12,6 +12,7 @@ Owner-authorized permanent configuration for digiWhiteboard. **Applies to all fu
 | [**docs/system-health.md**](../system-health.md) | Observability, CLI, correlation IDs |
 | [**docs/infrastructure/vercel-disconnect.md**](../infrastructure/vercel-disconnect.md) | Vercel removed from production path |
 | [**docs/CAST_TV_PRODUCTION_RELEASE.md**](../CAST_TV_PRODUCTION_RELEASE.md) | Cloudflare Worker release and traffic gates |
+| [**docs/engineering/atlas-codex-scope.md**](./atlas-codex-scope.md) | Owner-recorded Atlas vs digiWhiteboard scope (Codex) |
 
 Older runbooks under `docs/route-generator/` and `docs/ruffly-*` may still mention Vercel; treat Workers + [vercel-disconnect](../infrastructure/vercel-disconnect.md) as authoritative for hosting.
 
@@ -23,7 +24,7 @@ Older runbooks under `docs/route-generator/` and `docs/ruffly-*` may still menti
 - **Alias:** https://staff.ruffops.com (same Worker; Ruffly, webhooks, legacy links).
 - Preserve intentional subdomains and integrations; no blind global URL rewrites.
 - **Out of scope:** AI Trading Desk, EVE, unrelated Cloudflare projects.
-- **Atlas (`ruffops-atlas`):** Codex-owned — Cursor does not deploy or change it without Codex direction.
+- **Atlas (`ruffops-atlas`):** separate product; Codex-owned boundary per [atlas-codex-scope.md](./atlas-codex-scope.md) (owner directive via PR #448) — Cursor does not deploy or change it without Codex direction.
 - Repository: `Lsandwork/digiWhiteboard`.
 - **CI gate:** GitHub Actions — typecheck, tests, build (Brecken, training-LMS, and related suites where configured).
 - Documentation-only changes do not require a production deploy.

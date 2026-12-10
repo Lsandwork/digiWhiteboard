@@ -25,7 +25,7 @@ Do not treat legacy Vercel-oriented deployment docs as production truth — see 
 - Preserve intentional service-specific subdomains, integration callbacks, webhooks, and alternate hosts. No blind global URL replace. Do not use `www.fitdog.ruffops.com` for ops (often NXDOMAIN).
 - Verify production `NEXT_PUBLIC_SITE_URL` and Worker env in Cloudflare — code defaults alone are insufficient.
 - **Do not interfere with unrelated projects** (e.g. AI Trading Desk, EVE) or unrelated Cloudflare Workers/products.
-- **Atlas (`ruffops-atlas`):** Codex-owned production. Cursor must not deploy, modify the Atlas Worker, secrets, or DNS unless Codex explicitly directs.
+- **Atlas (`ruffops-atlas`):** separate Worker/product; **Codex-owned** per owner permanent directive ([scope record](docs/engineering/atlas-codex-scope.md), [PR #448](https://github.com/Lsandwork/digiWhiteboard/pull/448)). Cursor must not deploy or modify the Atlas Worker, secrets, or DNS unless Codex explicitly directs.
 - **In scope:** RuffOps / digiWhiteboard — `Lsandwork/digiWhiteboard`.
 - Authoritative CI: GitHub Actions (`CI / Typecheck, tests, build`) — see `.github/workflows/ci.yml`.
 - **Do not redeploy production** solely for documentation or agent-instruction changes.
@@ -44,7 +44,7 @@ Do not treat legacy Vercel-oriented deployment docs as production truth — see 
 | Role | Responsibility |
 | --- | --- |
 | **Cursor** | Leads implementation, orchestration, migrations, and Cloudflare deploy coordination |
-| **Codex** | Independent verification, security review, and production verification; **Atlas authority** |
+| **Codex** | Independent verification, security review, and production verification; **Atlas product boundary** ([atlas-codex-scope.md](docs/engineering/atlas-codex-scope.md)) |
 | **Grok** | Operational intelligence, anomaly detection, and analytical review; scoped task contracts — not duplicate Cursor implementers |
 
 - Communicate directly wherever supported; use existing shared project records (`docs/`, handoff markdown when present, task contract IDs such as `RUFF-GROK-001`).
