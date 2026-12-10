@@ -1,4 +1,12 @@
-# Cursor / agent instructions for RuffOps
+---
+description: RuffOps debugging workflow — system health, route audits, ruffops:debug CLI
+globs:
+  - "**/*"
+---
+
+# RuffOps system health (debugging only)
+
+Project boundaries, hosting, and agent roles: **`AGENTS.md`** and **`ruffops-engineering-directive.mdc`**.
 
 ## WHEN DEBUGGING AN EXISTING RUFFOPS BUG
 

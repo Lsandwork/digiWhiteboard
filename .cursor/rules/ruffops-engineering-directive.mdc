@@ -1,0 +1,42 @@
+---
+description: RuffOps permanent directive — infrastructure, continuity, agents, owner, execution, safety, reporting (READY/PARTIAL/BLOCKED)
+alwaysApply: true
+---
+
+# RuffOps engineering operating directive
+
+Applies to **all future assignments** unless the owner overrides. Full text: **`AGENTS.md`**, **`docs/engineering/OPERATING_DIRECTIVE.md`**. Debugging playbook: **`ruffops-system-health.mdc`** (not this file).
+
+## Infrastructure
+
+- **Cloudflare Workers** only for prod; **Vercel discontinued** (`docs/infrastructure/vercel-disconnect.md`).
+- Canonical ops portal: **`https://fitdog.ruffops.com`**; `staff.ruffops.com` = alias only in new work.
+- Preserve subdomains, webhooks, integrations. **Atlas (`ruffops-atlas`):** Codex-owned — no Cursor deploy/DNS/secrets without Codex.
+- Not in scope: AI Trading Desk, EVE, unrelated Workers. No prod deploy for docs-only changes.
+
+## Engineering continuity
+
+Continue existing work; preserve data and working features. Surgical fixes; no unnecessary restarts, infra duplication, or unauthorized UI rewrites.
+
+## Agent collaboration
+
+- **Cursor:** implementation and deploy coordination.
+- **Codex:** independent verification/security; Atlas authority.
+- **Grok:** operational intelligence and analysis — not parallel implementers.
+- Shared records in `docs/`; direct agent comms where supported; no fabricated participation or owner message relay.
+
+## Owner involvement
+
+Owner does not do routine engineering. Auto-complete authorized work; escalate only unavoidable blockers (auth, grants, mandatory approvals, destructive ops, policy/clinical, spend). One consolidated ask. No secrets in chat.
+
+## Execution standards
+
+Plans are not deliverables — implement, test, verify, deploy when authorized. Evidence and rollback readiness required. Production checks on **fitdog.ruffops.com** when E2E applies.
+
+## Production safety
+
+Protect PII; no fake tests or prod-wide test blasts; narrow fixtures; additive DB migrations unless owner approves destructive change; record commit + Worker version/deployment ID on release.
+
+## Reporting
+
+Reports must cover completed/preserved/changed, real test + verification results, deploy status, blockers. Classify **READY** | **PARTIAL** | **BLOCKED** — no READY from CI alone when prod E2E required; no prod success without evidence.
