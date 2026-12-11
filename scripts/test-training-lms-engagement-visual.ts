@@ -13,8 +13,7 @@ import sharp from "sharp";
 
 const VIEWPORT = { width: 1648, height: 928 };
 const MEDIA_ROOT = resolve(
-  process.env.TRAINING_LMS_VISUAL_MEDIA_ROOT ??
-    "/cursor/stores/bc-cd5d9986-a421-42a0-9a6c-ade0d54a4453/media/team-engagement"
+  process.env.TRAINING_LMS_VISUAL_MEDIA_ROOT ?? join(process.cwd(), ".acceptance/training-lms-visual-media")
 );
 const REFERENCE = resolve(
   process.env.TRAINING_LMS_MOCKUP_PATH ??

@@ -16,8 +16,7 @@ const base = process.env.TRAINING_LMS_ACCEPTANCE_BASE_URL ?? "https://fitdog.ruf
 const storage = process.env.TRAINING_LMS_STORAGE_STATE;
 const requireLive = process.env.TRAINING_LMS_PW_REQUIRE_LIVE === "1";
 const mediaRoot = resolve(
-  process.env.TRAINING_LMS_VISUAL_MEDIA_ROOT ??
-    "/cursor/stores/bc-cd5d9986-a421-42a0-9a6c-ade0d54a4453/media/team-engagement"
+  process.env.TRAINING_LMS_VISUAL_MEDIA_ROOT ?? join(process.cwd(), ".acceptance/training-lms-visual-media")
 );
 
 async function main() {
