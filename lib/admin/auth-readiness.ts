@@ -1,5 +1,5 @@
 import { getSessionSecret } from "@/lib/admin/session-constants";
-import { isServiceSupabaseConfigured } from "@/lib/supabase/configured";
+import { isServiceSupabaseConfigured, resolveSupabaseProjectUrl } from "@/lib/supabase/configured";
 
 /** Minimum runtime binding names for staff username/password login (values are never logged). */
 export const PREVIEW_ADMIN_AUTH_BINDING_NAMES = [
@@ -10,9 +10,11 @@ export const PREVIEW_ADMIN_AUTH_BINDING_NAMES = [
 ] as const;
 
 function bindingPresent(name: string) {
+  if (name === "NEXT_PUBLIC_SUPABASE_URL") {
+    return Boolean(resolveSupabaseProjectUrl());
+  }
   const value = process.env[name]?.trim();
   if (!value) return false;
-  if (name === "NEXT_PUBLIC_SUPABASE_URL" && value === "PASTE_SUPABASE_PROJECT_URL_HERE") return false;
   if (name === "SUPABASE_SERVICE_ROLE_KEY" && value === "PASTE_SUPABASE_SERVICE_ROLE_KEY_HERE") return false;
   return true;
 }

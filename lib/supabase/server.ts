@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { isConfiguredUrl, isServiceSupabaseConfigured } from "@/lib/supabase/configured";
+import { isServiceSupabaseConfigured, resolveSupabaseProjectUrl } from "@/lib/supabase/configured";
 
 export { isServiceSupabaseConfigured } from "@/lib/supabase/configured";
 
@@ -45,8 +45,8 @@ function fetchWithTimeout(timeoutMs: number): typeof fetch {
 }
 
 export function getServiceSupabase(options: ServiceSupabaseOptions = {}) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = resolveSupabaseProjectUrl();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
   if (!isServiceSupabaseConfigured()) {
     throw new Error("Supabase server environment variables are not configured.");

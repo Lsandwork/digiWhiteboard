@@ -20,7 +20,7 @@ The `*.workers.dev` hostname **changes per deployment**; always use the Preview 
 
 | Name | Purpose |
 | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL (if missing on a Preview **version**, server auth can derive the URL from the `ref` claim in `SUPABASE_SERVICE_ROLE_KEY`) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Admin login lookup + LMS server routes |
 | `ADMIN_SESSION_SECRET` | Sign `fitdog_admin_session` cookie |

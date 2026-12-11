@@ -30,6 +30,13 @@ assert.equal(ready.loginReady, true);
 assert.equal(ready.bindings.SUPABASE_SERVICE_ROLE_KEY, true);
 assert.equal(ready.bindings.ADMIN_SESSION_SECRET, true);
 
+delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+const jwtPayload = Buffer.from(JSON.stringify({ ref: "previewproject" })).toString("base64url");
+process.env.SUPABASE_SERVICE_ROLE_KEY = `e30.${jwtPayload}.sig`;
+const fromJwt = getAdminAuthReadiness();
+assert.equal(fromJwt.loginReady, true);
+assert.equal(fromJwt.bindings.NEXT_PUBLIC_SUPABASE_URL, true);
+
 if (prevEnv === undefined) delete process.env.ENVIRONMENT;
 else process.env.ENVIRONMENT = prevEnv;
 if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
