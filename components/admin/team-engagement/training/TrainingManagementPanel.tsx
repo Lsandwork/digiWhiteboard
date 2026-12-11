@@ -4,6 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchAdminJson } from "@/lib/http/fetch-admin-json";
 import { humanizeUnknownError } from "@/lib/safe-url";
 import type { TrainingManagementMetrics } from "@/lib/training-lms/service";
+import {
+  TRAINING_TARGET_DEPARTMENT_OPTIONS,
+  TRAINING_TARGET_ROLE_OPTIONS
+} from "@/lib/training-lms/target-options";
+import { TrainingTargetMultiSelect } from "@/components/admin/team-engagement/training/TrainingTargetMultiSelect";
 import "./training-lms.css";
 import "./engagement-lms-workspace.css";
 
@@ -51,8 +56,8 @@ const EMPTY_DRAFT = {
   status: "draft",
   durationSeconds: 0,
   required: true,
-  targetRoles: "",
-  targetDepartments: "",
+  targetRoles: [] as string[],
+  targetDepartments: [] as string[],
   videoStoragePath: "",
   videoMimeType: "",
   categoryId: ""
@@ -154,8 +159,8 @@ export default function TrainingManagementPanel() {
       status: module.status,
       durationSeconds: module.duration_seconds,
       required: module.required,
-      targetRoles: module.target_roles.join(", "),
-      targetDepartments: module.target_departments.join(", "),
+      targetRoles: [...module.target_roles],
+      targetDepartments: [...module.target_departments],
       videoStoragePath: module.video_storage_path ?? "",
       videoMimeType: module.video_mime_type ?? "",
       categoryId: module.category_id ?? ""
@@ -190,14 +195,8 @@ export default function TrainingManagementPanel() {
           durationSeconds: Number(draft.durationSeconds),
           required: draft.required,
           categoryId: draft.categoryId || null,
-          targetRoles: draft.targetRoles
-            .split(",")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          targetDepartments: draft.targetDepartments
-            .split(",")
-            .map((v) => v.trim())
-            .filter(Boolean),
+          targetRoles: draft.targetRoles,
+          targetDepartments: draft.targetDepartments,
           videoStoragePath: draft.videoStoragePath || null,
           videoMimeType: draft.videoMimeType || null
         })
@@ -424,18 +423,22 @@ export default function TrainingManagementPanel() {
                   />
                   <span className="admin-muted text-xs">Auto-filled from video metadata when empty.</span>
                 </label>
-                <label className="text-sm">
-                  Target roles (comma-separated)
-                  <input className="admin-input w-full" value={draft.targetRoles} onChange={(e) => setDraft((d) => ({ ...d, targetRoles: e.target.value }))} />
-                </label>
-                <label className="text-sm md:col-span-2">
-                  Target departments (comma-separated)
-                  <input
-                    className="admin-input w-full"
-                    value={draft.targetDepartments}
-                    onChange={(e) => setDraft((d) => ({ ...d, targetDepartments: e.target.value }))}
+                <div className="md:col-span-2">
+                  <TrainingTargetMultiSelect
+                    label="Target roles"
+                    options={TRAINING_TARGET_ROLE_OPTIONS}
+                    selected={draft.targetRoles}
+                    onChange={(targetRoles) => setDraft((d) => ({ ...d, targetRoles }))}
                   />
-                </label>
+                </div>
+                <div className="md:col-span-2">
+                  <TrainingTargetMultiSelect
+                    label="Target departments"
+                    options={TRAINING_TARGET_DEPARTMENT_OPTIONS}
+                    selected={draft.targetDepartments}
+                    onChange={(targetDepartments) => setDraft((d) => ({ ...d, targetDepartments }))}
+                  />
+                </div>
                 <label className="text-sm md:col-span-2">
                   Training video (MP4, WebM, or MOV; up to 250MB)
                   <input
@@ -456,6 +459,25 @@ export default function TrainingManagementPanel() {
                         ? "Video uploaded and ready to attach when you save this module."
                         : "Upload a private video before publishing the module."}
                   </span>
+                  {draft.videoStoragePath ? (
+                    <button
+                      type="button"
+                      className="eg-ghost mt-2 text-sm"
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            "Remove this video from the draft? The file stays in private storage until you save a replacement."
+                          )
+                        ) {
+                          return;
+                        }
+                        setDraft((d) => ({ ...d, videoStoragePath: "", videoMimeType: "" }));
+                        setPreview(null);
+                      }}
+                    >
+                      Remove video from draft
+                    </button>
+                  ) : null}
                 </label>
                 <button type="button" className="admin-btn md:col-span-2 justify-self-start" disabled={uploadingVideo} onClick={() => void saveModule()}>
                   {draft.id ? "Update module" : "Save module"}
@@ -487,6 +509,10 @@ export default function TrainingManagementPanel() {
               selectedId={selectedId}
               onSelect={(module) => applyModuleToDraft(module)}
               onPreview={(module) => applyModuleToDraft(module)}
+              onArchive={(module) => {
+                applyModuleToDraft(module);
+                setDraft((d) => ({ ...d, status: "archived" }));
+              }}
             />
             {pagination && pagination.total > pagination.pageSize ? (
               <div className="eg-toolbar mt-2">
@@ -574,12 +600,14 @@ function ManagementModulesTable({
   modules,
   selectedId,
   onSelect,
-  onPreview
+  onPreview,
+  onArchive
 }: {
   modules: ManageModule[];
   selectedId: string | null;
   onSelect: (module: ManageModule) => void;
   onPreview: (module: ManageModule) => void;
+  onArchive: (module: ManageModule) => void;
 }) {
   return (
     <div className="eg-table-wrap">
@@ -600,7 +628,18 @@ function ManagementModulesTable({
                   {module.title}
                 </button>
               </td>
-              <td>{module.status}</td>
+              <td>
+                {module.status}
+                {module.status !== "archived" ? (
+                  <button
+                    type="button"
+                    className="eg-ghost ml-2 text-xs"
+                    onClick={() => onArchive(module)}
+                  >
+                    Archive
+                  </button>
+                ) : null}
+              </td>
               <td>
                 {module.video_storage_path ? (
                   <button type="button" className="eg-table__thumb" aria-label={`Preview ${module.title}`} onClick={() => onPreview(module)}>

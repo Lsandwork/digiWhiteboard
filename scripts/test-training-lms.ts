@@ -349,6 +349,8 @@ assert.match(managementUi, /action: "management_preview_playback"/);
 assert.match(managementUi, /<video/);
 assert.match(managementUi, /Preview only — no completion or checkpoints are recorded for managers/);
 assert.match(managementUi, /engagement-workspace/);
+assert.match(managementUi, /TrainingTargetMultiSelect/);
+assert.match(readFileSync(join(process.cwd(), "lib/training-lms/target-options.ts"), "utf8"), /TRAINING_TARGET_ROLE_OPTIONS/);
 const trainingService = readFileSync(join(process.cwd(), "lib/training-lms/service.ts"), "utf8");
 assert.match(trainingService, /trainingManagementPreviewPlayback/);
 assert.match(trainingService, /trainingManagementMetrics/);
