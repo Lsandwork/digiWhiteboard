@@ -12,7 +12,7 @@ Runtime inventory (booleans only): `GET /api/admin/login/readiness` on the Previ
 | --- | --- |
 | Preview name | `cursor-my-shift-v2-05d4` |
 | Intended git commit | Head of `cursor/my-shift-v2-05d4` (see [PR #454](https://github.com/Lsandwork/digiWhiteboard/pull/454) Cloudflare bot comment) |
-| Example deployment host | `https://86f4cd7c-digiwhiteboard.lsand-work.workers.dev` (rotates per Workers Builds deploy) |
+| Example deployment host | `https://f938fdb1-digiwhiteboard.lsand-work.workers.dev` (`e657b938`; rotates per Workers Builds deploy — use PR #454 Cloudflare comment) |
 | Dashboard deep link | [digiwhiteboard → this Preview](https://dash.cloudflare.com/?to=/92fb0913f0524559152da6b3817bfd5f/workers/services/view/digiwhiteboard/production/previews/cursor-my-shift-v2-05d4) |
 
 Attach the four auth secret **names** to **this** branch Preview (not only #453). Until `probe-admin-login-readiness.mjs` exits **0**, do not run CDP My Shift acceptance on the preview host.
