@@ -14,7 +14,7 @@ Production pin (preserve): deployment `40baa015` / git `767461d` / Worker `2ff5f
 
 ## Preview auth (operator — branch `cursor-team-engagement-lms-transform-0c8d` only)
 
-See `docs/infrastructure/workers-preview-auth.md`. Cloudflare inventory (names only): production Worker has auth secrets; branch Preview **0** until configured.
+See `docs/infrastructure/workers-preview-auth.md`. Branch Preview secrets configured (owner 2025-12-11); after secret changes, push a commit so Workers Builds binds secrets on the uploaded version. Probe PASS on `492ef998` / `b442dc25-digiwhiteboard.lsand-work.workers.dev`.
 
 ## Deploy / promote (owner-authorized only)
 
