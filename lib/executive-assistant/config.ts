@@ -15,7 +15,7 @@ function parseSettings(value: unknown): ExecutiveAssistantSettings {
     enabled: row.enabled === true,
     qaMode: row.qaMode !== false,
     qaLabel: typeof row.qaLabel === "string" && row.qaLabel.trim() ? row.qaLabel.trim().slice(0, 80) : DEFAULT_EXECUTIVE_ASSISTANT_SETTINGS.qaLabel,
-    includeGeminiEnrichment: row.includeGeminiEnrichment !== false
+    includeGeminiEnrichment: row.includeGeminiEnrichment === true
   };
 }
 

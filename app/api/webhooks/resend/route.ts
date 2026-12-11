@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { markOutboxBounced, markOutboxDelivered } from "@/lib/executive-assistant/outbox";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -20,16 +21,17 @@ export async function POST(request: Request) {
   const providerId = payload.data?.email_id;
   if (!providerId) return NextResponse.json({ ok: true, ignored: true });
 
-  if (payload.type === "email.bounced" || payload.type === "email.complained" || payload.type === "email.failed") {
-    const supabase = getServiceSupabase();
-    await supabase
+  const supabase = getServiceSupabase();
+  if (payload.type === "email.delivered") {
+    const { data } = await supabase
       .from("executive_assistant_outbox")
-      .update({
-        status: "failed",
-        last_error: payload.type,
-        updated_at: new Date().toISOString()
-      })
-      .eq("provider_message_id", providerId);
+      .select("id")
+      .eq("provider_message_id", providerId)
+      .maybeSingle();
+    if (data?.id) await markOutboxDelivered(supabase, data.id);
+  }
+  if (payload.type === "email.bounced" || payload.type === "email.complained" || payload.type === "email.failed") {
+    await markOutboxBounced(supabase, providerId, payload.type ?? "bounce");
   }
 
   return NextResponse.json({ ok: true });

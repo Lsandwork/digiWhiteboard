@@ -15,7 +15,9 @@ import {
 } from "@/lib/executive-assistant/forbidden-writes";
 import { canAskExecutiveAssistant, canViewExecutiveAssistant } from "@/lib/executive-assistant/permissions";
 import { buildManagementSnapshot } from "@/lib/executive-assistant/snapshot";
-import { queueExecutiveEventEmail } from "@/lib/executive-assistant/events";
+import { buildOperationalRegister } from "@/lib/executive-assistant/register";
+import { persistExecutiveEventEmail } from "@/lib/executive-assistant/events";
+import { listExecutiveOutboxHistory } from "@/lib/executive-assistant/outbox";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { isSuperAdminAccess, isSuperAdminLegacyRole } from "@/lib/admin/permissions";
 
@@ -38,15 +40,23 @@ export async function GET(request: Request) {
   }
 
   const settings = await loadExecutiveAssistantSettings(supabase);
-  const snapshot = await buildManagementSnapshot(supabase);
+  const [snapshot, register, outbox] = await Promise.all([
+    buildManagementSnapshot(supabase),
+    buildOperationalRegister(supabase),
+    listExecutiveOutboxHistory(supabase, 50)
+  ]);
   const recipient = executiveRecipientEmail();
   return NextResponse.json({
     settings,
     operational: executiveAssistantOperational(settings),
     recipient_configured: Boolean(recipient),
+    approved_recipient_hint: "lonnie@fitdog.com",
     snapshot,
+    register,
+    outbox,
     gemini_configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-    resend_configured: Boolean(process.env.RESEND_API_KEY?.trim() && process.env.RUFFLY_EMAIL_FROM?.trim())
+    resend_configured: Boolean(process.env.RESEND_API_KEY?.trim() && process.env.RUFFLY_EMAIL_FROM?.trim()),
+    enrichment_default: false
   });
 }
 
@@ -87,7 +97,7 @@ export async function POST(request: Request) {
       enabled: body.enabled === true,
       qaMode: body.qaMode !== false,
       qaLabel: typeof body.qaLabel === "string" ? body.qaLabel.slice(0, 80) : current.qaLabel,
-      includeGeminiEnrichment: body.includeGeminiEnrichment !== false
+      includeGeminiEnrichment: body.includeGeminiEnrichment === true
     };
     await saveExecutiveAssistantSettings(supabase, next);
     return NextResponse.json({ ok: true, settings: next });
@@ -97,7 +107,7 @@ export async function POST(request: Request) {
     if (!canAskExecutiveAssistant(access, session?.role)) {
       return NextResponse.json({ error: "Forbidden." }, { status: 403 });
     }
-    await queueExecutiveEventEmail(supabase, {
+    await persistExecutiveEventEmail(supabase, {
       eventType: "test",
       title: "Executive assistant test",
       body: "This is a labeled test message from the Fitdog executive assistant workspace.",

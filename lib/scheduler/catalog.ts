@@ -22,6 +22,13 @@ export type SchedulerJob = {
  */
 export const SCHEDULER_JOBS: SchedulerJob[] = [
   {
+    id: "executive-assistant",
+    path: "/api/cron/executive-assistant",
+    minute: "*",
+    hour: "*",
+    classification: "automatic"
+  },
+  {
     id: "track-incidents-sync",
     path: "/api/cron/track-incidents-sync",
     minute: 5,
@@ -160,13 +167,6 @@ export const SCHEDULER_JOBS: SchedulerJob[] = [
     minute: 0,
     hour: [2, 14],
     classification: "manual"
-  },
-  {
-    id: "executive-assistant",
-    path: "/api/cron/executive-assistant",
-    minute: "*",
-    hour: "*",
-    classification: "automatic"
   }
 ];
 
@@ -203,13 +203,20 @@ export function jobsForTick(input: {
 }): SchedulerJob[] {
   if (!input.schedulerEnabled) return [];
   const customerAllowed = input.customerJobsEnabled && isValidActivationCutoff(input.customerCutoff);
-  const selected: SchedulerJob[] = [];
+  const due: SchedulerJob[] = [];
   for (const job of SCHEDULER_JOBS) {
     if (!isJobDue(job, input.now)) continue;
     if (job.classification === "manual") continue;
     if (job.classification === "customer" && !customerAllowed) continue;
-    selected.push(job);
+    due.push(job);
+  }
+  const executive = due.find((job) => job.id === "executive-assistant");
+  const rest = due.filter((job) => job.id !== "executive-assistant");
+  const selected: SchedulerJob[] = [];
+  if (executive) selected.push(executive);
+  for (const job of rest) {
     if (selected.length >= MAX_JOBS_PER_TICK) break;
+    selected.push(job);
   }
   return selected;
 }

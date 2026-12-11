@@ -2,7 +2,18 @@ export type ExecutiveBriefingSlot = "morning" | "midday" | "evening";
 
 export type ExecutiveOutboxKind = "event" | "briefing" | "catch_up" | "test" | "ask_copy";
 
-export type ExecutiveOutboxStatus = "pending" | "sending" | "sent" | "failed" | "suppressed";
+export type ExecutiveOutboxStatus =
+  | "queued"
+  | "processing"
+  | "provider_accepted"
+  | "delivered"
+  | "failed"
+  | "bounced"
+  | "suppressed"
+  | "dead_letter"
+  | "pending"
+  | "sending"
+  | "sent";
 
 export type ExecutiveAssistantSettings = {
   enabled: boolean;
@@ -15,7 +26,7 @@ export const DEFAULT_EXECUTIVE_ASSISTANT_SETTINGS: ExecutiveAssistantSettings = 
   enabled: false,
   qaMode: true,
   qaLabel: "[EXEC-ASSISTANT-QA]",
-  includeGeminiEnrichment: true
+  includeGeminiEnrichment: false
 };
 
 export type ExecutiveEventPayload = {

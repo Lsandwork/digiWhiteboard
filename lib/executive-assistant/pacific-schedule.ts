@@ -39,8 +39,9 @@ export function briefingSlotDue(slot: ExecutiveBriefingSlot, clock: PacificWallC
   return clock.hour === target.hour && clock.minute === target.minute;
 }
 
-export function briefingIdempotencyKey(slot: ExecutiveBriefingSlot, dateKey: string, catchUp: boolean): string {
-  return `briefing:${slot}:${dateKey}${catchUp ? ":catchup" : ""}`;
+/** One logical daily briefing per slot — catch-up uses the same key (retry-safe). */
+export function briefingIdempotencyKey(slot: ExecutiveBriefingSlot, dateKey: string, _catchUp = false): string {
+  return `briefing:${slot}:${dateKey}`;
 }
 
 export function slotsDueNow(now = new Date()): ExecutiveBriefingSlot[] {
