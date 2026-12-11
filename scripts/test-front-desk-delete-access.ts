@@ -1,48 +1,75 @@
 import assert from "node:assert/strict";
-import { canDeleteFrontDeskLogEntry } from "@/lib/staff/front-desk-log";
+import { canDeleteAnyFrontDeskLog, canDeleteFrontDeskLogEntry } from "@/lib/staff/front-desk-log";
 
 const entry = {
   created_by: "alex@fitdog.com",
   submitted_by: "alex@fitdog.com"
 };
 
-assert.equal(
-  canDeleteFrontDeskLogEntry(entry, { email: "alex@fitdog.com", adminUserId: null, role: "front_desk_coordinator" }),
-  true,
-  "creator can delete own entry"
-);
+const STANDARD_EMPLOYEE_ROLES = [
+  "front_desk_coordinator",
+  "team_leader",
+  "trainer",
+  "groomer",
+  "daycare",
+  "driver",
+  "hiker",
+  "overnight",
+  "maintenance",
+  "staff",
+  "viewer",
+  "marketing",
+  "staff_viewer",
+  "unknown_floor_role"
+] as const;
 
-assert.equal(
-  canDeleteFrontDeskLogEntry(entry, { email: "other@fitdog.com", adminUserId: null, role: "front_desk_coordinator" }),
-  false,
-  "other staff cannot delete"
-);
+const MANAGEMENT_DELETE_ROLES = [
+  "owner_admin",
+  "manager_admin",
+  "assistant_manager",
+  "super_admin",
+  "admin",
+  "management"
+] as const;
 
-assert.equal(
-  canDeleteFrontDeskLogEntry(entry, { email: "boss@fitdog.com", adminUserId: null, role: "owner_admin" }),
-  true,
-  "super admin can delete"
-);
+for (const role of STANDARD_EMPLOYEE_ROLES) {
+  assert.equal(
+    canDeleteFrontDeskLogEntry(entry, { email: "alex@fitdog.com", adminUserId: null, role }),
+    false,
+    `${role} cannot delete own entry`
+  );
+  assert.equal(
+    canDeleteFrontDeskLogEntry(entry, { email: "other@fitdog.com", adminUserId: null, role }),
+    false,
+    `${role} cannot delete others' entry`
+  );
+  assert.equal(canDeleteAnyFrontDeskLog(role), false, `${role} is not a delete-any role`);
+}
 
-assert.equal(
-  canDeleteFrontDeskLogEntry(entry, { email: "boss@fitdog.com", adminUserId: null, role: "manager_admin" }),
-  true,
-  "admin can delete"
-);
-
-assert.equal(
-  canDeleteFrontDeskLogEntry(entry, { email: "mgr@fitdog.com", adminUserId: null, role: "assistant_manager" }),
-  true,
-  "management can delete"
-);
+for (const role of MANAGEMENT_DELETE_ROLES) {
+  assert.equal(
+    canDeleteFrontDeskLogEntry(entry, { email: "boss@fitdog.com", adminUserId: null, role }),
+    true,
+    `${role} can delete any entry`
+  );
+  assert.equal(canDeleteAnyFrontDeskLog(role), true, `${role} is a delete-any role`);
+}
 
 assert.equal(
   canDeleteFrontDeskLogEntry(
     { created_by: "user-123", submitted_by: null },
     { email: null, adminUserId: "user-123", role: "trainer" }
   ),
-  true,
-  "creator matched by admin user id"
+  false,
+  "ownership by admin user id does not grant deletion"
+);
+
+assert.equal(canDeleteAnyFrontDeskLog(null), false, "missing role cannot delete");
+assert.equal(canDeleteAnyFrontDeskLog(""), false, "empty role cannot delete");
+assert.equal(
+  canDeleteFrontDeskLogEntry(entry, { email: "alex@fitdog.com", adminUserId: null, role: null }),
+  false,
+  "null role cannot delete even as creator"
 );
 
 console.log("front desk delete access tests passed");

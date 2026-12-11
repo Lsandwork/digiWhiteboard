@@ -263,16 +263,11 @@ export function canViewFullFrontDeskLogHistory(role?: string | null) {
     role === "owner_admin" ||
     role === "manager_admin" ||
     role === "super_admin" ||
-    role === "admin" ||
-    !role
+    role === "admin"
   );
 }
 
-function normalizeActorKey(value?: string | null) {
-  return value?.trim().toLowerCase() ?? "";
-}
-
-/** Super Admin, Admin, and Management may delete any Team Log entry. */
+/** Super Admin, Admin, and Management may delete any Team Log / My Shift entry. */
 export function canDeleteAnyFrontDeskLog(role?: string | null) {
   return (
     role === "owner_admin" ||
@@ -280,24 +275,19 @@ export function canDeleteAnyFrontDeskLog(role?: string | null) {
     role === "assistant_manager" ||
     role === "super_admin" ||
     role === "admin" ||
-    role === "management" ||
-    !role
+    role === "management"
   );
 }
 
 /**
- * Creators can delete their own entries.
- * Super Admin / Admin / Management can delete any entry.
+ * Only Super Admin / Admin / Management may delete Team Log or My Shift entries.
+ * Record ownership, Team Lead, Front Desk, and all other employee roles never grant deletion.
  */
 export function canDeleteFrontDeskLogEntry(
-  item: Pick<CrossoverMessage, "created_by" | "submitted_by">,
+  _item: Pick<CrossoverMessage, "created_by" | "submitted_by">,
   actor: { email?: string | null; adminUserId?: string | null; role?: string | null }
 ) {
-  if (canDeleteAnyFrontDeskLog(actor.role)) return true;
-  const actorKeys = [actor.email, actor.adminUserId].map(normalizeActorKey).filter(Boolean);
-  if (!actorKeys.length) return false;
-  const creators = [item.created_by, item.submitted_by].map(normalizeActorKey).filter(Boolean);
-  return creators.some((creator) => actorKeys.includes(creator));
+  return canDeleteAnyFrontDeskLog(actor.role);
 }
 
 export function formatShiftLogDayLabel(date = new Date()) {

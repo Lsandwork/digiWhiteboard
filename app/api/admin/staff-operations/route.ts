@@ -13,6 +13,7 @@ import {
   unauthorizedAdminResponse
 } from "@/lib/admin/api-auth";
 import { accessFromLegacyRole, hasAnyPermission, hasPermission } from "@/lib/admin/permissions";
+import { canDeleteAnyFrontDeskLog } from "@/lib/staff/front-desk-log";
 import { writeAdminAuditLog } from "@/lib/admin/audit";
 import { getAdminSessionFromRequest } from "@/lib/admin/session";
 import { createAndPushStaffNotice } from "@/lib/staff/push-notices";
@@ -199,6 +200,7 @@ export async function GET(request: Request) {
       permissions: {
         canCreate: canCreateShiftLogEntry(role),
         canEdit: canMutateFrontDeskLog(role),
+        canDelete: canDeleteAnyFrontDeskLog(role),
         canView: canUseFrontDeskLog(role, session)
       }
     });
@@ -228,11 +230,11 @@ export async function POST(request: Request) {
     if (action === "reply_crossover" && !canReplyToShiftLog(role)) {
       return crossoverForbiddenResponse();
     }
+    if (action === "delete_crossover" && !canDeleteAnyFrontDeskLog(role)) {
+      return crossoverForbiddenResponse();
+    }
     if (
-      (action === "update_crossover" ||
-        action === "delete_crossover" ||
-        action === "move_crossover" ||
-        action === "bulk_update_crossover") &&
+      (action === "update_crossover" || action === "move_crossover" || action === "bulk_update_crossover") &&
       !canMutateFrontDeskLog(role)
     ) {
       return crossoverForbiddenResponse();

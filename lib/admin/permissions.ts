@@ -721,11 +721,17 @@ const GROOMER_PERMISSIONS: PermissionKey[] = [
   ...ENGAGEMENT_PARTICIPANT_PERMISSIONS,
 ];
 
-/** Read-only staff roles (viewer / maintenance / generic staff). Overnight has its own panel. */
+/**
+ * Baseline active-employee access (viewer / maintenance / generic staff / unknown→viewer).
+ * Every authenticated employee may open My Shift / Team Log and create or edit entries.
+ * Deletion remains restricted to Super Admin / Admin / Management via canDeleteAnyFrontDeskLog.
+ */
 const STAFF_VIEWER_PERMISSIONS: PermissionKey[] = [
   "view_admin_panel",
   "view_staff_whiteboard",
   "view_front_desk_log",
+  "create_front_desk_log",
+  "edit_front_desk_log",
   "manage_photo_upload_queue",
   ...STAFF_NOTIFICATION_PERMISSIONS,
   ...STAFF_VIDEO_AI_PERMISSIONS,
@@ -742,6 +748,7 @@ const MARKETING_PERMISSIONS: PermissionKey[] = [
   "view_staff_whiteboard",
   "view_front_desk_log",
   "create_front_desk_log",
+  "edit_front_desk_log",
   "manage_photo_upload_queue",
   "ruffly.view",
   "ruffly.dashboard.view",
@@ -2013,6 +2020,7 @@ export function canAccessAdminTab(
   if (isMarketingLegacyRole(legacyRole)) {
     if (board === "staff") {
       return (
+        tab === "my_shift" ||
         tab === "user_interactions" ||
         tab === "crossover_communication" ||
         tab === "bulk_photo_upload" ||
