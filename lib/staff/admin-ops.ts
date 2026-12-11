@@ -50,6 +50,7 @@ import {
   type StaffNotification,
   type StaffOpsNotificationEvent
 } from "@/lib/staff/notifications";
+import { queueExecutiveEventEmailFireAndForget } from "@/lib/executive-assistant/events";
 import {
   isCriticalOrUrgentStaffNote,
   findSuperAdminSmsKeyword,
@@ -980,6 +981,18 @@ export async function createCrossoverMessage(
       supabase
     );
   }
+  if (record.needs_management_review || record.priority === "Critical" || record.urgent) {
+    queueExecutiveEventEmailFireAndForget(supabase, {
+      eventType: "team_log",
+      title: `Team Log: ${record.subject}`,
+      body: buildShiftLogAlertBody(record),
+      urgent: record.priority === "Critical" || record.urgent,
+      sourceTable: "crossover_messages",
+      sourceId: record.id,
+      dedupeKey: `team-log:${record.id}:created`,
+      adminPath: "/admin?board=staff&tab=user_interactions"
+    });
+  }
   return record;
 }
 
@@ -1351,6 +1364,16 @@ export async function updateCrossoverMessage(
       },
       supabase
     );
+    queueExecutiveEventEmailFireAndForget(supabase, {
+      eventType: "team_log",
+      title: `Team Log escalated: ${updated.subject}`,
+      body: buildShiftLogAlertBody(updated),
+      urgent: true,
+      sourceTable: "crossover_messages",
+      sourceId: updated.id,
+      dedupeKey: `team-log:${updated.id}:escalated`,
+      adminPath: "/admin?board=staff&tab=user_interactions"
+    });
   }
   return { record: updated, reply };
 }

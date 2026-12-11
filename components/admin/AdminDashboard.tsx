@@ -63,6 +63,7 @@ import {
   TrainerRequestsAdminPanel
 } from "@/components/admin/ManagementSupportHubPanels";
 import { HrConsultPanel } from "@/components/admin/HrConsultPanel";
+import { ExecutiveAssistantPanel } from "@/components/admin/ExecutiveAssistantPanel";
 import { HrHubPanel } from "@/components/admin/HrHubPanel";
 import { AdminProfilePage } from "@/components/admin/AdminProfilePage";
 import { PreviewModal } from "@/components/admin/PreviewModal";
@@ -722,6 +723,8 @@ export function AdminDashboard() {
   const canViewUserGroupsPermissions =
     isSuperAdminLegacyRole(currentRole) || hasPermission(userAccess, "view_user_groups_permissions");
   const canAccessHrPanels = canAccessHrPanelsForUser(userAccess, currentRole);
+  const canAccessExecutiveAssistant =
+    currentRole === "owner_admin" || hasPermission(userAccess, "executive_assistant.view");
   const canSubmitWriteUps = canSubmitWriteUpForUser(userAccess, currentRole);
   const canReviewWriteUps = canReviewWriteUpsForUser(userAccess, currentRole);
   const canReviewComplaints = canReviewManagementSupportForUser(userAccess, currentRole);
@@ -1035,6 +1038,7 @@ export function AdminDashboard() {
         ) : null}
 
         {tab === "hr_consult" ? (canAccessHrPanels ? <HrConsultPanel initialRecordId={hrConsultRecordId} /> : null) : null}
+        {tab === "executive_assistant" ? (canAccessExecutiveAssistant ? <ExecutiveAssistantPanel /> : null) : null}
         {tab === "remote_cast" ? (
           <>
             <StaffDisplayEnrollmentPanel />

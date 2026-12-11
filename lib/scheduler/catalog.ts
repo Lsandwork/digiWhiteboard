@@ -160,6 +160,13 @@ export const SCHEDULER_JOBS: SchedulerJob[] = [
     minute: 0,
     hour: [2, 14],
     classification: "manual"
+  },
+  {
+    id: "executive-assistant",
+    path: "/api/cron/executive-assistant",
+    minute: "*",
+    hour: "*",
+    classification: "automatic"
   }
 ];
 

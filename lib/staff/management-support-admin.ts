@@ -22,6 +22,7 @@ import {
   redactSupportForSubmitter,
   type SupportNotifyPlan
 } from "@/lib/staff/support-workflow";
+import { queueExecutiveEventEmailFireAndForget } from "@/lib/executive-assistant/events";
 
 export { redactSupportForSubmitter };
 
@@ -252,6 +253,18 @@ async function sendSupportNotice(
         : "The update was saved, but the employee notification did not send. Use Resend notice.",
       report
     );
+  }
+  if (notice.audience === "management") {
+    queueExecutiveEventEmailFireAndForget(supabase, {
+      eventType: "support_submission",
+      title: notice.title,
+      body: notice.body,
+      urgent: notice.urgent || notice.priority === "Urgent",
+      sourceTable: "management_reports",
+      sourceId: report.id,
+      dedupeKey: notice.dedupeKey,
+      adminPath: "/admin?board=staff&tab=complaint_review"
+    });
   }
   if (notice.audience === "management" && notice.dedupeKey.endsWith(":created")) {
     await updateManagementReport(supabase, report.id, { management_notified_at: new Date().toISOString() });

@@ -121,7 +121,8 @@ export type AdminTab =
   | "sa_admin_hub"
   | "team_engagement"
   | "staff_training"
-  | "brecken";
+  | "brecken"
+  | "executive_assistant";
 
 export const ADMIN_TABS: AdminTab[] = [
   "checklist",
@@ -201,7 +202,8 @@ export const ADMIN_TABS: AdminTab[] = [
   "sa_admin_hub",
   "team_engagement",
   "staff_training",
-  "brecken"
+  "brecken",
+  "executive_assistant"
 ];
 
 export const ADMIN_HR_TABS = ["write_ups", "write_up_review", "complaint_review", "hr_hub", "hr_consult"] as const;

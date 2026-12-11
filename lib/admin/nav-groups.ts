@@ -177,6 +177,7 @@ const TAB_LABELS: Record<AdminTab, string> = {
   management_support: "Submit Request",
   team_engagement: "Manage Team Engagement",
   ms_hub: "Support Command Center",
+  executive_assistant: "Executive Assistant",
   ms_groomer_complaints: "Groomer Complaints",
   ms_groomer_requests: "Groomer Requests",
   ms_trainer_complaints: "Trainer Complaints",
@@ -283,6 +284,8 @@ const TAB_DESCRIPTIONS: Partial<Record<AdminTab, string>> = {
   team_engagement:
     "Recognition, Bark Out moderation, development, feedback, and engagement analytics for the teams you lead.",
   ms_hub: "Command center for urgent alerts, PIPs, complaints, requests, compliance, and AI-assisted manager actions.",
+  executive_assistant:
+    "GM read-only intelligence: email briefings, event alerts, agenda hints, and draft replies (never auto-send).",
   templates: "Reusable message templates for staff communications.",
   notifications: "Internal staff notifications and replies.",
   walks_board: "Team reminders for the physical No Plays, Grooming, and walk boards. Cannot be snoozed.",
@@ -519,7 +522,7 @@ export function buildAdminNav(visibleTabs: AdminTab[], board: AdminBoardType): N
         "staff_management",
         "Management",
         compactEntries([
-          ...singles(["ms_hub", "management_support", "team_engagement"], visible),
+          ...singles(["ms_hub", "management_support", "team_engagement", "executive_assistant"], visible),
           group("support_complaints", "Complaints", SUPPORT_COMPLAINT_TABS, visible),
           group("support_requests", "Requests", SUPPORT_REQUEST_TABS, visible),
           ...singles(["admin_trainer_entries", ...MANAGEMENT_FLOOR_TABS], visible)
