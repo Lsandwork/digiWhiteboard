@@ -5,7 +5,7 @@
 const preview =
   process.env.TRAINING_LMS_ACCEPTANCE_BASE_URL ??
   process.env.WORKERS_PREVIEW_URL ??
-  "https://c8f26b98-digiwhiteboard.lsand-work.workers.dev";
+  "https://d4608812-digiwhiteboard.lsand-work.workers.dev";
 const prod = process.env.TRAINING_LMS_PROD_BASE_URL ?? "https://fitdog.ruffops.com";
 
 async function probe(label, base) {
