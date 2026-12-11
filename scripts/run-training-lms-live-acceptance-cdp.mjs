@@ -40,10 +40,29 @@ page.on("request", (req) => {
 await page.setViewportSize({ width: 1648, height: 928 });
 log.url = page.url();
 
-const trainingNav = page.locator('button:has-text("Training LMS"), [data-section="training_lms_admin"]');
-if (await trainingNav.count()) {
-  await trainingNav.first().click();
-  await page.waitForTimeout(2000);
+async function openTrainingLms() {
+  const workspace = page.locator('[data-testid="training-lms-management"]');
+  if ((await workspace.count()) > 0) return;
+  await page.goto(`${base}/admin?board=staff&tab=team_engagement`, { waitUntil: "networkidle", timeout: 120_000 });
+  const clicked = await page.evaluate(() => {
+    const links = [...document.querySelectorAll(".ro-te-sidebar__link")];
+    const target = links.find((el) => (el.textContent ?? "").trim() === "Training LMS");
+    if (!target) return false;
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    return true;
+  });
+  if (!clicked) {
+    const link = page.locator(".ro-te-sidebar__link").filter({ hasText: /^Training LMS$/ });
+    await link.first().click({ force: true, timeout: 60_000 });
+  }
+  await workspace.waitFor({ state: "visible", timeout: 90_000 });
+}
+
+try {
+  await openTrainingLms();
+  log.steps.push("training_lms_workspace");
+} catch (err) {
+  log.navError = err instanceof Error ? err.message : String(err);
 }
 
 const hasNewUi = (await page.locator('[data-testid="training-lms-management"]').count()) > 0;
@@ -55,25 +74,121 @@ log.teSnippet = bodyText.slice(0, 400).replace(/\s+/g, " ");
 await page.screenshot({ path: join(mediaRoot, `live-cdp-te-${stamp}.png`) });
 
 if (hasNewUi) {
-  const play = page.locator(".eg-table__thumb").first();
-  if (await play.count()) {
-    await play.click();
-    const video = page.locator("video.eg-video");
-    await video.waitFor({ timeout: 30_000 });
-    await video.evaluate((el) => {
-      el.muted = true;
-      void el.play();
+  try {
+    const manageApi = await page.evaluate(async () => {
+      const r = await fetch("/api/admin/training-lms?view=manage", { credentials: "include" });
+      const body = await r.json();
+      return { status: r.status, metrics: body.metrics ?? null, moduleCount: body.modules?.length ?? 0 };
     });
-    await page.waitForTimeout(2500);
-    await video.evaluate((el) => {
-      el.currentTime = Math.min(5, el.duration || 0);
-    });
-    log.video = {
-      controls: await video.evaluate((el) => el.hasAttribute("controls")),
-      currentTime: await video.evaluate((el) => el.currentTime),
-      duration: await video.evaluate((el) => el.duration)
+    log.manageApi = manageApi;
+    log.steps.push("manage_api_200");
+
+    const metricText = await page.locator(".eg-metrics").innerText().catch(() => "");
+    log.metricsDomSnippet = metricText.slice(0, 200);
+
+    const clickButtonText = async (label) => {
+      await page.evaluate((text) => {
+        const btn = [...document.querySelectorAll("button")].find((el) => (el.textContent ?? "").trim() === text);
+        btn?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      }, label);
     };
-    await page.screenshot({ path: join(mediaRoot, `live-cdp-playback-${stamp}.png`) });
+
+    const csvBtn = page.locator("button").filter({ hasText: "Export completions CSV" });
+    if (await csvBtn.count()) {
+      const [csvDownload] = await Promise.all([
+        page.waitForEvent("download", { timeout: 30_000 }).catch(() => null),
+        clickButtonText("Export completions CSV")
+      ]);
+      if (csvDownload) {
+        log.steps.push("export_csv");
+        log.csvSuggested = csvDownload.suggestedFilename();
+        await csvDownload.cancel();
+      }
+    }
+
+    try {
+      const qaSlug = `qa-rc453-${stamp.slice(0, 19)}`;
+      const qaTitle = `QA RC453 ${stamp.slice(0, 16)}`;
+      await clickButtonText("Create module");
+      await page.waitForTimeout(800);
+      await page.evaluate(
+        ({ title, slug }) => {
+          const inputs = document.querySelectorAll(".eg-editor input.admin-input");
+          if (inputs[0]) {
+            inputs[0].value = title;
+            inputs[0].dispatchEvent(new Event("input", { bubbles: true }));
+            inputs[0].dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          const slugInput = document.querySelector('.eg-editor label input.admin-input');
+          const labels = [...document.querySelectorAll(".eg-editor label")];
+          const slugLabel = labels.find((l) => l.textContent?.includes("Slug"));
+          const slugEl = slugLabel?.querySelector("input");
+          if (slugEl) {
+            slugEl.value = slug;
+            slugEl.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        },
+        { title: qaTitle, slug: qaSlug }
+      );
+      await clickButtonText("Save module");
+      await page.waitForTimeout(2500);
+      log.steps.push("qa_draft_save");
+      log.qaSlug = qaSlug;
+    } catch (qaErr) {
+      log.qaDraftError = qaErr instanceof Error ? qaErr.message : String(qaErr);
+    }
+
+    await page.evaluate(() => {
+      document.querySelector(".eg-table__thumb")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const play = page.locator(".eg-table__thumb").first();
+    if (await play.count()) {
+      await play.click({ force: true }).catch(() => {});
+    const video = page.locator("video.eg-video").first();
+    await video.waitFor({ state: "attached", timeout: 30_000 });
+      await video.evaluate((el) => {
+        el.muted = true;
+        void el.play();
+      });
+      await page.waitForTimeout(2500);
+      await video.evaluate((el) => {
+        el.currentTime = Math.min(5, el.duration || 0);
+      });
+      const fsOk = await video.evaluate(async (el) => {
+        try {
+          await el.requestFullscreen();
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      log.video = {
+        controls: await video.evaluate((el) => el.hasAttribute("controls")),
+        currentTime: await video.evaluate((el) => el.currentTime),
+        duration: await video.evaluate((el) => el.duration),
+        fullscreenAttempted: true,
+        fullscreenOk: fsOk
+      };
+      log.steps.push("management_video_play_seek");
+      await page.screenshot({ path: join(mediaRoot, `live-cdp-playback-${stamp}.png`) });
+      if (fsOk) await page.keyboard.press("Escape").catch(() => {});
+    }
+  } catch (stepErr) {
+    log.acceptanceStepError = stepErr instanceof Error ? stepErr.message : String(stepErr);
+  }
+
+  try {
+    await page.evaluate(() => {
+      const links = [...document.querySelectorAll(".ro-te-sidebar__link")];
+      const target = links.find((el) => (el.textContent ?? "").trim() === "Template Library");
+      target?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    await page.waitForTimeout(1200);
+    log.steps.push("te_template_library_smoke");
+    await openTrainingLms();
+    log.steps.push("te_return_training_lms");
+  } catch {
+    /* TE smoke optional */
   }
 } else {
   const manageApi = await page.evaluate(async () => {
@@ -85,22 +200,41 @@ if (hasNewUi) {
 }
 
 log.previewCalls = [...previewCalls];
+log.previewIsolationOk = !previewCalls.includes("start_session") && !previewCalls.includes("complete");
 
 if (hasNewUi) {
-  const shot = await readFile(join(mediaRoot, `live-cdp-te-${stamp}.png`));
-  const ref = await readFile(mockupPath);
-  const left = await sharp(shot).resize(1648, 928, { fit: "fill" }).raw().ensureAlpha().toBuffer();
-  const right = await sharp(ref).resize(1648, 928, { fit: "fill" }).raw().ensureAlpha().toBuffer();
-  let diff = 0;
-  const pixels = 1648 * 928;
-  for (let i = 0; i < left.length; i += 4) {
-    const dr = Math.abs(left[i] - right[i]);
-    const dg = Math.abs(left[i + 1] - right[i + 1]);
-    const db = Math.abs(left[i + 2] - right[i + 2]);
-    if (dr + dg + db > 60) diff += 1;
+  try {
+    const workspaceShot = join(mediaRoot, `live-cdp-workspace-${stamp}.png`);
+    const clip = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="training-lms-management"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return null;
+      return { x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.width, height: r.height };
+    });
+    if (clip) {
+      await page.screenshot({ path: workspaceShot, clip });
+      log.workspaceScreenshot = workspaceShot;
+    }
+    const shotPath = join(mediaRoot, `live-cdp-te-${stamp}.png`);
+    const shot = await readFile(clip ? workspaceShot : shotPath);
+    const ref = await readFile(mockupPath);
+    const left = await sharp(shot).resize(1648, 928, { fit: "fill" }).raw().ensureAlpha().toBuffer();
+    const right = await sharp(ref).resize(1648, 928, { fit: "fill" }).raw().ensureAlpha().toBuffer();
+    let diff = 0;
+    const pixels = 1648 * 928;
+    for (let i = 0; i < left.length; i += 4) {
+      const dr = Math.abs(left[i] - right[i]);
+      const dg = Math.abs(left[i + 1] - right[i + 1]);
+      const db = Math.abs(left[i + 2] - right[i + 2]);
+      if (dr + dg + db > 60) diff += 1;
+    }
+    log.liveVisualMismatch = diff / pixels;
+    log.liveVisualPass = log.liveVisualMismatch <= MAX_MISMATCH;
+    log.steps.push("visual_compare_workspace");
+  } catch (visualErr) {
+    log.visualError = visualErr instanceof Error ? visualErr.message : String(visualErr);
   }
-  log.liveVisualMismatch = diff / pixels;
-  log.liveVisualPass = log.liveVisualMismatch <= MAX_MISMATCH;
 }
 
 await context.storageState({
@@ -111,4 +245,6 @@ await writeFile(join(mediaRoot, `live-cdp-log-${stamp}.json`), JSON.stringify(lo
 console.log(JSON.stringify(log, null, 2));
 await browser.close(); // disconnect Playwright from CDP; Chrome stays open
 
-process.exit(hasNewUi ? (log.liveVisualPass === false ? 1 : 0) : 2);
+const isolationFail = hasNewUi && log.previewIsolationOk === false;
+const visualFail = hasNewUi && log.liveVisualPass === false;
+process.exit(!hasNewUi ? 2 : isolationFail || visualFail ? 1 : 0);

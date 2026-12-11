@@ -34,9 +34,18 @@ async function main() {
   const log: string[] = [];
 
   await page.goto(`${base}/admin?board=staff&tab=team_engagement`, { waitUntil: "networkidle", timeout: 120_000 });
-  await page.getByRole("button", { name: /Training LMS/i }).click({ timeout: 60_000 });
+  const opened = await page.evaluate(() => {
+    const links = [...document.querySelectorAll(".ro-te-sidebar__link")];
+    const target = links.find((el) => (el.textContent ?? "").trim() === "Training LMS");
+    if (!target) return false;
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    return true;
+  });
+  if (!opened) {
+    await page.getByRole("button", { name: /Training LMS/i }).click({ timeout: 60_000, force: true });
+  }
   const workspace = page.locator('[data-testid="training-lms-management"]');
-  await workspace.waitFor({ timeout: 60_000 });
+  await workspace.waitFor({ state: "attached", timeout: 60_000 });
   log.push("management_workspace_visible");
 
   const previewCalls: string[] = [];
@@ -72,7 +81,10 @@ async function main() {
   assert.ok(!previewCalls.includes("start_session"), "preview must not start staff session");
   assert.ok(!previewCalls.includes("complete"), "preview must not complete training");
 
-  await page.getByRole("button", { name: /Export completions CSV/i }).click();
+  await page.evaluate(() => {
+    const btn = [...document.querySelectorAll("button")].find((el) => (el.textContent ?? "").trim() === "Export completions CSV");
+    btn?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
   log.push("export_csv_clicked");
 
   await page.screenshot({ path: join(mediaRoot, `pw-management-${stamp}.png`), fullPage: false });

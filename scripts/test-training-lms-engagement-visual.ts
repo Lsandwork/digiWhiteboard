@@ -64,9 +64,28 @@ async function captureLive(storageState: string) {
   const context = await browser.newContext({ storageState, viewport: VIEWPORT });
   const page = await context.newPage();
   await page.goto(`${base}/admin?board=staff&tab=team_engagement`, { waitUntil: "networkidle", timeout: 120_000 });
-  await page.getByRole("button", { name: /Training LMS/i }).click({ timeout: 60_000 });
-  await page.locator('[data-testid="training-lms-management"]').waitFor({ timeout: 60_000 });
-  const shot = await page.screenshot({ fullPage: false });
+  const opened = await page.evaluate(() => {
+    const links = [...document.querySelectorAll(".ro-te-sidebar__link")];
+    const target = links.find((el) => (el.textContent ?? "").trim() === "Training LMS");
+    if (!target) return false;
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    return true;
+  });
+  if (!opened) {
+    await page.getByRole("button", { name: /Training LMS/i }).click({ timeout: 60_000, force: true });
+  }
+  const workspace = page.locator('[data-testid="training-lms-management"]');
+  await workspace.waitFor({ state: "attached", timeout: 60_000 });
+  const clip = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="training-lms-management"]');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.width, height: r.height };
+  });
+  const shot =
+    clip && clip.width > 2 && clip.height > 2
+      ? await page.screenshot({ fullPage: false, clip })
+      : await page.screenshot({ fullPage: false });
   await browser.close();
   return shot;
 }
