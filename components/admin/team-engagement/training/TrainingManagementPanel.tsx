@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchAdminJson } from "@/lib/http/fetch-admin-json";
 import { humanizeUnknownError } from "@/lib/safe-url";
 import type { TrainingManagementMetrics } from "@/lib/training-lms/service";
@@ -74,7 +74,7 @@ export default function TrainingManagementPanel() {
   const [preview, setPreview] = useState<PreviewPayload | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     const handle = window.setTimeout(() => setSearchDebounced(search.trim()), 300);
@@ -529,7 +529,7 @@ function ManagementVideoPreview({
   preview: PreviewPayload | null;
   previewError: string | null;
   previewLoading: boolean;
-  videoRef: RefObject<HTMLVideoElement | null>;
+  videoRef: React.RefObject<HTMLVideoElement>;
   onMetadata: () => void;
   title: string;
 }) {
