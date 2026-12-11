@@ -7,6 +7,7 @@ import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot
 import type { OpsWorkItem } from "@/lib/ops-command-center/adapters/staff-ops-feed";
 import type { WorkItemAction } from "@/lib/ops-command-center/work-item-actions";
 import { MY_SHIFT_ASSETS, myShiftPortraitForName } from "@/lib/ops-command-center/my-shift-assets";
+import type { MyShiftQuickActionId } from "@/lib/ops-command-center/my-shift-quick-actions";
 import { toCrossoverBulkPayload } from "@/lib/staff/bulk-shift-log";
 import type { ShiftLogType } from "@/lib/staff/front-desk-log";
 
@@ -275,15 +276,24 @@ export function MyShiftDashboard({
     onNavigate?.(tab);
   }
 
-  function openGingr() {
-    window.location.href = "/gingr";
-  }
+  const care = data.carePanels;
+  const glance = care.atAGlance;
+  const quickActions = data.quickActions ?? [];
+  const quickIcons: Record<MyShiftQuickActionId, string> = {
+    log_care: MY_SHIFT_ASSETS.quickV2.logCare,
+    body_checks: MY_SHIFT_ASSETS.quickV2.bodyChecks,
+    assign_task: MY_SHIFT_ASSETS.quickV2.assignTask,
+    yard_rotation: MY_SHIFT_ASSETS.quickV2.yardRotation,
+    post_notice: MY_SHIFT_ASSETS.quickV2.postNotice,
+    report_incident: MY_SHIFT_ASSETS.quickV2.reportIncident,
+    end_of_shift: MY_SHIFT_ASSETS.quickV2.endOfShift
+  };
 
   const kpis = [
     {
       key: "dogs",
       glyph: "dogs" as const,
-      label: "Dogs Today",
+      label: "Dogs Onsite",
       value: pulse?.dogsToday ?? data.shiftSummary.dogsOnFloor,
       tone: "blue",
       spark: MY_SHIFT_ASSETS.sparkline.blue,
@@ -292,7 +302,7 @@ export function MyShiftDashboard({
     {
       key: "boarding",
       glyph: "boarding" as const,
-      label: "Boarding Stays",
+      label: "Overnight Stays",
       value: pulse?.boardingStays ?? 0,
       tone: "purple",
       spark: MY_SHIFT_ASSETS.sparkline.purple,
@@ -301,7 +311,7 @@ export function MyShiftDashboard({
     {
       key: "taxi",
       glyph: "taxi" as const,
-      label: "Taxi Runs",
+      label: "Taxi Runs Active",
       value: pulse?.taxiRuns ?? 0,
       tone: "green",
       spark: MY_SHIFT_ASSETS.sparkline.green,
@@ -340,7 +350,7 @@ export function MyShiftDashboard({
           <img className="myshift-user-tile" src={MY_SHIFT_ASSETS.panel.userTile} alt="" />
           <div>
             <h2>My Shift</h2>
-            <p className="lede">Your daily overview, tasks, and important updates.</p>
+            <p className="lede">Your shift command center — care, tasks, dogs, and team.</p>
           </div>
         </div>
         <div className="myshift-meta">
@@ -387,138 +397,96 @@ export function MyShiftDashboard({
         ))}
       </div>
 
-      <div className="myshift-grid">
-        <div className="myshift-col">
-          <section className="myshift-panel">
-            <div className="myshift-panel__head">
-              <h3>
-                <img src={MY_SHIFT_ASSETS.panel.calendar} alt="" />
-                Shift Details
-              </h3>
-              <button type="button" className="myshift-link" onClick={() => go("ops_command_center")}>
-                View Schedule →
-              </button>
-            </div>
-            <div className="myshift-shift">
-              <div className="myshift-shift__meta">
-                <div className="myshift-shift__row myshift-shift__row--live">
-                  <span className="myshift-live-dot" aria-hidden />
-                  <div>
-                    <strong>On Shift</strong>
-                    <div>{data.roleLabel}</div>
-                  </div>
+      <div className="myshift-row myshift-row--3">
+        <section className="myshift-panel">
+          <div className="myshift-panel__head">
+            <h3>
+              <img src={MY_SHIFT_ASSETS.panel.calendar} alt="" />
+              Shift Status
+            </h3>
+            <button type="button" className="myshift-link" onClick={() => go("ops_command_center")}>
+              View Schedule →
+            </button>
+          </div>
+          <div className="myshift-shift">
+            <div className="myshift-shift__meta">
+              <div className="myshift-shift__row myshift-shift__row--live">
+                <span className="myshift-live-dot" aria-hidden />
+                <div>
+                  <strong>On Shift</strong>
+                  <div>{data.greetingName}</div>
                 </div>
-                <div className="myshift-shift__row">
-                  <Clock size={16} aria-hidden />
-                  <div>
-                    <strong>Signed in</strong>
-                    <div>
-                      {viewerFirstLogin
-                        ? `Today at ${formatPacificLoginTime(viewerFirstLogin)} (Pacific)`
-                        : "Log in today to appear on Team on Shift"}
-                    </div>
-                  </div>
-                </div>
-                <div className="myshift-shift__row">
-                  <Building2 size={16} aria-hidden />
-                  <div>
-                    <strong>{homeDepartment}</strong>
-                  </div>
-                </div>
-                {lead ? (
-                  <div className="myshift-shift__row">
-                    <UserRound size={16} aria-hidden />
-                    <div>
-                      Shift Lead
-                      <div>
-                        <strong>{lead}</strong>
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
               </div>
-              <img className="myshift-hero" src={MY_SHIFT_ASSETS.heroDog} alt="Golden retriever in the Shift Details panel" />
+              <div className="myshift-shift__row">
+                <Clock size={16} aria-hidden />
+                <div>
+                  <strong>Signed in</strong>
+                  <div>
+                    {viewerFirstLogin
+                      ? `Today at ${formatPacificLoginTime(viewerFirstLogin)} PT`
+                      : "Log in today to appear on Team on Shift"}
+                  </div>
+                </div>
+              </div>
+              <div className="myshift-shift__row">
+                <Building2 size={16} aria-hidden />
+                <div>
+                  <strong>{data.roleLabel}</strong>
+                  <div>{homeDepartment}</div>
+                </div>
+              </div>
+              {lead ? (
+                <div className="myshift-shift__row">
+                  <UserRound size={16} aria-hidden />
+                  <div>
+                    Shift Lead
+                    <div>
+                      <strong>{lead}</strong>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
-          </section>
+            <img className="myshift-hero" src={MY_SHIFT_ASSETS.heroDog} alt="" />
+          </div>
+        </section>
 
-          <section className="myshift-panel">
-            <div className="myshift-panel__head">
-              <h3>
-                <img src={MY_SHIFT_ASSETS.panel.alerts} alt="" />
-                Important Alerts
-              </h3>
-              <button type="button" className="myshift-link" onClick={() => go("active_issues")}>
-                View All →
-              </button>
-            </div>
-            {alerts.length ? (
-              alerts.map((alert) => (
-                <button
-                  key={alert.id}
-                  type="button"
-                  className="myshift-alert"
-                  onClick={() => alert.hrefTab && go(alert.hrefTab)}
-                >
-                  <span className={`myshift-sev ${severityClass(alert.severity)}`}>{severityMark(alert.severity)}</span>
-                  <span>
-                    <strong>{alert.title}</strong>
-                    {alert.detail ? <div className="myshift-sub">{alert.detail}</div> : null}
-                    {alert.dogName ? <div className="myshift-sub">{alert.dogName}</div> : null}
-                  </span>
-                </button>
-              ))
-            ) : (
-              <p className="myshift-empty">No active issues right now.</p>
-            )}
-          </section>
-
-          <section className="myshift-panel">
-            <div className="myshift-panel__head">
-              <h3>
-                <img src={MY_SHIFT_ASSETS.panel.lightning} alt="" />
-                Quick Actions
-              </h3>
-            </div>
-            <div className="myshift-actions">
-              <button type="button" className="myshift-action" onClick={openGingr}>
-                <img src={MY_SHIFT_ASSETS.quick.addDog} alt="" />
-                <span>Add Dog</span>
-              </button>
-              <button type="button" className="myshift-action" onClick={openGingr}>
-                <img src={MY_SHIFT_ASSETS.quick.bookService} alt="" />
-                <span>Book Service</span>
-              </button>
-              <button
-                type="button"
-                className="myshift-action"
-                onClick={() => (tools.has("route_generator") ? go("route_generator") : openGingr())}
-              >
-                <img src={MY_SHIFT_ASSETS.quick.taxi} alt="" />
-                <span>Schedule Taxi</span>
-              </button>
-              <button
-                type="button"
-                className="myshift-action"
-                onClick={() => (tools.has("trainer_ops") ? go("trainer_ops") : go("package_commissions"))}
-              >
-                <img src={MY_SHIFT_ASSETS.quick.addClass} alt="" />
-                <span>Add Class</span>
-              </button>
-              <button type="button" className="myshift-action" onClick={() => go("crossover_communication")}>
-                <img src={MY_SHIFT_ASSETS.quick.teamLog} alt="" />
-                <span>Open Team Log</span>
-              </button>
-            </div>
-          </section>
-        </div>
-
-        <div className="myshift-col">
-          <section className="myshift-panel">
-            <div className="myshift-panel__head">
-              <h3>
-                <img src={MY_SHIFT_ASSETS.panel.tasks} alt="" />
-                Today’s Tasks
-              </h3>
+        <section className="myshift-panel">
+          <div className="myshift-panel__head">
+            <h3>
+              <img src={MY_SHIFT_ASSETS.panel.tasks} alt="" />
+              Today at a Glance
+            </h3>
+          </div>
+          <ul className="myshift-glance">
+            <li>
+              <span>Check-ins</span>
+              <strong>{glance.checkIns ?? "—"}</strong>
+            </li>
+            <li>
+              <span>Check-outs</span>
+              <strong>{glance.checkOuts ?? "—"}</strong>
+            </li>
+            <li>
+              <span>Medications</span>
+              <strong>{glance.medicationsDue ?? "—"}</strong>
+            </li>
+            <li>
+              <span>Feedings</span>
+              <strong title={care.feedings.message ?? undefined}>—</strong>
+            </li>
+            <li>
+              <span>Body checks</span>
+              <strong>
+                {glance.bodyChecksSubmitted != null && glance.dogsOnSite != null
+                  ? `${glance.bodyChecksSubmitted}/${glance.dogsOnSite}`
+                  : (glance.bodyChecksSubmitted ?? "—")}
+              </strong>
+            </li>
+          </ul>
+          <form className="myshift-glance-tasks" onSubmit={(event) => event.preventDefault()}>
+            <div className="myshift-panel__head myshift-panel__head--tight">
+              <h4>Today&apos;s Tasks</h4>
               <button type="button" className="myshift-link" onClick={() => go("ops_command_center")}>
                 View All →
               </button>
@@ -552,83 +520,207 @@ export function MyShiftDashboard({
             ) : (
               <p className="myshift-empty">Nothing assigned to you yet.</p>
             )}
-          </section>
+          </form>
+        </section>
 
-          <section className="myshift-panel">
-            <div className="myshift-panel__head">
-              <h3>
-                <img src={MY_SHIFT_ASSETS.panel.team} alt="" />
-                Team on Shift
-                {teamBusinessDate ? (
-                  <span className="myshift-sub" style={{ display: "block", fontWeight: 400, marginTop: 4 }}>
-                    {formatBusinessDateLabel(teamBusinessDate)} · Pacific
-                  </span>
-                ) : null}
-              </h3>
-              <button type="button" className="myshift-link" onClick={() => go("staff_directory")}>
-                View Team →
-              </button>
-            </div>
-            {visibleTeam.length ? (
-              <div className="myshift-team">
-                {visibleTeam.map((member) => {
-                  const photo = member.avatarUrl || myShiftPortraitForName(member.name);
-                  return (
-                    <div key={member.id} className="myshift-person">
-                      <div className="myshift-avatar">
-                        {photo ? <img src={photo} alt="" /> : initials(member.name)}
-                        <span className="dot" aria-label="Logged in today" />
-                      </div>
-                      <div className="n">{member.name.split(" ")[0]}</div>
-                      <div className="d">{member.role || member.department}</div>
-                      {member.firstLoginAt ? (
-                        <div className="d" style={{ fontSize: "0.72rem", opacity: 0.85 }}>
-                          In at {formatPacificLoginTime(member.firstLoginAt)}
-                        </div>
-                      ) : null}
+        <section className="myshift-panel">
+          <div className="myshift-panel__head">
+            <h3>
+              <img src={MY_SHIFT_ASSETS.panel.team} alt="" />
+              Team on Shift ({team.length})
+            </h3>
+            <button type="button" className="myshift-link" onClick={() => go("staff_directory")}>
+              View Team →
+            </button>
+          </div>
+          {teamBusinessDate ? (
+            <p className="myshift-sub" style={{ marginTop: -6, marginBottom: 8 }}>
+              {formatBusinessDateLabel(teamBusinessDate)} · Pacific
+            </p>
+          ) : null}
+          {visibleTeam.length ? (
+            <div className="myshift-team">
+              {visibleTeam.map((member) => {
+                const photo = member.avatarUrl || myShiftPortraitForName(member.name);
+                return (
+                  <div key={member.id} className="myshift-person">
+                    <div className="myshift-avatar">
+                      {photo ? <img src={photo} alt="" /> : initials(member.name)}
+                      <span className="dot" aria-label="Logged in today" />
                     </div>
-                  );
-                })}
-                {extraTeam ? (
-                  <button type="button" className="myshift-more" onClick={() => go("staff_directory")}>
-                    +{extraTeam}
-                    <span className="myshift-more__label">More</span>
-                  </button>
-                ) : null}
-              </div>
-            ) : (
-              <p className="myshift-empty">No one has signed in to RuffOps yet today. The list updates as staff log in.</p>
-            )}
-          </section>
-
-          <section className="myshift-panel">
-            <div className="myshift-panel__head">
-              <h3>
-                <img src={MY_SHIFT_ASSETS.panel.pulse} alt="" />
-                Recent Activity
-              </h3>
-              <button type="button" className="myshift-link" onClick={() => go("ops_command_center")}>
-                View All →
-              </button>
-            </div>
-            {activity.length ? (
-              activity.map((event) => (
-                <div key={event.id} className="myshift-activity">
-                  <span className="myshift-dot" style={{ background: activityTone(event.category || event.eventType) }} />
-                  <div>
-                    <div>
-                      <strong>{formatTime(new Date(event.occurredAt))}</strong>
-                      <span className="myshift-activity__title"> {event.title}</span>
-                    </div>
-                    <div className="myshift-sub">{[event.summary, event.actorName].filter(Boolean).join(" — ")}</div>
+                    <div className="n">{member.name.split(" ")[0]}</div>
+                    <div className="d">{member.role || member.department}</div>
                   </div>
+                );
+              })}
+              {extraTeam ? (
+                <button type="button" className="myshift-more" onClick={() => go("staff_directory")}>
+                  +{extraTeam}
+                  <span className="myshift-more__label">More</span>
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <p className="myshift-empty">No one has signed in to RuffOps yet today. The list updates as staff log in.</p>
+          )}
+        </section>
+      </div>
+
+      <div className="myshift-row myshift-row--care" data-testid="my-shift-care-panels">
+        <section className="myshift-panel myshift-panel--care">
+          <div className="myshift-panel__head">
+            <h3>
+              <img src="/assets/ruffops/my-shift/v2/icons/medication.png" alt="" />
+              Dogs: Medications Due ({care.medications.total})
+            </h3>
+            <button type="button" className="myshift-link" onClick={() => go("ops_command_center")}>
+              View All →
+            </button>
+          </div>
+          {care.medications.message ? <p className="myshift-care-note">{care.medications.message}</p> : null}
+          {care.medications.rows.length ? (
+            <ul className="myshift-care-list">
+              {care.medications.rows.map((row) => (
+                <li key={row.id}>
+                  <div className="myshift-care-list__main">
+                    <strong>{row.dogName}</strong>
+                    <span>{row.medicationName}</span>
+                  </div>
+                  {row.dueLabel ? (
+                    <span
+                      className={`myshift-pill ${row.status === "overdue" || row.status === "due_now" ? "myshift-pill--danger" : ""}`}
+                    >
+                      {row.dueLabel}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="myshift-empty">
+              {care.medications.source === "ok"
+                ? "No medications due in the current Gingr window."
+                : "Medication schedule unavailable."}
+            </p>
+          )}
+        </section>
+
+        <section className="myshift-panel myshift-panel--care">
+          <div className="myshift-panel__head">
+            <h3>
+              <img src="/assets/ruffops/my-shift/v2/icons/allergy.png" alt="" />
+              Dogs: Allergies &amp; Sensitivities ({care.allergies.total})
+            </h3>
+          </div>
+          {care.allergies.message ? <p className="myshift-care-note">{care.allergies.message}</p> : null}
+          {care.allergies.rows.length ? (
+            <ul className="myshift-care-list">
+              {care.allergies.rows.map((row) => (
+                <li key={row.id}>
+                  <div className="myshift-care-list__main">
+                    <strong>{row.dogName}</strong>
+                    <span className="myshift-tag">{row.trigger}</span>
+                  </div>
+                  {row.category ? <span className="myshift-sub">{row.category}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="myshift-empty">No on-site allergy notes in Gingr right now.</p>
+          )}
+        </section>
+
+        <section className="myshift-panel myshift-panel--care">
+          <div className="myshift-panel__head">
+            <h3>
+              <img src="/assets/ruffops/my-shift/v2/icons/feeding.png" alt="" />
+              Feedings Today
+            </h3>
+          </div>
+          <p className="myshift-care-note">{care.feedings.message}</p>
+        </section>
+      </div>
+
+      <div className="myshift-row myshift-row--3">
+        <section className="myshift-panel">
+          <div className="myshift-panel__head">
+            <h3>
+              <img src={MY_SHIFT_ASSETS.panel.alerts} alt="" />
+              Important Alerts
+            </h3>
+            <button type="button" className="myshift-link" onClick={() => go("active_issues")}>
+              View All →
+            </button>
+          </div>
+          {alerts.length ? (
+            alerts.map((alert) => (
+              <button
+                key={alert.id}
+                type="button"
+                className="myshift-alert"
+                onClick={() => alert.hrefTab && go(alert.hrefTab)}
+              >
+                <span className={`myshift-sev ${severityClass(alert.severity)}`}>{severityMark(alert.severity)}</span>
+                <span>
+                  <strong>{alert.title}</strong>
+                  {alert.detail ? <div className="myshift-sub">{alert.detail}</div> : null}
+                </span>
+              </button>
+            ))
+          ) : (
+            <p className="myshift-empty">No active issues right now.</p>
+          )}
+        </section>
+
+        <section className="myshift-panel">
+          <div className="myshift-panel__head">
+            <h3>
+              <img src={MY_SHIFT_ASSETS.panel.lightning} alt="" />
+              Quick Actions
+            </h3>
+          </div>
+          {quickActions.length ? (
+            <div className="myshift-actions myshift-actions--v2">
+              {quickActions.map((action) => (
+                <button key={action.id} type="button" className="myshift-action" onClick={() => go(action.tab)}>
+                  <img src={quickIcons[action.id]} alt="" />
+                  <span>{action.label}</span>
+                  {action.subtitle ? <span className="myshift-action__sub">{action.subtitle}</span> : null}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="myshift-empty">No quick actions available for your role.</p>
+          )}
+        </section>
+
+        <section className="myshift-panel">
+          <div className="myshift-panel__head">
+            <h3>
+              <img src={MY_SHIFT_ASSETS.panel.pulse} alt="" />
+              Recent Activity
+            </h3>
+            <button type="button" className="myshift-link" onClick={() => go("ops_command_center")}>
+              View All →
+            </button>
+          </div>
+          {activity.length ? (
+            activity.map((event) => (
+              <div key={event.id} className="myshift-activity">
+                <span className="myshift-dot" style={{ background: activityTone(event.category || event.eventType) }} />
+                <div>
+                  <div>
+                    <strong>{formatTime(new Date(event.occurredAt))}</strong>
+                    <span className="myshift-activity__title"> {event.title}</span>
+                  </div>
+                  <div className="myshift-sub">{[event.summary, event.actorName].filter(Boolean).join(" — ")}</div>
                 </div>
-              ))
-            ) : (
-              <p className="myshift-empty">No operational events yet today.</p>
-            )}
-          </section>
-        </div>
+              </div>
+            ))
+          ) : (
+            <p className="myshift-empty">No operational events yet today.</p>
+          )}
+        </section>
       </div>
 
       {additionalServices.length ? (
@@ -653,9 +745,9 @@ export function MyShiftDashboard({
         </section>
       ) : null}
 
-      <section className="myshift-panel">
+      <section className="myshift-panel myshift-panel--shift-notes" data-testid="my-shift-entry-log">
         <div className="myshift-panel__head">
-          <h3>Today’s handoff notes</h3>
+          <h3>Shift Notes &amp; Team Log</h3>
           <button type="button" className="myshift-link" onClick={() => go("crossover_communication")}>
             Team Log →
           </button>

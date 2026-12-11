@@ -17,7 +17,7 @@ const bulk = readFileSync(join(process.cwd(), "lib/staff/bulk-shift-log.ts"), "u
 assert.match(dash, /Shift Entry Log/);
 assert.match(panel, /create_crossover_bulk/);
 assert.match(panel, /departmentHandoff/);
-assert.match(dash, /handoff notes/);
+assert.match(dash, /Shift Notes/);
 assert.match(dash, /All departments/);
 assert.doesNotMatch(dash, /Same department only/);
 assert.doesNotMatch(panel, /Same department only/);

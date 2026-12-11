@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { buildMyShiftCarePanels } from "../lib/ops-command-center/my-shift-care";
+import type { LiveFloor } from "../lib/ops-command-center/live-floor";
+import type { TlDigiBoardSnapshot } from "../lib/tl-digi-board/types";
+
+const floor: LiveFloor = {
+  businessDate: "2026-12-11",
+  tomorrowDate: "2026-12-12",
+  syncedAt: "2026-12-11T20:00:00.000Z",
+  stale: false,
+  error: null,
+  onSite: [
+    {
+      reservationId: "r1",
+      animalId: "a1",
+      dogName: "Daisy",
+      breed: null,
+      ownerName: "Owner",
+      serviceType: "Daycare",
+      category: "daycare",
+      startsAt: "2026-12-11",
+      endsAt: "2026-12-11",
+      checkedInAt: "2026-12-11T08:00:00.000Z",
+      allergies: "Chicken, grain",
+      medicines: null,
+      hasNotes: false
+    }
+  ],
+  onSiteByCategory: { boarding: 0, daycare: 1, training: 0, grooming: 0, outing: 0, other: 0 },
+  pickupsRemaining: [],
+  overduePickups: [],
+  arrivalsExpected: [],
+  lateArrivals: [],
+  leftToday: 2,
+  arrivedToday: 3,
+  medicalWatch: [],
+  tomorrow: { arrivals: 0, byCategory: { boarding: 0, daycare: 0, training: 0, grooming: 0, outing: 0, other: 0 }, unconfirmed: 0, boardingArrivals: [] }
+};
+
+const tlBoard = {
+  overdue: [],
+  current: [
+    {
+      gingrMedicationId: "m1",
+      gingrAnimalId: "a1",
+      gingrReservationId: "r1",
+      dogName: "Daisy",
+      photoUrl: null,
+      lodgingLabel: null,
+      lodgingAreaKey: null,
+      lodgingRunName: null,
+      gingrScheduleLabel: "AM",
+      scheduleKind: "am",
+      medicationName: "Apoquel",
+      dosage: "1 tab",
+      instructions: null,
+      notes: null,
+      administrationStatus: "not_administered",
+      administeredAt: null,
+      displayStatus: "needs_medication",
+      evaluatedPeriod: "am",
+      overdueSourcePeriod: null
+    }
+  ],
+  summary: { due: 1, completed: 0, remaining: 1, overdue: 0 },
+  additionalServices: [],
+  servicesSummary: { due: 0, completed: 0, remaining: 0, knownIncomplete: 0, completionUnknown: 0 },
+  packageGroupWalks: [],
+  packageGroupWalksSummary: { due: 0, completed: 0, remaining: 0 },
+  meta: {
+    timezone: "America/Los_Angeles",
+    currentPeriod: "am",
+    gingrSyncHealth: "healthy",
+    lastSuccessfulSyncAt: "2026-12-11T20:00:00.000Z",
+    lastAttemptAt: "2026-12-11T20:00:00.000Z",
+    lastError: null,
+    isStale: false,
+    allClear: false,
+    medicationsHealth: "ok",
+    servicesHealth: "ok",
+    packageGroupWalksHealth: "ok",
+    medicationsAllClear: false,
+    servicesAllClear: true,
+    packageGroupWalksAllClear: true,
+    boardState: "LIVE",
+    nextPeriod: "midday",
+    nextPeriodStartsAt: null,
+    administrationStatusAvailable: true,
+    servicesCompletionStatusAvailable: true,
+    servicesCompletionAudit: null
+  },
+  medications: [],
+  generatedAt: "2026-12-11T20:00:00.000Z"
+} as TlDigiBoardSnapshot;
+
+const panels = buildMyShiftCarePanels({
+  tlBoard,
+  liveFloor: floor,
+  bodyChecksSubmittedToday: 4,
+  checkIns: 3,
+  checkOuts: 2
+});
+
+assert.equal(panels.medications.rows.length, 1);
+assert.equal(panels.allergies.rows[0]?.dogName, "Daisy");
+assert.match(panels.feedings.message ?? "", /not synced/i);
+assert.equal(panels.atAGlance.checkIns, 3);
+assert.equal(panels.atAGlance.bodyChecksSubmitted, 4);
+
+console.log("test-my-shift-care: ok");

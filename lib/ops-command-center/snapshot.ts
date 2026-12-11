@@ -57,8 +57,15 @@ import {
   type MyShiftFacilityFeed
 } from "@/lib/ops-command-center/my-shift-facility-feed";
 import { loadLiveFloor, type LiveFloor } from "@/lib/ops-command-center/live-floor";
+import { buildMyShiftCarePanels, type MyShiftCarePanels } from "@/lib/ops-command-center/my-shift-care";
+import {
+  myShiftQuickActionsForUser,
+  type MyShiftQuickAction
+} from "@/lib/ops-command-center/my-shift-quick-actions";
 import { type TeamMemberCard } from "@/lib/ops-command-center/command-dashboard";
 import { loadTeamOnShiftCards } from "@/lib/ops-command-center/team-on-shift";
+import { loadTlDigiBoardSnapshot } from "@/lib/tl-digi-board/server";
+import { reportStats } from "@/lib/body-checks/store";
 import { pacificTodayKey } from "@/lib/user-interactions/pacific";
 import type { CrossoverMessage, StaffDirectoryMember } from "@/lib/staff/admin-ops";
 
@@ -166,6 +173,12 @@ export type OpsCommandCenterSnapshot = {
     businessDate: string;
     firstLoginAt: string | null;
   };
+  /** Cached Gingr floor — medications/allergies panels use this; may be stale. */
+  liveFloor: LiveFloor | null;
+  /** Dog-care panels (verified Gingr sources; honest unavailable states). */
+  carePanels: MyShiftCarePanels;
+  /** Role-gated quick actions (no Gingr homepage shortcuts). */
+  quickActions: MyShiftQuickAction[];
 };
 
 /** Account-type labels must never appear in "Good evening, …" — use the person's name. */
@@ -407,6 +420,9 @@ export function emptyOpsCommandCenterSnapshot(input: {
     teamOnShift: [],
     teamOnShiftBusinessDate: pacificTodayKey(),
     viewerShiftLogin: { businessDate: pacificTodayKey(), firstLoginAt: null },
+    liveFloor: null,
+    carePanels: buildMyShiftCarePanels({ tlBoard: null, liveFloor: null }),
+    quickActions: myShiftQuickActionsForUser(null, input.roleKey),
     stale: false,
     pending: true
   };
@@ -526,7 +542,8 @@ export async function buildOpsCommandCenterSnapshot(input: {
     boardLanes,
     additionalServicesFeed,
     cachedFacilityFeed,
-    liveFloor
+    liveFloor,
+    tlBoardSnapshot
   ] = await Promise.all([
     timedCount(HUNG_TABLES.liveTransitionDogs, () =>
       hungSupabase
@@ -594,8 +611,16 @@ export async function buildOpsCommandCenterSnapshot(input: {
           { date: "", services: [], birthdays: [], syncedAt: null } as MyShiftFacilityFeed
         )
       : Promise.resolve({ date: "", services: [], birthdays: [], syncedAt: null } as MyShiftFacilityFeed),
-    withTimeoutFallback(loadLiveFloor(), OPS_SNAPSHOT_TIMEOUT_MS, null as LiveFloor | null)
+    withTimeoutFallback(loadLiveFloor(), OPS_SNAPSHOT_TIMEOUT_MS, null as LiveFloor | null),
+    withTimeoutFallback(loadTlDigiBoardSnapshot(supabase), OPS_SNAPSHOT_TIMEOUT_MS, null)
   ]);
+
+  const businessDate = pacificTodayKey();
+  const bodyCheckStats = await withTimeoutFallback(
+    reportStats(supabase, businessDate).catch(() => null),
+    OPS_SNAPSHOT_TIMEOUT_MS,
+    null
+  );
 
   const checkingInCount = checkingIn.timedOut
     ? lastGood?.shiftSummary.dogsArriving ?? 0
@@ -887,7 +912,16 @@ export async function buildOpsCommandCenterSnapshot(input: {
     ),
     teamOnShift: teamShift.team,
     teamOnShiftBusinessDate: teamShift.businessDate,
-    viewerShiftLogin: teamShift.viewer
+    viewerShiftLogin: teamShift.viewer,
+    liveFloor,
+    carePanels: buildMyShiftCarePanels({
+      tlBoard: tlBoardSnapshot,
+      liveFloor,
+      bodyChecksSubmittedToday: bodyCheckStats?.submittedToday ?? null,
+      checkIns: checkingInCount,
+      checkOuts: checkingOutCount
+    }),
+    quickActions: myShiftQuickActionsForUser(input.access, input.roleKey)
   };
 }
 

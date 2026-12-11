@@ -295,6 +295,27 @@
   box-shadow: 0 12px 28px rgba(0, 199, 232, 0.2);
 }
 
+.myshift-row {
+  display: grid;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.myshift-row--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.myshift-row--care {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 1180px) {
+  .myshift-row--3,
+  .myshift-row--care {
+    grid-template-columns: 1fr;
+  }
+}
+
 .myshift-grid {
   display: grid;
   grid-template-columns: 1.12fr 0.88fr;
@@ -721,6 +742,114 @@
 
 .admin-layout--my-shift .shift-log-publish-footer__submit {
   flex-shrink: 0;
+}
+
+.myshift-panel__head--tight {
+  margin-bottom: 6px;
+}
+
+.myshift-panel__head--tight h4 {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.myshift-glance {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.myshift-glance li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.88rem;
+  color: #b8cbe6;
+}
+
+.myshift-glance strong {
+  color: #f5f8ff;
+}
+
+.myshift-care-note {
+  margin: 0 0 10px;
+  color: #f59a00;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.myshift-care-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.myshift-care-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(21, 59, 101, 0.55);
+}
+
+.myshift-care-list li:last-child {
+  border-bottom: 0;
+}
+
+.myshift-care-list__main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.myshift-care-list__main span {
+  color: #b8cbe6;
+  font-size: 0.82rem;
+}
+
+.myshift-tag {
+  display: inline-flex;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 38, 61, 0.16);
+  color: #ff9aaa;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.myshift-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(127, 159, 200, 0.18);
+  color: #b8cbe6;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.myshift-pill--danger {
+  background: rgba(255, 38, 61, 0.22);
+  color: #ff8f9c;
+}
+
+.myshift-actions--v2 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.myshift-action__sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.68rem;
+  color: #7f9fc8;
+  font-weight: 500;
 }
 
 @media (prefers-reduced-motion: reduce) {
