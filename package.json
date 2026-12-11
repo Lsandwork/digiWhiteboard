@@ -119,6 +119,7 @@
     "test:mobile-primary-nav": "tsx scripts/test-mobile-primary-nav.ts",
     "test:floating-layer": "tsx scripts/test-floating-layer.ts",
     "test:role-access": "tsx scripts/test-role-access.ts",
+    "test:myshift-teamlog-access": "tsx scripts/test-myshift-teamlog-universal-access.ts && tsx scripts/test-front-desk-delete-access.ts && tsx scripts/test-user-interactions-staff-ops-auth.ts",
     "test:cast-tv-access": "tsx scripts/test-cast-tv-access.ts && tsx scripts/test-cast-tv-direct-delivery.ts && tsx scripts/test-cast-tv-upload.ts",
     "test:cast-picker": "tsx scripts/test-cast-picker.ts",
     "test:cast-platform": "tsx scripts/test-cast-platform.ts",

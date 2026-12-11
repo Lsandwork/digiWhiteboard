@@ -50,6 +50,11 @@ jobs:
           npm run test:staff-training
           npm run test:canonical-site-url
 
+      - name: My Shift and Team Log universal employee access
+        run: |
+          npm run test:role-access
+          npm run test:myshift-teamlog-access
+
       - name: Demo auth gates and Sentry redaction
         run: |
           npm run test:security-auth-gates

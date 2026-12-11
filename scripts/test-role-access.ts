@@ -61,24 +61,16 @@ for (const role of roles) {
     true,
     `${role} can open Team Log`
   );
-  if (role !== "marketing") {
-    assert.equal(
-      canAccessAdminTab(access, "my_shift", role, "staff"),
-      true,
-      `${role} can open My Shift`
-    );
-    assert.equal(
-      firstAccessibleAdminTab(access, role, "staff"),
-      "my_shift",
-      `${role} staff landing tab is My Shift`
-    );
-  } else {
-    assert.equal(
-      firstAccessibleAdminTab(access, role, "staff"),
-      "user_interactions",
-      "marketing staff landing tab follows the staff User Interactions default"
-    );
-  }
+  assert.equal(
+    canAccessAdminTab(access, "my_shift", role, "staff"),
+    true,
+    `${role} can open My Shift`
+  );
+  assert.equal(
+    firstAccessibleAdminTab(access, role, "staff"),
+    "my_shift",
+    `${role} staff landing tab is My Shift`
+  );
 }
 
 assert.equal(
@@ -186,10 +178,29 @@ assert.equal(isFullAdminLegacyRole("owner_admin"), true, "owner_admin is full ad
 assert.equal(isFullAdminRole(null), false, "null role is not full admin (users)");
 assert.equal(isFullAdminRole(""), false, "empty role is not full admin (users)");
 
-assert.equal(canCreateFrontDeskLogForRole("viewer"), false, "viewer cannot create team log");
-assert.equal(canEditFrontDeskLogForRole("viewer"), false, "viewer cannot edit team log");
+for (const role of [
+  "viewer",
+  "staff",
+  "maintenance",
+  "overnight",
+  "daycare",
+  "driver",
+  "hiker",
+  "groomer",
+  "trainer",
+  "team_leader",
+  "front_desk_coordinator",
+  "marketing",
+  "assistant_manager",
+  "manager_admin",
+  "owner_admin",
+  "unknown_floor_role"
+] as const) {
+  assert.equal(canCreateFrontDeskLogForRole(role), true, `${role} can create team log`);
+  assert.equal(canEditFrontDeskLogForRole(role), true, `${role} can edit team log`);
+}
 assert.equal(canCreateFrontDeskLogForRole("overnight"), true, "overnight can create team log");
-assert.equal(canEditFrontDeskLogForRole("maintenance"), false, "maintenance cannot edit team log");
+assert.equal(canEditFrontDeskLogForRole("maintenance"), true, "maintenance can edit team log");
 assert.equal(canCreateFrontDeskLogForRole("daycare"), true, "handlers can create team log");
 assert.equal(canEditFrontDeskLogForRole("daycare"), true, "handlers can edit team log");
 
