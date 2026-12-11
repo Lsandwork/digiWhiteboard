@@ -22,6 +22,7 @@ import {
   redactSupportForSubmitter,
   type SupportNotifyPlan
 } from "@/lib/staff/support-workflow";
+import { persistExecutiveEventEmail } from "@/lib/executive-assistant/events";
 
 export { redactSupportForSubmitter };
 
@@ -252,6 +253,22 @@ async function sendSupportNotice(
         : "The update was saved, but the employee notification did not send. Use Resend notice.",
       report
     );
+  }
+  if (notice.audience === "management") {
+    try {
+      await persistExecutiveEventEmail(supabase, {
+        eventType: "support_submission",
+        title: notice.title,
+        body: notice.body,
+        urgent: notice.urgent || notice.priority === "Urgent",
+        sourceTable: "management_reports",
+        sourceId: report.id,
+        dedupeKey: notice.dedupeKey,
+        adminPath: "/admin?board=staff&tab=complaint_review"
+      });
+    } catch (error) {
+      console.error("Executive assistant outbox enqueue failed (support submission saved)", error);
+    }
   }
   if (notice.audience === "management" && notice.dedupeKey.endsWith(":created")) {
     await updateManagementReport(supabase, report.id, { management_notified_at: new Date().toISOString() });

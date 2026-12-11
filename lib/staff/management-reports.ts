@@ -6,6 +6,7 @@ import { normalizeHtmlDateValue, pacificHtmlDate } from "@/lib/dates/html-date";
 import type { OwnerComplaintCategory } from "@/lib/staff/push-notices";
 import { getOwnerComplaintCategoryLabel } from "@/lib/staff/push-notices";
 import { sendSuperAdminSmsAlertFireAndForget } from "@/lib/staff/super-admin-sms";
+import { persistExecutiveEventEmail } from "@/lib/executive-assistant/events";
 import { normalizeSupportCategory, titleForNewSubmission } from "@/lib/staff/support-case-display";
 
 export type ManagementReportStatus = "Open" | "Needs Review" | "Reviewed" | "Closed";
@@ -791,6 +792,21 @@ export async function createEmployeeWriteUpReport(
     },
     supabase
   );
+
+  try {
+    await persistExecutiveEventEmail(supabase, {
+      eventType: "employee_write_up",
+      title: `Write-up submitted: ${employee_name}`,
+      body: `${employee_department}\n${statement_of_violation}`,
+      urgent: true,
+      sourceTable: "management_reports",
+      sourceId: report.id,
+      dedupeKey: `write-up:${report.id}:created`,
+      adminPath: "/admin?board=staff&tab=write_up_review"
+    });
+  } catch (error) {
+    console.error("Executive assistant outbox enqueue failed (write-up saved)", error);
+  }
 
   return report;
 }

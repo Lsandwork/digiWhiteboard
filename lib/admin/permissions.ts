@@ -192,7 +192,9 @@ export type PermissionKey =
   | "engagement.manage_permissions"
   | "engagement.configure_ai"
   | "engagement.manage_security"
-  | "engagement.manage_integrations";
+  | "engagement.manage_integrations"
+  | "executive_assistant.view"
+  | "executive_assistant.ask";
 
 export type RoleKey =
   | "super_admin"
@@ -449,7 +451,9 @@ const ALL_PERMISSIONS = Object.freeze([
   "engagement.manage_permissions",
   "engagement.configure_ai",
   "engagement.manage_security",
-  "engagement.manage_integrations"
+  "engagement.manage_integrations",
+  "executive_assistant.view",
+  "executive_assistant.ask"
 ] as const satisfies readonly PermissionKey[]);
 
 /** Manage Team Engagement controls that only Super Admin may hold, regardless of matrix edits. */
@@ -659,6 +663,8 @@ const MANAGEMENT_PERMISSIONS: PermissionKey[] = [
   "engagement.manage_team",
   "engagement.moderate",
   "engagement.view_analytics",
+  "executive_assistant.view",
+  "executive_assistant.ask",
 ];
 
 /** Trainer DigiBoard panel — trainer push, shift log entry, video links, notifications, complaints/requests/commissions, profile. */
@@ -1225,7 +1231,8 @@ export const TAB_PERMISSIONS: Partial<Record<string, PermissionKey>> = {
   help: "view_admin_panel",
   lobby_slideshow: "manage_lobby_board",
   cast_tv: "manage_cast_tv",
-  team_engagement: "engagement.view"
+  team_engagement: "engagement.view",
+  executive_assistant: "executive_assistant.view"
 };
 
 export function canAccessTab(access: UserAccess | null | undefined, tab: string, legacyRole?: string | null): boolean {

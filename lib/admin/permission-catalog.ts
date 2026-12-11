@@ -248,6 +248,8 @@ export const PERMISSION_CATEGORIES: PermissionCategory[] = [
     permissions: [
       p("ruffly.view", "View Ruffly", "Open the Ruffly workspace."),
       p("ruffly.dashboard.view", "Ruffly Overview", "View Ruffly executive dashboard metrics."),
+      p("executive_assistant.view", "Executive Assistant", "Open the GM executive assistant workspace (read-only)."),
+      p("executive_assistant.ask", "Executive Assistant Ask", "Draft email replies via the executive assistant (never auto-send)."),
       p("ruffly.inbox.view", "View Inbox", "View shared customer conversations."),
       p("ruffly.inbox.reply", "Reply in Inbox", "Send messages and internal notes."),
       p("ruffly.inbox.assign", "Assign Conversations", "Assign inbox conversations to staff."),

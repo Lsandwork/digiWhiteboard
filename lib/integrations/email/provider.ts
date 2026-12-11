@@ -4,6 +4,8 @@ export type EmailSendInput = {
   html: string;
   text?: string;
   purpose: "transactional" | "marketing";
+  /** Stable idempotency key (executive outbox idempotency_key) for verified provider dedupe. */
+  idempotencyKey?: string;
 };
 
 export type EmailProvider = {
@@ -36,7 +38,10 @@ export function createResendEmailProvider(): EmailProvider {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          ...(input.idempotencyKey?.trim()
+            ? { "Idempotency-Key": input.idempotencyKey.trim().slice(0, 256) }
+            : {})
         },
         body: JSON.stringify({
           from,

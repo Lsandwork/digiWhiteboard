@@ -50,6 +50,7 @@ import {
   type StaffNotification,
   type StaffOpsNotificationEvent
 } from "@/lib/staff/notifications";
+import { persistExecutiveEventEmail } from "@/lib/executive-assistant/events";
 import {
   isCriticalOrUrgentStaffNote,
   findSuperAdminSmsKeyword,
@@ -980,6 +981,22 @@ export async function createCrossoverMessage(
       supabase
     );
   }
+  if (record.needs_management_review || record.priority === "Critical" || record.urgent) {
+    try {
+      await persistExecutiveEventEmail(supabase, {
+        eventType: "team_log",
+        title: `Team Log: ${record.subject}`,
+        body: buildShiftLogAlertBody(record),
+        urgent: record.priority === "Critical" || record.urgent,
+        sourceTable: "crossover_messages",
+        sourceId: record.id,
+        dedupeKey: `team-log:${record.id}:created`,
+        adminPath: "/admin?board=staff&tab=user_interactions"
+      });
+    } catch (error) {
+      console.error("Executive assistant outbox enqueue failed (team log saved)", error);
+    }
+  }
   return record;
 }
 
@@ -1351,6 +1368,20 @@ export async function updateCrossoverMessage(
       },
       supabase
     );
+    try {
+      await persistExecutiveEventEmail(supabase, {
+        eventType: "team_log",
+        title: `Team Log escalated: ${updated.subject}`,
+        body: buildShiftLogAlertBody(updated),
+        urgent: true,
+        sourceTable: "crossover_messages",
+        sourceId: updated.id,
+        dedupeKey: `team-log:${updated.id}:escalated`,
+        adminPath: "/admin?board=staff&tab=user_interactions"
+      });
+    } catch (error) {
+      console.error("Executive assistant outbox enqueue failed (team log update saved)", error);
+    }
   }
   return { record: updated, reply };
 }
