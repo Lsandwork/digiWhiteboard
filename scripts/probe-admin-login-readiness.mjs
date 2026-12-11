@@ -9,13 +9,27 @@ const prod = process.env.TRAINING_LMS_PROD_BASE_URL ?? "https://fitdog.ruffops.c
 
 async function probe(label, base) {
   const readiness = await fetch(`${base}/api/admin/login/readiness`, { cache: "no-store" });
-  const readinessBody = await readiness.json().catch(async () => ({ raw: await readiness.text() }));
+  const readinessText = await readiness.text();
+  const readinessBody = (() => {
+    try {
+      return JSON.parse(readinessText);
+    } catch {
+      return { raw: readinessText };
+    }
+  })();
   const bogus = await fetch(`${base}/api/admin/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username: "notauser_probe", password: "wrong_probe_password" })
   });
-  const bogusBody = await bogus.json().catch(async () => ({ raw: await bogus.text() }));
+  const bogusText = await bogus.text();
+  const bogusBody = (() => {
+    try {
+      return JSON.parse(bogusText);
+    } catch {
+      return { raw: bogusText };
+    }
+  })();
   return {
     label,
     base,
