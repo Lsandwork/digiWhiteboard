@@ -46,6 +46,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
+          npx playwright install chromium
           npm run test:training-lms
           npm run test:staff-training
           npm run test:canonical-site-url
