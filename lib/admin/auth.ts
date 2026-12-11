@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { timingSafeEqual } from "crypto";
-import { getServiceSupabase } from "@/lib/supabase/server";
+import { getServiceSupabase, isServiceSupabaseConfigured } from "@/lib/supabase/server";
 import { findAdminUsersForLogin, verifyAdminUserPassword, type AdminUserRecord } from "@/lib/admin/users";
 import { findDemoAccount } from "@/lib/demo/constants";
 import { isDemoIdentity, isDemoModeEnabled, isProductionRuntime } from "@/lib/demo/policy";
@@ -114,6 +114,9 @@ function pickLoginUser(users: AdminUserRecord[], normalized: string) {
 }
 
 async function lookupLoginUsers(emails: string[], timeoutMs = AUTH_QUERY_TIMEOUT_MS) {
+  if (!isServiceSupabaseConfigured()) {
+    return [];
+  }
   const supabase = authSupabase(timeoutMs);
   return withTimeout(findAdminUsersForLogin(supabase, emails), timeoutMs, "admin user lookup");
 }

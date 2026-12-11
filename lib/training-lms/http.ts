@@ -6,6 +6,7 @@ import {
   trainingCheckpoint,
   trainingComplete,
   trainingManagementList,
+  trainingManagementPreviewPlayback,
   trainingPrepareUpload,
   trainingReportCsv,
   trainingSaveModule,
@@ -57,7 +58,10 @@ export async function handleTrainingLmsGet(request: Request) {
     try {
       const data = await trainingManagementList(context.supabase, {
         page: Number(url.searchParams.get("page") ?? 1),
-        status: url.searchParams.get("status") ?? undefined
+        status: url.searchParams.get("status") ?? undefined,
+        search: url.searchParams.get("search") ?? undefined,
+        sort: (url.searchParams.get("sort") as "updated_at" | "title" | "status" | null) ?? undefined,
+        sortDir: (url.searchParams.get("sortDir") as "asc" | "desc" | null) ?? undefined
       });
       return NextResponse.json(data, { headers: NO_STORE });
     } catch (error) {
@@ -116,6 +120,21 @@ export async function handleTrainingLmsPost(request: Request) {
         kind: body.kind === "poster" ? "poster" : "video"
       });
       return NextResponse.json({ ok: true, upload }, { headers: NO_STORE });
+    } catch (error) {
+      return playbackError(error);
+    }
+  }
+
+  if (action === "management_preview_playback") {
+    const gate = assertTrainingPermission(context.actor, "manage");
+    if (!gate.ok) return NextResponse.json({ error: gate.message }, { status: 403, headers: NO_STORE });
+    try {
+      const preview = await trainingManagementPreviewPlayback(context.supabase, context.actor, {
+        moduleId: body.moduleId ? String(body.moduleId) : undefined,
+        storagePath: body.storagePath ? String(body.storagePath) : undefined,
+        videoMimeType: body.videoMimeType != null ? String(body.videoMimeType) : null
+      });
+      return NextResponse.json({ ok: true, preview }, { headers: NO_STORE });
     } catch (error) {
       return playbackError(error);
     }

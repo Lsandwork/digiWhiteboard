@@ -427,18 +427,156 @@ export async function trainingComplete(
   return { ok: true, completedAt };
 }
 
-export async function trainingManagementList(db: Db, params: { page?: number; status?: string }) {
+export type TrainingManagementMetrics = {
+  /** All rows in training_lms_modules */
+  totalModules: number;
+  publishedModules: number;
+  draftModules: number;
+  archivedModules: number;
+  /** Rows in training_lms_completions */
+  totalCompletions: number;
+  /**
+   * completions / assignmentSlots × 100, where assignmentSlots is the sum over published
+   * modules of staff accounts that match target_roles/target_departments (blank targets = all active staff).
+   */
+  completionRatePercent: number | null;
+  assignmentSlots: number;
+  activeStaffCount: number;
+};
+
+type StaffAssigneeRow = { legacyRole: string; departments: string[] };
+
+function mapStaffAssignee(row: Record<string, unknown>): StaffAssigneeRow {
+  const role = String(row.role ?? "");
+  return { legacyRole: role, departments: [] };
+}
+
+async function listActiveStaffAssignees(db: Db): Promise<StaffAssigneeRow[]> {
+  const { data, error } = await db.from("admin_users").select("role, status").neq("status", "inactive");
+  if (error) throw error;
+  return (data ?? []).map((row) => mapStaffAssignee(row as Record<string, unknown>));
+}
+
+function assignmentSlotsForModule(module: TrainingModuleRow, staff: StaffAssigneeRow[]) {
+  if (module.status !== "published") return 0;
+  return staff.filter((member) => moduleMatchesAssignee(module, member)).length;
+}
+
+export async function trainingManagementMetrics(db: Db): Promise<TrainingManagementMetrics> {
+  const [modulesRes, completionsRes, staff] = await Promise.all([
+    db.from("training_lms_modules").select("id, status, target_roles, target_departments"),
+    db.from("training_lms_completions").select("id", { count: "exact", head: true }),
+    listActiveStaffAssignees(db)
+  ]);
+  if (modulesRes.error) throw modulesRes.error;
+  if (completionsRes.error) throw completionsRes.error;
+
+  const rows = (modulesRes.data ?? []) as Array<Record<string, unknown>>;
+  let publishedModules = 0;
+  let draftModules = 0;
+  let archivedModules = 0;
+  let assignmentSlots = 0;
+  for (const row of rows) {
+    const status = String(row.status ?? "");
+    const module = {
+      status,
+      target_roles: (row.target_roles as string[]) ?? [],
+      target_departments: (row.target_departments as string[]) ?? []
+    } as TrainingModuleRow;
+    if (status === "published") publishedModules += 1;
+    else if (status === "draft") draftModules += 1;
+    else if (status === "archived") archivedModules += 1;
+    assignmentSlots += assignmentSlotsForModule(module, staff);
+  }
+
+  const totalCompletions = completionsRes.count ?? 0;
+  const completionRatePercent =
+    assignmentSlots > 0 ? Math.round((totalCompletions / assignmentSlots) * 1000) / 10 : null;
+
+  return {
+    totalModules: rows.length,
+    publishedModules,
+    draftModules,
+    archivedModules,
+    totalCompletions,
+    completionRatePercent,
+    assignmentSlots,
+    activeStaffCount: staff.length
+  };
+}
+
+export async function trainingManagementList(
+  db: Db,
+  params: {
+    page?: number;
+    status?: string;
+    search?: string;
+    sort?: "updated_at" | "title" | "status";
+    sortDir?: "asc" | "desc";
+  }
+) {
   const page = Math.max(1, params.page ?? 1);
   const offset = (page - 1) * TRAINING_LIST_PAGE_SIZE;
-  let query = db.from("training_lms_modules").select("*", { count: "exact" }).order("updated_at", { ascending: false });
+  const sort = params.sort ?? "updated_at";
+  const ascending = params.sortDir === "asc";
+  let query = db.from("training_lms_modules").select("*", { count: "exact" }).order(sort, { ascending });
   if (params.status) query = query.eq("status", params.status);
+  const search = params.search?.trim();
+  if (search) {
+    const pattern = `%${search.replace(/[%_]/g, "")}%`;
+    query = query.or(`title.ilike.${pattern},slug.ilike.${pattern}`);
+  }
   const { data, error, count } = await query.range(offset, offset + TRAINING_LIST_PAGE_SIZE - 1);
   if (error) throw error;
   const categories = await listCategories(db);
+  const metrics = await trainingManagementMetrics(db);
   return {
     categories,
     modules: (data ?? []).map((row) => mapModule(row as Record<string, unknown>)),
-    pagination: { page, pageSize: TRAINING_LIST_PAGE_SIZE, total: count ?? 0 }
+    pagination: { page, pageSize: TRAINING_LIST_PAGE_SIZE, total: count ?? 0 },
+    metrics,
+    storageReady: await storageReady(db)
+  };
+}
+
+/** Management preview only — never creates playback_sessions or completions. */
+export async function trainingManagementPreviewPlayback(
+  db: Db,
+  actor: EngagementActor,
+  input: { moduleId?: string; storagePath?: string; videoMimeType?: string | null }
+) {
+  if (!canManageTrainingLms(actor)) {
+    throw new Error("You do not have access to preview training videos.");
+  }
+  if (input.moduleId) {
+    const module = await getModule(db, input.moduleId);
+    if (!module) throw new Error("Training module not found.");
+    if (!module.video_storage_path) throw new Error("This module has no training video yet.");
+    await validateTrainingModuleVideo(db, module.video_storage_path, module.video_mime_type);
+    const decorated = await attachPlaybackUrls(module);
+    return {
+      preview: true as const,
+      moduleId: module.id,
+      title: module.title,
+      videoSignedUrl: decorated.videoSignedUrl,
+      posterSignedUrl: decorated.posterSignedUrl,
+      videoMimeType: module.video_mime_type,
+      durationSeconds: module.duration_seconds
+    };
+  }
+  const storagePath = input.storagePath?.trim();
+  if (!storagePath) throw new Error("moduleId or storagePath is required.");
+  await validateTrainingModuleVideo(db, storagePath, input.videoMimeType ?? null);
+  const videoSignedUrl = await createTrainingSignedPlaybackUrl(storagePath);
+  if (!videoSignedUrl) throw new Error("Unable to sign playback URL for this video.");
+  return {
+    preview: true as const,
+    moduleId: null,
+    title: null,
+    videoSignedUrl,
+    posterSignedUrl: null,
+    videoMimeType: input.videoMimeType ?? null,
+    durationSeconds: 0
   };
 }
 
