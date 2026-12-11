@@ -1,0 +1,251 @@
+/* Scoped Training LMS management workspace — extends asset pack theme.css */
+.engagement-workspace {
+  --eg-blue: #006dcc;
+  --eg-navy: #10213d;
+  --eg-border: #dbe4ee;
+  --eg-bg: #f5f8fc;
+  --eg-radius: 12px;
+  --eg-muted: #52647a;
+  color: var(--eg-navy);
+  background: var(--eg-bg);
+  border-radius: var(--eg-radius);
+  padding: 12px 14px 18px;
+  min-width: 0;
+}
+
+.engagement-workspace .eg-card {
+  background: white;
+  border: 1px solid var(--eg-border);
+  border-radius: var(--eg-radius);
+  padding: 16px;
+  min-width: 0;
+  box-shadow: 0 2px 8px #10213d08;
+}
+
+.eg-lms-hero {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+  border-radius: var(--eg-radius);
+  overflow: hidden;
+  border: 1px solid var(--eg-border);
+  background: linear-gradient(90deg, #0d2035 0%, #0d2035 58%, #0a2a4a 100%);
+  color: #fff;
+  min-height: 120px;
+}
+
+.eg-lms-hero__copy {
+  padding: 20px 22px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.eg-lms-hero__title {
+  margin: 0 0 6px;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.eg-lms-hero__lede {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.92;
+  max-width: 52ch;
+}
+
+.eg-lms-hero__art {
+  flex: 0 0 clamp(140px, 22vw, 200px);
+  align-self: flex-end;
+  object-fit: contain;
+  object-position: bottom right;
+  max-height: 120px;
+  margin-right: 8px;
+}
+
+.eg-metrics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.eg-metric__label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--eg-muted);
+  margin-bottom: 4px;
+}
+
+.eg-metric__value {
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--eg-navy);
+}
+
+.eg-metric__hint {
+  font-size: 0.72rem;
+  color: var(--eg-muted);
+  margin-top: 4px;
+}
+
+.eg-content {
+  display: grid;
+  grid-template-columns: 213px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.eg-lms-subnav {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.eg-lms-subnav button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 9px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--eg-navy);
+}
+
+.eg-lms-subnav button:hover {
+  background: #e8f1fa;
+}
+
+.eg-lms-subnav button.is-active {
+  background: #fff;
+  border: 1px solid var(--eg-border);
+  font-weight: 600;
+}
+
+.eg-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.eg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.eg-toolbar .eg-search {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.eg-primary {
+  background: var(--eg-blue);
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.eg-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.eg-ghost {
+  background: #fff;
+  border: 1px solid var(--eg-border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.eg-video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #101b2c;
+  border-radius: 10px;
+}
+
+.eg-video--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #c5d0de;
+  font-size: 0.85rem;
+  text-align: center;
+  padding: 12px;
+}
+
+.eg-table-wrap {
+  overflow-x: auto;
+}
+
+.eg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.eg-table th,
+.eg-table td {
+  text-align: left;
+  padding: 10px;
+  border-bottom: 1px solid var(--eg-border);
+  vertical-align: top;
+}
+
+.eg-table tr.is-selected {
+  background: #f0f6fc;
+}
+
+.eg-table__thumb {
+  width: 64px;
+  height: 36px;
+  border-radius: 4px;
+  background: #101b2c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  border: 0;
+  cursor: pointer;
+}
+
+.engagement-workspace :focus-visible {
+  outline: 3px solid #0076dc;
+  outline-offset: 3px;
+}
+
+@media (max-width: 1200px) {
+  .eg-metrics {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .eg-editor {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .eg-content {
+    grid-template-columns: 1fr;
+  }
+  .eg-metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .eg-lms-hero__art {
+    display: none;
+  }
+}
