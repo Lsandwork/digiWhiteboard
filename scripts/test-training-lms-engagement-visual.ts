@@ -17,7 +17,7 @@ const MEDIA_ROOT = resolve(
 );
 const REFERENCE = resolve(
   process.env.TRAINING_LMS_MOCKUP_PATH ??
-    "/cursor/stores/bc-cd5d9986-a421-42a0-9a6c-ade0d54a4453/assets/RuffOps_Engagement_Asset_Pack/reference/approved-mockup.png"
+    join(process.cwd(), "public/team-engagement/lms/reference/approved-mockup.png")
 );
 const MAX_MISMATCH_RATIO = Number(process.env.TRAINING_LMS_VISUAL_MAX_MISMATCH ?? "0.22");
 
