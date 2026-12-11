@@ -5,6 +5,7 @@ import {
   type UserAccess
 } from "@/lib/admin/permissions";
 import { isFullAdminRole } from "@/lib/admin/users";
+import { canDeleteAnyFrontDeskLog } from "@/lib/staff/front-desk-log";
 import { isStaffOpsStatusClosed } from "@/lib/user-interactions/lifecycle";
 
 export type UserInteractionsCapabilities = {
@@ -13,6 +14,7 @@ export type UserInteractionsCapabilities = {
   canUpdateNote: boolean;
   canAssignNote: boolean;
   canCompleteNote: boolean;
+  canDeleteNote: boolean;
   canCreateFollowUp: boolean;
   canUpdateFollowUp: boolean;
   canAssignFollowUp: boolean;
@@ -74,6 +76,7 @@ export function buildUserInteractionsCapabilities(
   const canEditNote = allowed(access, role, "edit_front_desk_log");
   const canAssignNote = allowed(access, role, "assign_front_desk_log") || canEditNote;
   const canResolveNote = allowed(access, role, "resolve_front_desk_log") || canEditNote;
+  const canDeleteNote = canDeleteAnyFrontDeskLog(role) || elevated(access, role);
 
   const canCreateFollowUp = allowed(access, role, "create_owner_follow_up");
   const canEditFollowUp = allowed(access, role, "edit_owner_follow_up");
@@ -91,6 +94,7 @@ export function buildUserInteractionsCapabilities(
     canUpdateNote: canEditNote,
     canAssignNote,
     canCompleteNote: canResolveNote,
+    canDeleteNote,
     canCreateFollowUp,
     canUpdateFollowUp: canEditFollowUp,
     canAssignFollowUp,
@@ -159,11 +163,12 @@ export function assertStaffOpsPostAuthorized(
     case "reply_crossover":
       if (!caps.canReplyNote) throw new StaffOpsAuthorizationError();
       return;
+    case "delete_crossover":
+      if (!caps.canDeleteNote) throw new StaffOpsAuthorizationError();
+      return;
     case "update_crossover":
     case "move_crossover":
-    case "bulk_update_crossover":
-    case "delete_crossover": {
-      if (action === "delete_crossover" && !caps.canUpdateNote) throw new StaffOpsAuthorizationError();
+    case "bulk_update_crossover": {
       const status = patchStatusValue(body);
       if (patchAssignsOnly(body)) {
         if (!caps.canAssignNote) throw new StaffOpsAuthorizationError();
