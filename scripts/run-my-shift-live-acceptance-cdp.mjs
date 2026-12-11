@@ -4,6 +4,7 @@
  * - Enter-key regression on Shift Entry Log (real BulkEntryComposer)
  * - Full + stable-region visual scores vs reference mockup
  */
+import { existsSync } from "node:fs";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
@@ -20,9 +21,13 @@ const mediaRoot = resolve(
   process.env.MY_SHIFT_VISUAL_MEDIA_ROOT ??
     "/cursor/stores/bc-cd5d9986-a421-42a0-9a6c-ade0d54a4453/media/my-shift-v2"
 );
+const storeExactRef =
+  "/cursor/stores/bc-cd5d9986-a421-42a0-9a6c-ade0d54a4453/assets/reference/my-shift-exact.png";
 const referencePath = resolve(
   process.env.MY_SHIFT_MOCKUP_PATH ??
-    join(process.cwd(), "public/assets/ruffops/my-shift/v2/reference-mockup.png")
+    (existsSync(storeExactRef)
+      ? storeExactRef
+      : join(process.cwd(), "public/assets/ruffops/my-shift/v2/reference-mockup.png"))
 );
 const STABLE_MAX = Number(process.env.MY_SHIFT_VISUAL_MAX_MISMATCH ?? "0.02");
 const FULL_MAX = Number(process.env.MY_SHIFT_VISUAL_FULL_MAX_MISMATCH ?? "0.35");
@@ -66,10 +71,27 @@ async function maskStableRegions(image, width, height) {
 }
 
 const host = new URL(base).hostname;
-const browser = await chromium.connectOverCDP(cdp);
-const context = browser.contexts()[0] ?? (await browser.newContext());
-let page = context.pages().find((p) => p.url().includes(host)) ?? context.pages()[0];
-if (!page) page = await context.newPage();
+let browser;
+let ownedBrowser = false;
+let context;
+let page;
+try {
+  browser = await chromium.connectOverCDP(cdp);
+  context = browser.contexts()[0] ?? (await browser.newContext());
+  page = context.pages().find((p) => p.url().includes(host)) ?? context.pages()[0];
+  if (!page) page = await context.newPage();
+  log.browserMode = "cdp";
+} catch (cdpError) {
+  log.cdpConnectFailed = String(cdpError.message ?? cdpError);
+  browser = await chromium.launch({ headless: true });
+  ownedBrowser = true;
+  context = await browser.newContext();
+  page = await context.newPage();
+  log.browserMode = "playwright_launch";
+}
+
+const readinessRes = await fetch(`${base}/api/admin/login/readiness`, { cache: "no-store" });
+log.readiness = await readinessRes.json().catch(async () => ({ raw: await readinessRes.text() }));
 
 await page.setViewportSize(VIEWPORT);
 const targetUrl = `${base}/admin?board=staff&tab=my_shift`;
@@ -82,7 +104,7 @@ const loginForm = page.locator('input[type="password"]');
 if (await loginForm.count()) {
   log.authenticated = false;
   log.blocker = "login_required";
-  await page.screenshot({ path: join(mediaRoot, `live-cdp-login-${stamp}.png`) });
+  await page.screenshot({ path: join(mediaRootResolved, `live-cdp-login-${stamp}.png`) });
 } else {
   log.authenticated = true;
   await page.locator(".ruffops-myshift, [data-testid='my-shift-entry-log']").first().waitFor({ timeout: 90_000 });
@@ -102,7 +124,7 @@ if (await loginForm.count()) {
     log.enterKeyBlocker = "bulk_entry_fields_not_found";
   }
 
-  const shotPath = join(mediaRoot, `live-cdp-my-shift-${stamp}.png`);
+  const shotPath = join(mediaRootResolved, `live-cdp-my-shift-${stamp}.png`);
   await page.screenshot({ path: shotPath, fullPage: false });
   log.screenshot = shotPath;
 
@@ -118,11 +140,11 @@ if (await loginForm.count()) {
   };
   log.visual.passStable = log.visual.stable <= STABLE_MAX;
   log.visual.passFull = log.visual.full <= FULL_MAX;
-  await writeFile(join(mediaRoot, `live-cdp-masked-ref-${stamp}.png`), await maskStableRegions(refSized, w, h));
-  await writeFile(join(mediaRoot, `live-cdp-masked-actual-${stamp}.png`), await maskStableRegions(actSized, w, h));
+  await writeFile(join(mediaRootResolved, `live-cdp-masked-ref-${stamp}.png`), await maskStableRegions(refSized, w, h));
+  await writeFile(join(mediaRootResolved, `live-cdp-masked-actual-${stamp}.png`), await maskStableRegions(actSized, w, h));
 }
 
-const metricsPath = join(mediaRoot, `live-cdp-log-${stamp}.json`);
+const metricsPath = join(mediaRootResolved, `live-cdp-log-${stamp}.json`);
 await writeFile(metricsPath, `${JSON.stringify(log, null, 2)}\n`);
 console.log(JSON.stringify(log, null, 2));
 
@@ -131,4 +153,11 @@ const pass =
   log.enterKeyPass === true &&
   log.visual?.passStable === true;
 
+if (ownedBrowser) await browser.close();
 process.exit(pass ? 0 : 2);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
