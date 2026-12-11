@@ -7,7 +7,8 @@ import { useToast } from "@/components/admin/ui/ToastProvider";
 import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
 import { readResponseJson } from "@/lib/http/read-response-json";
 import { humanizeUnknownError } from "@/lib/safe-url";
-import { emptyOpsCommandCenterSnapshot, type OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot";
+import { emptyOpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-empty";
+import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
 import type { OpsWorkItem } from "@/lib/ops-command-center/adapters/staff-ops-feed";
 import type { OpsDog } from "@/lib/ops-command-center/types";
 import {

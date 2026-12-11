@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Building2, CheckCircle2, Clock, UserRound } from "lucide-react";
 import { BulkShiftLogComposer } from "@/components/admin/BulkShiftLogComposer";
-import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot";
+import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
 import type { OpsWorkItem } from "@/lib/ops-command-center/adapters/staff-ops-feed";
 import type { WorkItemAction } from "@/lib/ops-command-center/work-item-actions";
 import { MY_SHIFT_ASSETS, myShiftPortraitForName } from "@/lib/ops-command-center/my-shift-assets";
