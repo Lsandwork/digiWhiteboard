@@ -62,7 +62,8 @@ Do **not** weaken production auth or copy prod cookies into the browser.
    Direct link: [Preview settings](https://dash.cloudflare.com/?to=/92fb0913f0524559152da6b3817bfd5f/workers/services/view/digiwhiteboard/production/previews/cursor-team-engagement-lms-transform-0c8d).
 4. **Settings** → **Variables and Secrets** (or **Secrets** tab on the Preview deployment).
 5. For each name in the table above: **Add** → **Secret** → name exactly as listed → paste value from your existing production Worker secret store (dashboard **Production** → **Settings** → **Variables and Secrets** shows names only on the left; use **Edit** there to copy values on a trusted machine — never into chat).
-6. **Save** / deploy. Workers Builds may need a minute; the Preview URL in the PR comment should reflect the latest commit.
+6. **Save** / deploy. Adding secrets creates a new Worker **version**; if `GET /api/admin/login/readiness` still shows `bindings.*: false`, push any commit on the PR branch (or redeploy from the dashboard) so Workers Builds uploads a version that includes the updated bindings.
+7. Workers Builds may need a minute; the Preview URL in the PR comment should reflect the latest commit.
 
 Copy production values on a trusted machine; never commit `.env` files with secrets.
 
