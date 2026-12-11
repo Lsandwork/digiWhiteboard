@@ -1,11 +1,11 @@
-# PR #453 — RC checklist (no merge/promote until owner §22)
+# PR #453 — RC checklist (merged 2025-12-11; promote per §22)
 
 Branch: `cursor/team-engagement-lms-transform-0c8d`  
 Production pin (preserve): deployment `40baa015` / git `767461d` / Worker `2ff5f49c` @ 100%
 
 ## Pre-merge (engineering)
 
-- [ ] Authoritative CI green on branch HEAD (GitHub Actions + Workers Builds; ignore Vercel)
+- [x] Authoritative CI green on `8f340e08` / merge `0524f330` (GitHub Actions + Workers Builds; ignore Vercel)
 - [ ] `origin/main` merged or rebased; no unresolved conflicts
 - [ ] `npm run test:training-lms` + `npm run test:team-engagement` + `npm run test:admin-login-readiness`
 - [ ] Preview auth gate: `TRAINING_LMS_ACCEPTANCE_BASE_URL=<PR preview> node scripts/probe-admin-login-readiness.mjs` → exit **0**
@@ -18,7 +18,7 @@ See `docs/infrastructure/workers-preview-auth.md`. Branch Preview secrets config
 
 ## Deploy / promote (owner-authorized only)
 
-- [ ] Promote staged Worker version from merged `main` build — **separate** from PR preview testing
+- [ ] Promote Worker **v79** `8c150fa2-c839-4daf-99b1-3ba1e4aa72d3` (tag `0524f330…`) from merged `main` build
 - [ ] Record promoted deployment ID + git SHA
 - [ ] Rollback target: `40baa015` / `767461d` / `2ff5f49c`
 - [ ] Smoke: Super Admin → Team Engagement → Training LMS (new workspace + management playback)
