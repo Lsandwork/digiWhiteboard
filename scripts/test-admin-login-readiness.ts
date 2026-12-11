@@ -25,7 +25,10 @@ assert.equal(getAdminAuthReadiness().loginReady, false);
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-key";
 process.env.ADMIN_SESSION_SECRET = "session-signing-key";
-assert.equal(getAdminAuthReadiness().loginReady, true);
+const ready = getAdminAuthReadiness();
+assert.equal(ready.loginReady, true);
+assert.equal(ready.bindings.SUPABASE_SERVICE_ROLE_KEY, true);
+assert.equal(ready.bindings.ADMIN_SESSION_SECRET, true);
 
 if (prevEnv === undefined) delete process.env.ENVIRONMENT;
 else process.env.ENVIRONMENT = prevEnv;

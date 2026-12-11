@@ -4,7 +4,8 @@
  */
 const preview =
   process.env.TRAINING_LMS_ACCEPTANCE_BASE_URL ??
-  "https://e02bce2c-digiwhiteboard.lsand-work.workers.dev";
+  process.env.WORKERS_PREVIEW_URL ??
+  "https://c8f26b98-digiwhiteboard.lsand-work.workers.dev";
 const prod = process.env.TRAINING_LMS_PROD_BASE_URL ?? "https://fitdog.ruffops.com";
 
 async function probe(label, base) {
@@ -49,4 +50,16 @@ console.log(JSON.stringify(out, null, 2));
 
 const previewReady = out.preview.readinessBody?.loginReady === true;
 const previewBogus401 = out.preview.bogusStatus === 401;
-process.exit(previewReady && previewBogus401 ? 0 : 2);
+const pass = previewReady && previewBogus401;
+if (!pass) {
+  console.error(
+    "probe-admin-login-readiness: FAIL",
+    JSON.stringify({
+      previewReady,
+      previewBogus401,
+      readinessStatus: out.preview.readinessStatus,
+      bogusStatus: out.preview.bogusStatus
+    })
+  );
+}
+process.exit(pass ? 0 : 2);

@@ -1,70 +1,105 @@
 # Workers Preview — admin authentication bindings
 
-Production `fitdog.ruffops.com` uses Cloudflare Worker **variables and secrets** configured on the `digiwhiteboard` Worker.
+Production `fitdog.ruffops.com` uses Cloudflare Worker **variables and secrets** on the `digiwhiteboard` Worker.
 
-**Workers Previews do not inherit production secrets or variables.** Each branch Preview (for example `cursor-team-engagement-lms-transform-0c8d`) only receives what is defined in `wrangler.jsonc` → `previews.vars` plus Preview-specific secrets configured in the Cloudflare dashboard or via Wrangler.
+**Workers Previews do not inherit production secrets or variables.** Each branch Preview only receives `wrangler.jsonc` → `previews.vars` plus secrets you attach to that Preview (or Preview base config).
 
-When Preview auth bindings are missing, `POST /api/admin/login` on the Preview hostname returns **503** with `code: "preview_auth_not_configured"` and `GET /api/admin/login/readiness` returns `ok: false` (booleans only — no secret values).
+Runtime inventory (booleans only): `GET /api/admin/login/readiness` on the Preview hostname.
 
-## Required for staff username/password login (typical)
+## PR #453 branch Preview (current)
 
-| Name | Kind | Purpose |
-| --- | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | var or secret | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | secret | Client / public API |
-| `SUPABASE_SERVICE_ROLE_KEY` | secret | Admin login user lookup |
-| `ADMIN_SESSION_SECRET` | secret | Sign `fitdog_admin_session` cookie |
+| Field | Value |
+| --- | --- |
+| Preview name | `cursor-team-engagement-lms-transform-0c8d` |
+| Intended git commit | Head of `cursor/team-engagement-lms-transform-0c8d` (see Cloudflare PR table) |
+| Dashboard deep link | [digiwhiteboard → this Preview](https://dash.cloudflare.com/?to=/92fb0913f0524559152da6b3817bfd5f/workers/services/view/digiwhiteboard/production/previews/cursor-team-engagement-lms-transform-0c8d) |
 
-Optional emergency Super Admin env alias (same as production): `ADMIN_PASSWORD_HASH` or `ADMIN_PASSWORD` (still requires `ADMIN_SESSION_SECRET`).
+The `*.workers.dev` hostname **changes per deployment**; always use the Preview link on [PR #453](https://github.com/Lsandwork/digiWhiteboard/pull/453) (Cloudflare bot comment).
 
-`CRON_SECRET` is required on the Worker per `wrangler.jsonc` but does not block admin login.
+## Required bindings (names only)
 
-## Owner / operator setup (no values in chat)
+| Name | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Admin login lookup + LMS server routes |
+| `ADMIN_SESSION_SECRET` | Sign `fitdog_admin_session` cookie |
 
-1. Cloudflare dashboard → **Workers & Pages** → **digiwhiteboard** → **Previews** → select the branch Preview (or **Preview base config** to apply to all new Previews).
-2. Copy the **same secret names** as production for the table above (paste values only in the dashboard or via Wrangler stdin — never commit).
+Optional: `ADMIN_PASSWORD_HASH` or `ADMIN_PASSWORD` (Super Admin env alias only).
 
-### Wrangler CLI (from a trusted machine with Cloudflare API token)
+`CRON_SECRET` is required on the Worker per `wrangler.jsonc` but does **not** block admin login.
 
-Apply to **all** PR Previews (recommended once on `main`):
+## Security posture — where to attach secrets
+
+### Prefer **branch Preview** over global Preview base (recommended for #453)
+
+Use **branch-scoped** secrets so untrusted PR Previews never receive production credentials:
 
 ```bash
-npx wrangler preview base-config secret bulk .env.preview-secrets
+npx wrangler preview secret put ADMIN_SESSION_SECRET --name cursor-team-engagement-lms-transform-0c8d
+# repeat per binding name, or:
+npx wrangler preview secret bulk .env.preview-secrets --name cursor-team-engagement-lms-transform-0c8d
 ```
 
-Apply to **one** Preview branch only:
+Avoid `preview base-config secret bulk` unless you intentionally want **all** future PR Previews to inherit the same auth stack.
+
+### Supabase: isolated staging vs production project (LMS acceptance tradeoff)
+
+| Approach | Auth | LMS acceptance (#453) |
+| --- | --- | --- |
+| **A — Production Supabase** on **this branch Preview only** | Real employee accounts; same data as fitdog | **Full** — real `training_lms_*` modules, KPIs, storage signed URLs, completions CSV |
+| **B — Isolated Supabase project** | Safer; no prod `service_role` on `workers.dev` | **Partial unless seeded** — empty DB has no modules/videos; you must run migrations + narrow fixtures before playback/metrics tests |
+
+There is **no** separate staging Supabase documented in-repo for Preview today. For owner-critical LMS acceptance on Preview, **Option A on the single branch Preview** is the practical path; mitigate exposure by branch-only secrets (not global base), optional [Cloudflare Access](https://developers.cloudflare.com/workers/previews/custom-domains/) on Preview hostnames, and rotating review credentials after merge.
+
+Do **not** weaken production auth or copy prod cookies into the browser.
+
+## Dashboard setup (exact click path; paste values only in UI)
+
+1. Open [Cloudflare dashboard](https://dash.cloudflare.com/) → account **lsand-work** (ID `92fb0913f0524559152da6b3817bfd5f`).
+2. **Workers & Pages** → **digiwhiteboard**.
+3. **Previews** (under production service) → select **`cursor-team-engagement-lms-transform-0c8d`**  
+   Direct link: [Preview settings](https://dash.cloudflare.com/?to=/92fb0913f0524559152da6b3817bfd5f/workers/services/view/digiwhiteboard/production/previews/cursor-team-engagement-lms-transform-0c8d).
+4. **Settings** → **Variables and Secrets** (or **Secrets** tab on the Preview deployment).
+5. For each name in the table above: **Add** → **Secret** → name exactly as listed → paste value from your existing production Worker secret store (dashboard **Production** → **Settings** → **Variables and Secrets** shows names only on the left; use **Edit** there to copy values on a trusted machine — never into chat).
+6. **Save** / deploy. Workers Builds may need a minute; the Preview URL in the PR comment should reflect the latest commit.
+
+Copy production values on a trusted machine; never commit `.env` files with secrets.
+
+## Wrangler CLI (trusted machine + API token)
+
+List secret **names** already on this branch Preview:
+
+```bash
+npx wrangler preview secret list --name cursor-team-engagement-lms-transform-0c8d
+```
+
+Branch-only bulk upload (gitignored local file):
 
 ```bash
 npx wrangler preview secret bulk .env.preview-secrets --name cursor-team-engagement-lms-transform-0c8d
 ```
 
-`.env.preview-secrets` is a local file (gitignored) containing `KEY=value` lines — mirror production secret **names** from `.env.example`.
+## Pre-flight gate (no owner password)
 
-List configured secret names (not values):
-
-```bash
-npx wrangler preview base-config secret list
-npx wrangler preview secret list --name cursor-team-engagement-lms-transform-0c8d
-```
-
-## Pre-flight (no owner password)
-
-After bindings are set and Workers Builds redeploys the Preview:
+Point probes at the **current** Preview host from the PR comment:
 
 ```bash
-curl -sS "https://<preview-host>/api/admin/login/readiness"
-# expect: "ok": true, "loginReady": true
-
-curl -sS -X POST "https://<preview-host>/api/admin/login" \
-  -H 'content-type: application/json' \
-  -d '{"username":"notauser","password":"wrong"}'
-# expect: HTTP 401 (not 503)
+export TRAINING_LMS_ACCEPTANCE_BASE_URL="https://<deployment-id>-digiwhiteboard.lsand-work.workers.dev"
+node scripts/probe-admin-login-readiness.mjs   # exit 0 required
 ```
 
-Preview URL for PR #453 is posted on the pull request by the Cloudflare GitHub app (version-specific `*.workers.dev` hostname).
+| Check | Pass |
+| --- | --- |
+| `GET /admin/login` | 200 |
+| `GET /api/admin/login/readiness` | `"loginReady": true`, all `bindings.*` true |
+| `POST /api/admin/login` bogus creds | **401**, not 503 |
+| `GET /api/admin/training-lms?view=manage` (no cookie) | **401** |
+
+Only after all pass: owner sign-in on Preview for CDP / §25 / §26 acceptance.
 
 ## References
 
 - [Workers Previews — configuration](https://developers.cloudflare.com/workers/previews/configuration/)
 - [Wrangler `preview secret`](https://developers.cloudflare.com/workers/wrangler/commands/#preview-secret-put)
-- Repo: `wrangler.jsonc` `previews` block (`ENVIRONMENT=preview`, browser automation disabled)
+- Repo: `wrangler.jsonc` `previews` block (`ENVIRONMENT=preview`)
