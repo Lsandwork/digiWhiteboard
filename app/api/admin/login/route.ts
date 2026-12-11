@@ -14,6 +14,7 @@ import {
 } from "@/lib/admin/session";
 import { touchAdminUserLogin } from "@/lib/admin/users";
 import { recordTeamOnShiftLogin } from "@/lib/ops-command-center/team-on-shift";
+import { getAdminAuthReadiness } from "@/lib/admin/auth-readiness";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -47,6 +48,22 @@ export async function POST(request: Request) {
 
     if (!username || !password) {
       return NextResponse.json({ error: "Invalid username or password." }, { status: 401 });
+    }
+
+    if (process.env.ENVIRONMENT === "preview") {
+      const readiness = getAdminAuthReadiness();
+      if (!readiness.loginReady) {
+        console.error("[admin.login] preview auth bindings incomplete", readiness);
+        return NextResponse.json(
+          {
+            error:
+              "Preview sign-in is not configured yet. Required Worker Preview secrets are missing (see workers-preview-auth runbook).",
+            code: "preview_auth_not_configured",
+            readiness
+          },
+          { status: 503 }
+        );
+      }
     }
 
     const auth = await verifyAdminCredentials(username, password);

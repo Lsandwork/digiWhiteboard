@@ -1,8 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
+import { isConfiguredUrl, isServiceSupabaseConfigured } from "@/lib/supabase/configured";
 
-function isConfigured(value: string | undefined, placeholder: string): value is string {
-  return Boolean(value && value !== placeholder && /^https?:\/\//.test(value));
-}
+export { isServiceSupabaseConfigured } from "@/lib/supabase/configured";
 
 /** Interactive admin/staff routes. Abort hung REST so Cloudflare never serves a 522 HTML page. */
 export const SERVICE_SUPABASE_TIMEOUT_MS = 8_000;
@@ -49,11 +48,10 @@ export function getServiceSupabase(options: ServiceSupabaseOptions = {}) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (
-    !isConfigured(url, "PASTE_SUPABASE_PROJECT_URL_HERE") ||
-    !serviceKey ||
-    serviceKey === "PASTE_SUPABASE_SERVICE_ROLE_KEY_HERE"
-  ) {
+  if (!isServiceSupabaseConfigured()) {
+    throw new Error("Supabase server environment variables are not configured.");
+  }
+  if (!url || !serviceKey) {
     throw new Error("Supabase server environment variables are not configured.");
   }
 

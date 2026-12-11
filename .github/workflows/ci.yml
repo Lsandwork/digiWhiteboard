@@ -59,6 +59,7 @@ jobs:
       - name: Demo auth gates and Sentry redaction
         run: |
           npm run test:security-auth-gates
+          npm run test:admin-login-readiness
           npm run test:sentry-scrub
           npm run test:executive-assistant
 
