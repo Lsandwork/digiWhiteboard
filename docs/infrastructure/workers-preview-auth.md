@@ -6,7 +6,18 @@ Production `fitdog.ruffops.com` uses Cloudflare Worker **variables and secrets**
 
 Runtime inventory (booleans only): `GET /api/admin/login/readiness` on the Preview hostname.
 
-## PR #453 branch Preview (current)
+## PR #454 branch Preview (My Shift V2 — current)
+
+| Field | Value |
+| --- | --- |
+| Preview name | `cursor-my-shift-v2-05d4` |
+| Intended git commit | Head of `cursor/my-shift-v2-05d4` (see [PR #454](https://github.com/Lsandwork/digiWhiteboard/pull/454) Cloudflare bot comment) |
+| Example deployment host | `https://86f4cd7c-digiwhiteboard.lsand-work.workers.dev` (rotates per Workers Builds deploy) |
+| Dashboard deep link | [digiwhiteboard → this Preview](https://dash.cloudflare.com/?to=/92fb0913f0524559152da6b3817bfd5f/workers/services/view/digiwhiteboard/production/previews/cursor-my-shift-v2-05d4) |
+
+Attach the four auth secret **names** to **this** branch Preview (not only #453). Until `probe-admin-login-readiness.mjs` exits **0**, do not run CDP My Shift acceptance on the preview host.
+
+## PR #453 branch Preview (Team Engagement LMS)
 
 | Field | Value |
 | --- | --- |
@@ -14,7 +25,7 @@ Runtime inventory (booleans only): `GET /api/admin/login/readiness` on the Previ
 | Intended git commit | Head of `cursor/team-engagement-lms-transform-0c8d` (see Cloudflare PR table) |
 | Dashboard deep link | [digiwhiteboard → this Preview](https://dash.cloudflare.com/?to=/92fb0913f0524559152da6b3817bfd5f/workers/services/view/digiwhiteboard/production/previews/cursor-team-engagement-lms-transform-0c8d) |
 
-The `*.workers.dev` hostname **changes per deployment**; always use the Preview link on [PR #453](https://github.com/Lsandwork/digiWhiteboard/pull/453) (Cloudflare bot comment).
+The `*.workers.dev` hostname **changes per deployment**; always use the Preview link on the active PR (Cloudflare bot comment).
 
 ## Required bindings (names only)
 
