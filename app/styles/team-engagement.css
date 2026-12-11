@@ -1,5 +1,11 @@
 /* RuffOps Manage Team Engagement — hand-authored design primitives */
 :root {
+  /* Training LMS engagement pack tokens (scoped extensions; global TE shell unchanged) */
+  --eg-blue: #006dcc;
+  --eg-navy: #10213d;
+  --eg-border: #dbe4ee;
+  --eg-bg: #f5f8fc;
+  --eg-muted: #52647a;
   --ro-blue: #0492C2; --ro-blue-dark: #08749A; --ro-navy: #173247;
   --ro-orange: #E97832; --ro-orange-soft: #FFF3E9; --ro-blue-soft: #F2F8FB;
   --ro-blue-border: #C9E4EF; --ro-text: #243746; --ro-muted: #6C7F8C;
