@@ -11,6 +11,10 @@ import {
   emptyOpsCommandCenterSnapshot,
   myShiftSnapshotLooksIncomplete
 } from "@/lib/ops-command-center/snapshot-empty";
+import {
+  myShiftHasRenderableLiveData,
+  myShiftNeedsBackgroundMedicationSync
+} from "@/lib/ops-command-center/my-shift-client";
 import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
 import type { OpsWorkItem } from "@/lib/ops-command-center/adapters/staff-ops-feed";
 import type { OpsDog } from "@/lib/ops-command-center/types";
@@ -95,11 +99,21 @@ export function OpsCommandCenterPanel({
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [logBusy, setLogBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [careSyncing, setCareSyncing] = useState(false);
+  const medAutoSyncAttemptKey = useRef<string | null>(null);
   const { showToast } = useToast();
 
   const load = useCallback(async () => {
+    const hadRenderable =
+      dataRef.current &&
+      myShiftHasRenderableLiveData(dataRef.current) &&
+      Boolean(dataRef.current.greetingName);
+    if (!hadRenderable) setLoading(true);
+    else setRefreshing(true);
+
     const controller = new AbortController();
-    const fetchAbortMs = mode === "my_shift" ? 65_000 : 8_000;
+    const fetchAbortMs = mode === "my_shift" ? 12_000 : 8_000;
     const timeout = window.setTimeout(() => controller.abort(), fetchAbortMs);
     try {
       const res = await fetch("/api/admin/ops-command-center", {
@@ -125,7 +139,6 @@ export function OpsCommandCenterPanel({
         }
         setData(body);
         setPollMs(body.pending ? 15_000 : body.stale ? 90_000 : 60_000);
-        setLoading(Boolean(body.pending));
         return;
       }
       if (!res.ok) {
@@ -140,9 +153,38 @@ export function OpsCommandCenterPanel({
       setPollMs((current) => Math.min(Math.max(current, 30_000) * 2, 120_000));
     } finally {
       window.clearTimeout(timeout);
-      if (!dataRef.current?.pending) setLoading(false);
+      setLoading(false);
+      setRefreshing(false);
     }
   }, [cacheKey, mode]);
+
+  useEffect(() => {
+    if (mode !== "my_shift") return;
+    if (!myShiftNeedsBackgroundMedicationSync(data.carePanels)) return;
+    const med = data.carePanels?.medications;
+    const attemptKey = `${med?.sync?.lastSyncAt ?? ""}|${med?.source ?? ""}`;
+    if (medAutoSyncAttemptKey.current === attemptKey) return;
+    medAutoSyncAttemptKey.current = attemptKey;
+    let cancelled = false;
+    void (async () => {
+      setCareSyncing(true);
+      try {
+        const res = await fetch("/api/admin/my-shift/tl-medication-sync", {
+          method: "POST",
+          cache: "no-store"
+        });
+        if (!res.ok || cancelled) return;
+        await load();
+      } catch {
+        // Keep fast snapshot visible; user can Refresh.
+      } finally {
+        if (!cancelled) setCareSyncing(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, data.carePanels?.medications?.sync?.lastSyncAt, data.carePanels?.medications?.source, load]);
 
   useEffect(() => {
     const boot = window.setTimeout(() => void load(), 0);
@@ -274,6 +316,8 @@ export function OpsCommandCenterPanel({
       <MyShiftDashboard
         data={data}
         loading={loading}
+        refreshing={refreshing}
+        careSyncing={careSyncing}
         logBusy={logBusy}
         onNavigate={onNavigate}
         onRefresh={() => void load()}

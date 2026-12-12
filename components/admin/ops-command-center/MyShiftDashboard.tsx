@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Building2, CheckCircle2, Clock, UserRound } from "lucide-react";
 import { BulkShiftLogComposer } from "@/components/admin/BulkShiftLogComposer";
 import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
-import { myShiftSnapshotLooksIncomplete } from "@/lib/ops-command-center/snapshot-empty";
+import { myShiftShowGlobalSkeleton } from "@/lib/ops-command-center/my-shift-client";
 import type { OpsWorkItem } from "@/lib/ops-command-center/adapters/staff-ops-feed";
 import type { WorkItemAction } from "@/lib/ops-command-center/work-item-actions";
 import { MY_SHIFT_ASSETS, myShiftPortraitForName } from "@/lib/ops-command-center/my-shift-assets";
@@ -253,6 +253,8 @@ function KpiGlyph({ name }: { name: "dogs" | "boarding" | "taxi" | "classes" | "
 export function MyShiftDashboard({
   data,
   loading,
+  refreshing,
+  careSyncing,
   logBusy,
   busyItemId,
   onNavigate,
@@ -263,6 +265,8 @@ export function MyShiftDashboard({
 }: {
   data: OpsCommandCenterSnapshot;
   loading: boolean;
+  refreshing?: boolean;
+  careSyncing?: boolean;
   logBusy: boolean;
   busyItemId?: string | null;
   onNavigate?: (tab: string) => void;
@@ -325,7 +329,8 @@ export function MyShiftDashboard({
 
   const care = data.carePanels;
   const glance = care.atAGlance;
-  const livePending = loading || myShiftSnapshotLooksIncomplete(data);
+  const showSkeleton = myShiftShowGlobalSkeleton(data, loading);
+  const busyRefresh = Boolean(refreshing || careSyncing);
   const quickActions = data.quickActions ?? [];
   const quickIcons: Record<MyShiftQuickActionId, string> = {
     log_care: MY_SHIFT_ASSETS.quickV2.logCare,
@@ -342,7 +347,7 @@ export function MyShiftDashboard({
       key: "dogs",
       glyph: "dogs" as const,
       label: "Dogs Onsite",
-      value: livePending ? null : (pulse?.dogsToday ?? data.shiftSummary.dogsOnFloor),
+      value: showSkeleton ? null : (pulse?.dogsToday ?? data.shiftSummary.dogsOnFloor),
       tone: "blue",
       spark: MY_SHIFT_ASSETS.sparkline.blue,
       tab: "ops_command_center"
@@ -351,7 +356,7 @@ export function MyShiftDashboard({
       key: "boarding",
       glyph: "boarding" as const,
       label: "Overnight Stays",
-      value: livePending ? null : (pulse?.boardingStays ?? 0),
+      value: showSkeleton ? null : (pulse?.boardingStays ?? 0),
       tone: "purple",
       spark: MY_SHIFT_ASSETS.sparkline.purple,
       tab: "ops_command_center"
@@ -360,7 +365,7 @@ export function MyShiftDashboard({
       key: "taxi",
       glyph: "taxi" as const,
       label: "Taxi Runs Active",
-      value: livePending ? null : (pulse?.taxiRuns ?? 0),
+      value: showSkeleton ? null : (pulse?.taxiRuns ?? 0),
       tone: "green",
       spark: MY_SHIFT_ASSETS.sparkline.green,
       tab: tools.has("route_generator") ? "route_generator" : "ops_command_center"
@@ -369,7 +374,7 @@ export function MyShiftDashboard({
       key: "classes",
       glyph: "classes" as const,
       label: "Classes Today",
-      value: livePending ? null : (pulse?.classesToday ?? 0),
+      value: showSkeleton ? null : (pulse?.classesToday ?? 0),
       tone: "orange",
       spark: MY_SHIFT_ASSETS.sparkline.orange,
       tab: tools.has("trainer_ops") ? "trainer_ops" : "ops_command_center"
@@ -378,7 +383,7 @@ export function MyShiftDashboard({
       key: "grooming",
       glyph: "grooming" as const,
       label: "Grooming Appts",
-      value: livePending ? null : (pulse?.groomingAppts ?? data.liveCounts.grooming ?? 0),
+      value: showSkeleton ? null : (pulse?.groomingAppts ?? data.liveCounts.grooming ?? 0),
       tone: "cyan",
       spark: MY_SHIFT_ASSETS.sparkline.cyan,
       tab: "grooming_push"
@@ -419,7 +424,7 @@ export function MyShiftDashboard({
             </div>
           </div>
           <button type="button" className="myshift-link myshift-refresh" onClick={onRefresh} disabled={loading}>
-            {loading ? "Updating…" : "Refresh"}
+            {busyRefresh ? "Updating…" : "Refresh"}
           </button>
         </div>
       </header>
@@ -610,7 +615,7 @@ export function MyShiftDashboard({
                 </button>
               ) : null}
             </div>
-          ) : livePending ? (
+          ) : showSkeleton ? (
             <p className="myshift-empty">Loading team roster…</p>
           ) : (
             <p className="myshift-empty">No one has signed in to RuffOps yet today. The list updates as staff log in.</p>
@@ -629,6 +634,11 @@ export function MyShiftDashboard({
               View All →
             </button>
           </div>
+          {careSyncing ? (
+            <p className="myshift-sub myshift-care-sync" role="status">
+              Syncing medications from Gingr…
+            </p>
+          ) : null}
           {care.medications.message ? (
             <p
               className={`myshift-care-note${care.medications.source === "stale" ? " myshift-care-note--stale" : ""}`}
@@ -792,7 +802,7 @@ export function MyShiftDashboard({
                 ) : null}
               </details>
             ))
-          ) : livePending ? (
+          ) : showSkeleton ? (
             <p className="myshift-empty">Loading alerts…</p>
           ) : (
             <p className="myshift-empty">No active issues right now.</p>

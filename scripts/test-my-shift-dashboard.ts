@@ -10,6 +10,10 @@ const css = readFileSync(join(process.cwd(), "lib/theme/my-shift.css"), "utf8");
 const layout = readFileSync(join(process.cwd(), "app/layout.tsx"), "utf8");
 
 assert.match(panel, /MyShiftDashboard/);
+assert.match(panel, /12_000/);
+assert.match(panel, /myShiftNeedsBackgroundMedicationSync/);
+assert.match(dash, /myShiftShowGlobalSkeleton/);
+assert.doesNotMatch(snapshot, /ensureAwaitedTlMedicationSyncForMyShiftSnapshot/);
 assert.match(dash, /Dogs Onsite/);
 assert.match(dash, /Overnight Stays/);
 assert.match(dash, /Taxi Runs Active/);
