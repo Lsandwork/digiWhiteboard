@@ -787,6 +787,15 @@
   line-height: 1.35;
 }
 
+.myshift-care-note--stale {
+  color: #ff6b35;
+  font-weight: 600;
+  background: rgba(255, 107, 53, 0.12);
+  border: 1px solid rgba(255, 107, 53, 0.35);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
 .myshift-care-list {
   list-style: none;
   margin: 0;

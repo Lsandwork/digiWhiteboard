@@ -121,7 +121,12 @@ function severityMark(severity: string) {
 
 function careSyncFootnote(lastSyncAt: string | null | undefined, source: string) {
   if (!lastSyncAt) return null;
-  const stale = source === "stale" || source === "error";
+  const at = new Date(lastSyncAt).getTime();
+  const ageMs = Number.isFinite(at) ? Date.now() - at : null;
+  const stale =
+    source === "stale" ||
+    source === "error" ||
+    (ageMs !== null && ageMs > 24 * 60 * 60 * 1000);
   return `Last sync ${relativeFrom(lastSyncAt)}${stale ? " (stale)" : ""}`;
 }
 
@@ -614,7 +619,14 @@ export function MyShiftDashboard({
               View All →
             </button>
           </div>
-          {care.medications.message ? <p className="myshift-care-note">{care.medications.message}</p> : null}
+          {care.medications.message ? (
+            <p
+              className={`myshift-care-note${care.medications.source === "stale" ? " myshift-care-note--stale" : ""}`}
+              role={care.medications.source === "stale" ? "status" : undefined}
+            >
+              {care.medications.message}
+            </p>
+          ) : null}
           {care.medications.rows.length ? (
             <ul className="myshift-care-list">
               {care.medications.rows.map((row) => (

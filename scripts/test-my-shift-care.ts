@@ -113,6 +113,24 @@ assert.equal(panels.feedings.rows.length, 1);
 assert.equal(panels.feedings.rows[0]?.foodQtyInstructions, "1 cup AM");
 assert.equal(panels.atAGlance.checkIns, 3);
 
+const staleMedBoard = {
+  ...tlBoard,
+  meta: {
+    ...tlBoard.meta,
+    medicationsHealth: "ok",
+    isStale: false,
+    lastSuccessfulSyncAt: "2026-11-25T05:58:16.291Z"
+  },
+  generatedAt: "2026-11-25T06:00:00.000Z"
+} as TlDigiBoardSnapshot;
+const staleMeds = buildMyShiftCarePanels({
+  tlBoard: staleMedBoard,
+  liveFloor: floor,
+  now: new Date("2026-12-12T12:00:00.000Z")
+});
+assert.equal(staleMeds.medications.source, "stale");
+assert.match(staleMeds.medications.message ?? "", /over 24 hours/i);
+
 const blockedFloor = { ...floor, error: "GINGR_API_KEY is not configured on this environment." };
 const blocked = buildMyShiftCarePanels({ tlBoard, liveFloor: blockedFloor });
 assert.equal(blocked.allergies.rows.length, 0);

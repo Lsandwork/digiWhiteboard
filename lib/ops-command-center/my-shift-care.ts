@@ -81,6 +81,29 @@ export type MyShiftCarePanels = {
 
 const GINGR_CONFIG_ERROR = /gingr_api_key|not configured on this environment/i;
 const GINGR_RATE_LIMIT = /rate limit/i;
+/** TL medication snapshot older than this is surfaced as stale in My Shift care panel. */
+export const MY_SHIFT_MED_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+function careSyncAgeMs(lastSyncAt: string | null, now: Date): number | null {
+  if (!lastSyncAt) return null;
+  const at = new Date(lastSyncAt).getTime();
+  if (Number.isNaN(at)) return null;
+  return now.getTime() - at;
+}
+
+function formatPacificSyncStamp(iso: string | null): string {
+  if (!iso) return "unknown time";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  }).format(at);
+}
 
 export function isGingrFloorConfigError(message: string | null | undefined): boolean {
   return Boolean(message && GINGR_CONFIG_ERROR.test(message));
@@ -248,8 +271,10 @@ export function buildMyShiftCarePanels(input: {
 }): MyShiftCarePanels {
   const now = input.now ?? new Date();
   const meta = input.tlBoard?.meta;
+  const medSyncAt = meta?.lastSuccessfulSyncAt ?? input.tlBoard?.generatedAt ?? null;
+  const medAgeMs = careSyncAgeMs(medSyncAt, now);
   const medHealth = meta?.medicationsHealth ?? "unevaluated";
-  const medSource: MyShiftCareSource =
+  let medSource: MyShiftCareSource =
     medHealth === "ok"
       ? meta?.isStale
         ? "stale"
@@ -262,11 +287,21 @@ export function buildMyShiftCarePanels(input: {
             ? "stale"
             : "unavailable";
 
+  if (
+    medSource === "ok" &&
+    medAgeMs !== null &&
+    medAgeMs > MY_SHIFT_MED_STALE_AFTER_MS
+  ) {
+    medSource = "stale";
+  }
+
   const medMessage =
     medSource === "error"
       ? meta?.lastError || input.tlBoardLoadError || "Medication sync failed. Retry from Live Ops or TL board."
       : medSource === "stale"
-        ? "Medication list may be out of date. Last Gingr sync is stale."
+        ? medAgeMs !== null && medAgeMs > MY_SHIFT_MED_STALE_AFTER_MS
+          ? `Medication list is stale — last TL board Gingr sync was ${formatPacificSyncStamp(medSyncAt)} (over 24 hours ago). Verify due counts in Live Ops before relying on badges here.`
+          : "Medication list may be out of date. Last Gingr sync is stale."
         : medSource === "unavailable"
           ? "Medication schedule unavailable. Team Lead board snapshot has not loaded yet."
           : null;
@@ -299,7 +334,6 @@ export function buildMyShiftCarePanels(input: {
       ? "No feeding instructions on Gingr reservations for dogs currently on site. Gingr exposes free-text feeding notes only — not an authoritative per-meal schedule API in this integration."
       : null);
 
-  const medSyncAt = meta?.lastSuccessfulSyncAt ?? input.tlBoard?.generatedAt ?? null;
   const floorSyncAt = floor?.syncedAt ?? null;
 
   const dogsOnSite = floor?.onSite.length ?? null;

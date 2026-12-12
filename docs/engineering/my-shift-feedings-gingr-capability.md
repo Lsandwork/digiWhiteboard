@@ -38,3 +38,15 @@ After adding the secret, push a commit on `cursor/my-shift-v2-05d4` so Workers B
 - Live floor mapper: `mapFloorDog` reads feeding-related keys from Gingr reservation warnings/notes.
 - Staff live board allowlist tests reference `feeding_notes` on Gingr-shaped records (`scripts/test-staff-live-board-allowlist.ts`).
 - No `feeding` schedule builder exists under `lib/tl-digi-board/` (medication windows only).
+
+### Preview `7dc7e74d` (`366b85cb`, 2026-12-12 PT)
+
+Authenticated acceptance snapshot with **`liveFloor.error: null`**, **`onSite: 37`**, **`allergies.rows: 11`**, **`feedingInstructionsOnSite: 0`**, **`feedings.rows: 0`**.
+
+| Gingr / data path | Endpoint or table | Feeding text found |
+| --- | --- | --- |
+| Live floor | `POST /api/v1/reservations` (`loadLiveFloor` in `lib/ops-command-center/live-floor.ts`) | **0** on-site dogs with `feedingInstructions` after mapper + deep scan |
+| Animal enrich | `GET /api/v1/animals` (`enrichOnSiteCareFields`, max 8 calls) | **0** |
+| Live board cache | Supabase `live_transition_dogs` | **0** |
+
+**Missing integration:** no read-only consumer for a Gingr **per-meal feeding schedule** or **feeding administration** API (unlike medications via TL board + `get_medication_report_history` in `lib/tl-digi-board/gingr-medication-report.ts`).
