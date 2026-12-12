@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Two My Shift ops snapshot loads — TL med sync is awaited inside the builder when stale.
+ * Two My Shift ops snapshot loads (fast GET). TL Gingr pull is client POST
+ * `/api/admin/my-shift/tl-medication-sync`, not inside the ops snapshot builder.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
