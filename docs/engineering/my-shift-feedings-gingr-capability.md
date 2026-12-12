@@ -5,6 +5,7 @@
 ## What RuffOps already has
 
 - **Live floor sync** (`lib/ops-command-center/live-floor.ts`) pulls Gingr reservation payloads for checked-in dogs (boarding, daycare, training, etc.).
+- **`enrichOnSiteCareFields`** (`lib/ops-command-center/my-shift-floor-enrich.ts`), invoked from `snapshot.ts`, supplements floor dogs from existing `live_transition_dogs` rows (notes, flags, `raw_payload`) and best-effort `getAnimal` when reservation JSON omits feeding text.
 - Reservation records include **free-text** feeding fields on warnings / notes (for example `warnings.feeding`, `notes.feeding_notes`, and normalized live-board `feeding_notes` when present).
 - **Team Lead digi board** medication sync is separate (`lib/tl-digi-board/*`); there is **no** parallel structured “meal schedule” module in TL snapshot today.
 
