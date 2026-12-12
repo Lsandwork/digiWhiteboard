@@ -154,7 +154,7 @@ export function emptyOpsCommandCenterSnapshot(input: {
     tools: toolsForRole(input.roleKey),
     homeDepartment: null,
     departmentHandoff: { department: null, previousName: null, shiftNotes: [], assignOptions: [] },
-    facilityPulse: { dogsToday: 0, boardingStays: 0, taxiRuns: 0, classesToday: 0, groomingAppts: 0 },
+    facilityPulse: { dogsOnSite: 0, dogsToday: 0, boardingStays: 0, taxiRuns: 0, classesToday: 0, groomingAppts: 0 },
     teamOnShift: [],
     teamOnShiftBusinessDate: pacificTodayKey(),
     viewerShiftLogin: { businessDate: pacificTodayKey(), firstLoginAt: null },

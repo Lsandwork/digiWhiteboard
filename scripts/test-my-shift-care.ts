@@ -153,5 +153,19 @@ const emptyFeedOk = buildMyShiftCarePanels({
 assert.ok(emptyFeedOk.feedings.handoff?.href.includes("animalId=a1"));
 assert.match(emptyFeedOk.feedings.message ?? "", /get_feeding_report_history/i);
 assert.equal(panels.atAGlance.bodyChecksSubmitted, 4);
+assert.equal(panels.atAGlance.dogsOnSite, 1);
+
+const dietaryOnlyFloor = {
+  ...floor,
+  onSite: [
+    {
+      ...floor.onSite[0]!,
+      allergies: null,
+      dietaryNotes: "Grain-free kibble only"
+    }
+  ]
+};
+const dietaryOnly = buildMyShiftCarePanels({ tlBoard, liveFloor: dietaryOnlyFloor });
+assert.equal(dietaryOnly.allergies.rows.length, 0);
 
 console.log("test-my-shift-care: ok");

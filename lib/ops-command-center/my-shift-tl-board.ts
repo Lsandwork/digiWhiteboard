@@ -6,6 +6,7 @@ import { TL_GINGR_MEDICATION_SYNC_INTERVAL_MS, TL_GINGR_SYNC_BUDGET_MS } from "@
 import { isTlGingrKeyConfigured } from "@/lib/tl-digi-board/gingr-auth";
 import type { TlDigiBoardSnapshot } from "@/lib/tl-digi-board/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { runInWorkerBackground } from "@/lib/cloudflare/request-background";
 
 /** When TL snapshot is older than this, ops snapshot build awaits Gingr (not fire-and-forget). */
 export const MY_SHIFT_TL_INLINE_REFRESH_AFTER_MS = 60 * 60 * 1000;
@@ -114,4 +115,22 @@ export async function loadTlDigiBoardForMyShift(
   const { loadTlDigiBoardSnapshot } = await import("@/lib/tl-digi-board/server");
   const cached = await loadTlDigiBoardSnapshot(supabase).catch(() => null);
   return cached ? rehydrateTlBoardSnapshot(cached, now) : null;
+}
+
+/**
+ * Non-blocking TL medication pull + Supabase persist (Workers `waitUntil` when available).
+ * Lets previews with `CLOUDFLARE_CRONS_ENABLED=false` refresh meds without blocking the ops snapshot.
+ */
+export async function scheduleTlMedicationSyncInWorkerBackground(
+  supabase: SupabaseClient,
+  options?: { now?: Date }
+): Promise<void> {
+  if (!isTlGingrKeyConfigured()) return;
+  const now = options?.now ?? new Date();
+  const { loadTlDigiBoardSnapshot } = await import("@/lib/tl-digi-board/server");
+  const cached = await loadTlDigiBoardSnapshot(supabase).catch(() => null);
+  if (!shouldAwaitTlMedicationSyncForMyShift(cached, now) && !tlBoardSnapshotNeedsBackgroundSync(cached, now)) {
+    return;
+  }
+  runInWorkerBackground(() => awaitTlDigiBoardMedicationSyncForMyShift());
 }

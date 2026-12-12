@@ -85,6 +85,9 @@ export type OpsCommandCenterSnapshot = {
     additionalServices: GingrAdditionalService[];
   };
   facilityPulse: {
+    /** Checked-in dogs on the floor right now (live Gingr floor sync). */
+    dogsOnSite: number;
+    /** Arrivals + on-site + departed today (facility throughput, not the Dogs Onsite KPI). */
     dogsToday: number;
     boardingStays: number;
     taxiRuns: number;

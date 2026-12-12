@@ -13,6 +13,8 @@ assert.match(panel, /MyShiftDashboard/);
 assert.match(panel, /12_000/);
 assert.match(panel, /myShiftNeedsBackgroundMedicationSync/);
 assert.match(dash, /myShiftShowGlobalSkeleton/);
+assert.match(dash, /dogsOnSite/);
+assert.doesNotMatch(dash, /sparkline/);
 assert.doesNotMatch(snapshot, /ensureAwaitedTlMedicationSyncForMyShiftSnapshot/);
 assert.match(dash, /Dogs Onsite/);
 assert.match(dash, /Overnight Stays/);

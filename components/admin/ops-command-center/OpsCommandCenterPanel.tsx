@@ -104,7 +104,7 @@ export function OpsCommandCenterPanel({
   const medAutoSyncAttemptKey = useRef<string | null>(null);
   const { showToast } = useToast();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (options?: { refresh?: boolean }) => {
     const hadRenderable =
       dataRef.current &&
       myShiftHasRenderableLiveData(dataRef.current) &&
@@ -116,7 +116,8 @@ export function OpsCommandCenterPanel({
     const fetchAbortMs = mode === "my_shift" ? 12_000 : 8_000;
     const timeout = window.setTimeout(() => controller.abort(), fetchAbortMs);
     try {
-      const res = await fetch("/api/admin/ops-command-center", {
+      const refreshQs = options?.refresh ? "?refresh=1" : "";
+      const res = await fetch(`/api/admin/ops-command-center${refreshQs}`, {
         cache: "no-store",
         signal: controller.signal
       });
@@ -174,7 +175,7 @@ export function OpsCommandCenterPanel({
           cache: "no-store"
         });
         if (!res.ok || cancelled) return;
-        await load();
+        await load({ refresh: true });
       } catch {
         // Keep fast snapshot visible; user can Refresh.
       } finally {

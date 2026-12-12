@@ -12,6 +12,7 @@ import {
 } from "@/lib/admin/permissions";
 import { isAdminRequest, unauthorizedAdminResponse } from "@/lib/admin/api-auth";
 import { loadOpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot";
+import { scheduleTlMedicationSyncInWorkerBackground } from "@/lib/ops-command-center/my-shift-tl-board";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { loadCommandCenterView } from "@/lib/ops-command-center/action-queue";
 import { searchOpsDogs } from "@/lib/ops-command-center/dogs";
@@ -125,6 +126,7 @@ export async function GET(request: Request) {
       2_000,
       null
     );
+    const forceRefresh = url.searchParams.get("refresh") === "1";
     const snapshot = await loadOpsCommandCenterSnapshot({
       adminUserId: gate.session.adminUserId,
       email: gate.session.email,
@@ -132,8 +134,10 @@ export async function GET(request: Request) {
       displayName: personName,
       roleKey,
       roleLabel: ROLE_LABELS[roleKey] || gate.access.displayLabel || "Staff",
-      access: gate.access
+      access: gate.access,
+      forceRefresh
     });
+    void scheduleTlMedicationSyncInWorkerBackground(getServiceSupabase({ timeoutMs: 4_000 })).catch(() => {});
     return NextResponse.json(snapshot);
   } catch (error) {
     return NextResponse.json(

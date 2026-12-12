@@ -194,9 +194,10 @@ function dedupeMedicationRows(rows: TlBoardMedicationRow[]): TlBoardMedicationRo
 
 function allergyCategory(allergy: string): string | null {
   const lower = allergy.toLowerCase();
-  if (/chicken|beef|grain|dairy|protein|food|oat/i.test(lower)) return "Food";
-  if (/pollen|grass|environment|dust/.test(lower)) return "Environmental";
-  return "Sensitivity";
+  if (/chicken|beef|grain|dairy|protein|food|oat|peanut|soy|wheat|fish|lamb|pork|egg/i.test(lower)) return "Food";
+  if (/pollen|grass|environment|dust|mite|mold/.test(lower)) return "Environmental";
+  if (/flea|shampoo|detergent|latex|medicine|drug|antibiotic/.test(lower)) return "Medication / contact";
+  return null;
 }
 
 function floorCareSource(floor: LiveFloor | null): MyShiftCareSource {
@@ -252,8 +253,7 @@ function buildAllergyRows(floor: LiveFloor | null): MyShiftAllergyRow[] {
   if (!floor?.onSite?.length || floor.error) return [];
   const rows: MyShiftAllergyRow[] = [];
   for (const dog of floor.onSite) {
-    if (!dog.allergies && !dog.dietaryNotes) continue;
-    const documented = dog.allergies ?? dog.dietaryNotes;
+    const documented = dog.allergies;
     if (!documented) continue;
     rows.push({
       id: `${dog.reservationId}:allergy`,
@@ -335,18 +335,29 @@ export function buildMyShiftCarePanels(input: {
     medSource = "stale";
   }
 
+  const medSyncDayPt = medSyncAt ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(medSyncAt)) : null;
+  const todayPt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(now);
+  if (
+    medSyncDayPt === todayPt &&
+    medHealth === "ok" &&
+    medAgeMs !== null &&
+    medAgeMs <= MY_SHIFT_MED_STALE_AFTER_MS
+  ) {
+    medSource = "ok";
+  }
+
   const medAttemptAt = meta?.lastAttemptAt ?? null;
   const medMessage =
     medSource === "error"
       ? meta?.lastError || input.tlBoardLoadError || "Medication sync failed. Retry from Live Ops or TL board."
-      : medSource === "stale"
+        : medSource === "stale"
         ? medAgeMs !== null && medAgeMs > MY_SHIFT_MED_STALE_AFTER_MS
-          ? `Medication list is stale — last TL board Gingr sync was ${formatPacificSyncStamp(medSyncAt)} (over 24 hours ago).${
+          ? `Medication list is stale — last Gingr sync was ${formatPacificSyncStamp(medSyncAt)} (over 24 hours ago).${
               medAttemptAt && medAttemptAt !== medSyncAt
                 ? ` Last sync attempt ${formatPacificSyncStamp(medAttemptAt)}.`
                 : ""
-            } Verify due counts in Live Ops before relying on badges here.`
-          : "Medication list may be out of date. Last Gingr sync is stale."
+            } Confirm due counts in Gingr or on the Team Lead board if unsure.`
+          : "Medication list may be out of date. Gingr sync is catching up — refresh in a moment."
         : medSource === "unavailable"
           ? "Medication schedule unavailable. Team Lead board snapshot has not loaded yet."
           : null;
@@ -378,7 +389,7 @@ export function buildMyShiftCarePanels(input: {
     floorSyncMessage(floor, "Feeding") ??
     (feedingSource === "ok" && !feedingRows.length
       ? capabilityGap ??
-        "No feeding instructions on Gingr reservations for dogs currently on site. Gingr Partner API exposes free-text notes only when present on reservation/animal payloads — not per-meal schedules or verified completion."
+        "No feeding instructions on file for dogs currently checked in. Record meals in Gingr Feeding Report when instructions are not on the reservation."
       : null);
 
   const handoffDog = floor?.onSite?.[0];

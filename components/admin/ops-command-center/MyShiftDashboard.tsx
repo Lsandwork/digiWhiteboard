@@ -5,6 +5,7 @@ import { Building2, CheckCircle2, Clock, UserRound } from "lucide-react";
 import { BulkShiftLogComposer } from "@/components/admin/BulkShiftLogComposer";
 import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
 import { myShiftShowGlobalSkeleton } from "@/lib/ops-command-center/my-shift-client";
+import { myShiftShowsAdminDiagnostics, staffCarePanelMessage } from "@/lib/ops-command-center/my-shift-staff-copy";
 import type { OpsWorkItem } from "@/lib/ops-command-center/adapters/staff-ops-feed";
 import type { WorkItemAction } from "@/lib/ops-command-center/work-item-actions";
 import { MY_SHIFT_ASSETS, myShiftPortraitForName } from "@/lib/ops-command-center/my-shift-assets";
@@ -331,6 +332,8 @@ export function MyShiftDashboard({
   const glance = care.atAGlance;
   const showSkeleton = myShiftShowGlobalSkeleton(data, loading);
   const busyRefresh = Boolean(refreshing || careSyncing);
+  const adminDiagnostics = myShiftShowsAdminDiagnostics(data.roleKey);
+  const careMsg = (message: string | null | undefined) => staffCarePanelMessage(message, data.roleKey);
   const quickActions = data.quickActions ?? [];
   const quickIcons: Record<MyShiftQuickActionId, string> = {
     log_care: MY_SHIFT_ASSETS.quickV2.logCare,
@@ -347,9 +350,10 @@ export function MyShiftDashboard({
       key: "dogs",
       glyph: "dogs" as const,
       label: "Dogs Onsite",
-      value: showSkeleton ? null : (pulse?.dogsToday ?? data.shiftSummary.dogsOnFloor),
+      value: showSkeleton
+        ? null
+        : (glance?.dogsOnSite ?? pulse?.dogsOnSite ?? data.liveFloor?.onSite?.length ?? data.shiftSummary.dogsOnFloor),
       tone: "blue",
-      spark: MY_SHIFT_ASSETS.sparkline.blue,
       tab: "ops_command_center"
     },
     {
@@ -358,7 +362,6 @@ export function MyShiftDashboard({
       label: "Overnight Stays",
       value: showSkeleton ? null : (pulse?.boardingStays ?? 0),
       tone: "purple",
-      spark: MY_SHIFT_ASSETS.sparkline.purple,
       tab: "ops_command_center"
     },
     {
@@ -367,7 +370,6 @@ export function MyShiftDashboard({
       label: "Taxi Runs Active",
       value: showSkeleton ? null : (pulse?.taxiRuns ?? 0),
       tone: "green",
-      spark: MY_SHIFT_ASSETS.sparkline.green,
       tab: tools.has("route_generator") ? "route_generator" : "ops_command_center"
     },
     {
@@ -376,7 +378,6 @@ export function MyShiftDashboard({
       label: "Classes Today",
       value: showSkeleton ? null : (pulse?.classesToday ?? 0),
       tone: "orange",
-      spark: MY_SHIFT_ASSETS.sparkline.orange,
       tab: tools.has("trainer_ops") ? "trainer_ops" : "ops_command_center"
     },
     {
@@ -385,7 +386,6 @@ export function MyShiftDashboard({
       label: "Grooming Appts",
       value: showSkeleton ? null : (pulse?.groomingAppts ?? data.liveCounts.grooming ?? 0),
       tone: "cyan",
-      spark: MY_SHIFT_ASSETS.sparkline.cyan,
       tab: "grooming_push"
     }
   ];
@@ -445,7 +445,6 @@ export function MyShiftDashboard({
               <div className="value">{kpi.value === null ? "—" : kpi.value}</div>
             </div>
             <div className="label">{kpi.label}</div>
-            <img className="spark" src={kpi.spark} alt="" aria-hidden />
           </button>
         ))}
       </div>
@@ -644,7 +643,7 @@ export function MyShiftDashboard({
               className={`myshift-care-note${care.medications.source === "stale" ? " myshift-care-note--stale" : ""}`}
               role={care.medications.source === "stale" ? "status" : undefined}
             >
-              {care.medications.message}
+              {careMsg(care.medications.message)}
             </p>
           ) : null}
           {care.medications.rows.length ? (
@@ -674,7 +673,7 @@ export function MyShiftDashboard({
                 : "Medication schedule unavailable."}
             </p>
           )}
-          {careSyncFootnote(care.medications.sync, care.medications.source) ? (
+          {adminDiagnostics && careSyncFootnote(care.medications.sync, care.medications.source) ? (
             <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.medications.sync, care.medications.source)}</p>
           ) : null}
         </section>
@@ -686,7 +685,9 @@ export function MyShiftDashboard({
               Dogs: Allergies &amp; Sensitivities ({care.allergies.total})
             </h3>
           </div>
-          {care.allergies.message ? <p className="myshift-care-note">{care.allergies.message}</p> : null}
+          {care.allergies.message ? (
+            <p className="myshift-care-note">{careMsg(care.allergies.message)}</p>
+          ) : null}
           {care.allergies.rows.length ? (
             <ul className="myshift-care-list myshift-care-list--rich">
               {care.allergies.rows.map((row) => {
@@ -714,7 +715,7 @@ export function MyShiftDashboard({
           ) : (
             <p className="myshift-empty">Allergy data unavailable until Gingr floor sync succeeds.</p>
           )}
-          {careSyncFootnote(care.allergies.sync, care.allergies.source) ? (
+          {adminDiagnostics && careSyncFootnote(care.allergies.sync, care.allergies.source) ? (
             <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.allergies.sync, care.allergies.source)}</p>
           ) : null}
         </section>
@@ -727,7 +728,7 @@ export function MyShiftDashboard({
             </h3>
           </div>
           {care.feedings.message && !care.feedings.rows.length ? (
-            <p className="myshift-care-note">{care.feedings.message}</p>
+            <p className="myshift-care-note">{careMsg(care.feedings.message)}</p>
           ) : null}
           {care.feedings.handoff && !care.feedings.rows.length ? (
             <p className="myshift-sub" style={{ marginBottom: 8 }}>
@@ -763,7 +764,14 @@ export function MyShiftDashboard({
               No feeding instructions on Gingr reservations for dogs currently on site.
             </p>
           ) : null}
-          {careSyncFootnote(care.feedings.sync, care.feedings.source) ? (
+          {adminDiagnostics && care.feedings.gingrCapability ? (
+            <p className="myshift-sub myshift-care-sync" data-testid="my-shift-feedings-admin-capability">
+              Feeding API probes (admin): scheduledMealsSupported=
+              {care.feedings.gingrCapability.scheduledMealsSupported ? "true" : "false"}
+              {care.feedings.gingrCapability.endpoints.map((e) => ` · ${e.name} ${e.httpStatus ?? "n/a"}`).join("")}
+            </p>
+          ) : null}
+          {adminDiagnostics && careSyncFootnote(care.feedings.sync, care.feedings.source) ? (
             <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.feedings.sync, care.feedings.source)}</p>
           ) : null}
         </section>

@@ -50,3 +50,17 @@ Authenticated acceptance snapshot with **`liveFloor.error: null`**, **`onSite: 3
 | Live board cache | Supabase `live_transition_dogs` | **0** |
 
 **Missing integration:** no read-only consumer for a Gingr **per-meal feeding schedule** or **feeding administration** API (unlike medications via TL board + `get_medication_report_history` in `lib/tl-digi-board/gingr-medication-report.ts`).
+
+**Status:** still **`BLOCKED_GINGR_CAPABILITY`** until owner Try Live Gingr walkthrough — do not mark feedings complete in acceptance reports.
+
+## Owner Try Live Gingr walkthrough (read-only checklist)
+
+Use this when the owner is ready; capture screens or notes only — no prod writes.
+
+1. Log into **live Gingr** (not Preview Worker).
+2. **Boarding check-in** for an FDC dog: where staff enter **feeding instructions** (field names, meal times, portions).
+3. Open **Feeding Report** (or equivalent): where **scheduled meals** and **administration/completion** live for today.
+4. Note whether Partner API endpoints (`get_feeding_report`, `get_feeding_report_history`, `get_feeding_info`) expose the same structure seen in UI, or only free-text elsewhere.
+5. Deliverable for engineering: which UI field or report export should map to My Shift **Feedings Today** read-only rows (or confirm handoff-only forever).
+
+Preview for PR #454: **https://99e3c7f8-digiwhiteboard.lsand-work.workers.dev** (supersedes `06cafccc`).

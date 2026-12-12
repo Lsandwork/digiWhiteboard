@@ -298,6 +298,7 @@ function facilityPulseFromSources(
       floor.onSiteByCategory.training +
       [...floor.arrivalsExpected, ...floor.lateArrivals].filter((dog) => dog.category === "training").length;
     return {
+      dogsOnSite: floor.onSite.length,
       dogsToday: floor.onSite.length + floor.leftToday + floor.arrivalsExpected.length + floor.lateArrivals.length,
       boardingStays: floor.onSiteByCategory.boarding,
       taxiRuns: taxiOnSite,
@@ -306,6 +307,7 @@ function facilityPulseFromSources(
     };
   }
   return {
+    dogsOnSite: dogsOnFloor,
     dogsToday: dogsOnFloor,
     boardingStays: liveCounts.overnight || 0,
     taxiRuns: liveCounts.transportation || 0,
@@ -822,10 +824,11 @@ export async function loadOpsCommandCenterSnapshot(input: {
   roleKey: string;
   roleLabel: string;
   access?: UserAccess | null;
+  forceRefresh?: boolean;
 }): Promise<OpsCommandCenterSnapshot> {
   const warmKey = `${OPS_SNAPSHOT_CACHE_KEY}:${input.adminUserId || input.email || "anon"}:${input.roleKey}`;
   const warm = getTtlCache<OpsCommandCenterSnapshot>(warmKey);
-  if (warm && !warm.pending && !warm.stale) {
+  if (!input.forceRefresh && warm && !warm.pending && !warm.stale) {
     return warm;
   }
 

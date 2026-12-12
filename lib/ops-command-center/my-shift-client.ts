@@ -8,7 +8,9 @@ export function pacificDateKey(date: Date = new Date()): string {
 /** KPIs / team / alerts can render from this snapshot without waiting on TL med await. */
 export function myShiftHasRenderableLiveData(snapshot: OpsCommandCenterSnapshot): boolean {
   if (snapshot.pending) return false;
+  if ((snapshot.facilityPulse?.dogsOnSite ?? 0) > 0) return true;
   if ((snapshot.facilityPulse?.dogsToday ?? 0) > 0) return true;
+  if ((snapshot.carePanels?.atAGlance?.dogsOnSite ?? 0) > 0) return true;
   if ((snapshot.liveFloor?.onSite?.length ?? 0) > 0) return true;
   if ((snapshot.teamOnShift?.length ?? 0) > 0) return true;
   if ((snapshot.shiftSummary?.dogsOnFloor ?? 0) > 0) return true;

@@ -40,11 +40,29 @@ function pacificDateKey(iso) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
-async function fetchMedSync(page, label) {
+async function postTlMedSync(page) {
   const started = Date.now();
-  const res = await page.request.get(`${base}/api/admin/ops-command-center`, {
+  const res = await page.request.post(`${base}/api/admin/my-shift/tl-medication-sync`, {
     failOnStatusCode: false,
     timeout: 120_000
+  });
+  const elapsedMs = Date.now() - started;
+  if (!res.ok()) return { ok: false, status: res.status(), elapsedMs };
+  const body = await res.json();
+  return {
+    ok: Boolean(body.ok),
+    elapsedMs,
+    lastSuccessfulSyncAt: body.lastSuccessfulSyncAt ?? null,
+    lastAttemptAt: body.lastAttemptAt ?? null,
+    remaining: body.remaining ?? null
+  };
+}
+
+async function fetchMedSync(page, label) {
+  const started = Date.now();
+  const res = await page.request.get(`${base}/api/admin/ops-command-center?refresh=1`, {
+    failOnStatusCode: false,
+    timeout: 15_000
   });
   const elapsedMs = Date.now() - started;
   if (!res.ok()) return { label, ok: false, status: res.status(), elapsedMs };
@@ -95,9 +113,11 @@ async function main() {
   }
 
   const todayPt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
+  const post1 = await postTlMedSync(page);
   const cycle1 = await fetchMedSync(page, "cycle_1_ops_snapshot");
   const tl1 = await fetchTlBoardMeta(page);
   await new Promise((r) => setTimeout(r, GAP_MS));
+  const post2 = await postTlMedSync(page);
   const cycle2 = await fetchMedSync(page, "cycle_2_ops_snapshot");
   const tl2 = await fetchTlBoardMeta(page);
 
@@ -112,7 +132,9 @@ async function main() {
     base,
     todayPt,
     gapMs: GAP_MS,
-    path: "GET /api/admin/ops-command-center (awaited TL sync in builder when stale)",
+    path: "POST /api/admin/my-shift/tl-medication-sync + GET /api/admin/ops-command-center?refresh=1",
+    post1,
+    post2,
     cycle1,
     cycle2,
     tlBoardAfterCycle1: tl1,

@@ -3,7 +3,7 @@
  */
 
 export const KPI_DEFS = [
-  { key: "dogs", label: "Dogs Onsite", field: "dogsToday" },
+  { key: "dogs", label: "Dogs Onsite", field: "dogsOnSite" },
   { key: "boarding", label: "Overnight Stays", field: "boardingStays" },
   { key: "taxi", label: "Taxi Runs Active", field: "taxiRuns" },
   { key: "classes", label: "Classes Today", field: "classesToday" },
@@ -71,10 +71,14 @@ export function reconcileKpis(ui, facilityPulse, liveFloor) {
       grooming: liveFloor.onSiteByCategory?.grooming,
       training: liveFloor.onSiteByCategory?.training,
       dogsTodayPulse: facilityPulse?.dogsToday,
-      dogsTodayMatchesOnSiteWhenFloorActive:
-        onSite > 0 ? facilityPulse?.dogsToday === onSite + (liveFloor.leftToday ?? 0) + (liveFloor.arrivalsExpected?.length ?? 0) + (liveFloor.lateArrivals?.length ?? 0) : null
+      dogsOnSiteMatchesFloor: onSite > 0 ? facilityPulse?.dogsOnSite === onSite : null,
+      dogsTodayThroughput:
+        onSite > 0
+          ? facilityPulse?.dogsToday ===
+            onSite + (liveFloor.leftToday ?? 0) + (liveFloor.arrivalsExpected?.length ?? 0) + (liveFloor.lateArrivals?.length ?? 0)
+          : null
     };
-    if (liveFloorNote.dogsTodayMatchesOnSiteWhenFloorActive === false) pass = false;
+    if (liveFloorNote.dogsOnSiteMatchesFloor === false) pass = false;
   }
   return { pass, rows, liveFloorNote };
 }
