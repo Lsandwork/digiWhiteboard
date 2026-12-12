@@ -43,7 +43,7 @@ const referencePath = resolve(
 const STABLE_MAX = Number(process.env.MY_SHIFT_VISUAL_MAX_MISMATCH ?? "0.02");
 const FULL_MAX = Number(process.env.MY_SHIFT_VISUAL_FULL_MAX_MISMATCH ?? "0.35");
 const REQUIRE_HEAD_LAYOUT = process.env.MY_SHIFT_REQUIRE_HEAD_DEPLOY !== "0";
-const EXPECTED_SHA_PREFIX = (process.env.MY_SHIFT_ACCEPTANCE_SHA ?? "66844a12").slice(0, 8);
+const EXPECTED_SHA_PREFIX = (process.env.MY_SHIFT_ACCEPTANCE_SHA ?? "a6a2664f").slice(0, 8);
 const QUICK_ACTION_LABELS = [
   "Log Care",
   "Body Checks",
@@ -172,40 +172,6 @@ async function main() {
   log.matrix.kpi_numeric_reconcile = kpiReconcile.pass ? "PASS" : snapshot ? "FAIL" : "BLOCKED";
   log.matrix.kpi_labels = KPI_DEFS.every((d) => uiKpis[d.key] !== undefined) ? "PASS" : "FAIL";
 
-  const qaMarker = `QA-MYSHIFT-${stamp.slice(-8)}`;
-  const subject = page.locator('[data-bulk-field="subject"]').first();
-  const details = page.locator('[data-bulk-field="details"]').first();
-
-  if ((await subject.count()) === 0) {
-    log.enterKey = { pass: false, blocker: "bulk_fields_missing" };
-  } else {
-    await subject.click();
-    await subject.fill(qaMarker);
-    await subject.press("Enter");
-    const rowCountAfterEnter = await page.locator("[data-bulk-row]").count();
-    if ((await details.count()) > 0) {
-      await details.fill("Enter-key persistence note");
-    }
-    const rowsBeforeSave = rowCountAfterEnter;
-    const postBtn = page.getByRole("button", { name: /Post to Team Log/i });
-    if (await postBtn.count()) {
-      await postBtn.click();
-      await page.locator(`text=${qaMarker}`).first().waitFor({ timeout: 30_000 }).catch(() => null);
-      await page.waitForTimeout(1500);
-    }
-    await page.reload({ waitUntil: "networkidle", timeout: 120_000 });
-    await page.locator('[data-testid="my-shift-entry-log"]').waitFor({ timeout: 60_000 });
-    const bodyAfter = await page.locator("body").innerText();
-    log.enterKey = {
-      pass: rowsBeforeSave >= 2,
-      rowsAfterEnter: rowCountAfterEnter,
-      textPersistedAfterReload: bodyAfter.includes(qaMarker),
-      teamLogSyncHint: bodyAfter.includes(qaMarker)
-    };
-    log.matrix.shift_entry_log_enter =
-      log.enterKey.pass && (log.enterKey.textPersistedAfterReload || log.enterKey.teamLogSyncHint) ? "PASS" : "FAIL";
-  }
-
   const bodyText = await page.locator("body").innerText();
   const care = await page.locator('[data-testid="my-shift-care-panels"]').innerText().catch(() => "");
   log.matrix.feedings_honest_unavailable =
@@ -266,6 +232,46 @@ async function main() {
   await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 120_000 });
   log.quickActionWorkflows = workflowResults;
   log.matrix.quick_actions_workflows = workflowsPass ? "PASS" : "FAIL";
+
+  const qaMarker = `QA-MYSHIFT-${stamp.slice(-8)}`;
+  await page.locator('[data-testid="my-shift-entry-log"]').waitFor({ timeout: 60_000 });
+  const subject = page.locator('[data-bulk-field="subject"]').first();
+  const details = page.locator('[data-bulk-field="details"]').first();
+  if ((await subject.count()) === 0) {
+    log.enterKey = { pass: false, blocker: "bulk_fields_missing" };
+    log.matrix.shift_entry_log_enter = "FAIL";
+  } else {
+    await subject.click();
+    await subject.fill(qaMarker);
+    await subject.press("Enter");
+    const rowCountAfterEnter = await page.locator("[data-bulk-row]").count();
+    if ((await details.count()) > 0) {
+      await details.fill("Enter-key persistence note");
+    }
+    const postBtn = page.getByRole("button", { name: /Post to Team Log/i });
+    if (await postBtn.count()) {
+      await postBtn.click();
+      await page
+        .locator(".myshift-panel--shift-notes")
+        .getByText(qaMarker, { exact: false })
+        .first()
+        .waitFor({ timeout: 45_000 })
+        .catch(() => null);
+      await page.waitForTimeout(2000);
+    }
+    await page.reload({ waitUntil: "networkidle", timeout: 120_000 });
+    await page.locator('[data-testid="my-shift-entry-log"]').waitFor({ timeout: 60_000 });
+    const shiftNotesText = await page.locator(".myshift-panel--shift-notes").innerText();
+    const persisted = shiftNotesText.includes(qaMarker);
+    log.enterKey = {
+      pass: rowCountAfterEnter >= 2,
+      rowsAfterEnter: rowCountAfterEnter,
+      textPersistedAfterReload: persisted,
+      teamLogSyncHint: persisted
+    };
+    log.matrix.shift_entry_log_enter =
+      log.enterKey.pass && log.enterKey.textPersistedAfterReload ? "PASS" : "FAIL";
+  }
 
   const ROLE_MATRIX_BLOCKED = [
     "overnight (no preview storage session)",
@@ -342,8 +348,12 @@ async function finish(log, stamp, ownedBrowser, browser) {
     log.matrix?.medications_overdue_honest === "PASS" &&
     log.matrix?.permissions_fixture_suite === "PASS" &&
     log.matrix?.preview_deploy_head !== "FAIL";
+  const roleBlocked =
+    log.roleMatrix?.blocked?.length > 0 && log.matrix?.role_matrix_multi_session !== "PASS";
   log.classification = criticalPass
-    ? "READY_FOR_PRODUCTION_ACTIVATION"
+    ? roleBlocked
+      ? "BLOCKED_OWNER_ACTION_REQUIRED"
+      : "READY_FOR_PRODUCTION_ACTIVATION"
     : log.probePass === false
       ? "BLOCKED"
       : log.matrix?.preview_deploy_head === "FAIL"
