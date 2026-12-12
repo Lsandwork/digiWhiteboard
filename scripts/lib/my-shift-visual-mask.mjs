@@ -5,16 +5,16 @@ export const MY_SHIFT_VIEWPORT = { width: 1585, height: 992 };
 const MASK_BG = { r: 4, g: 20, b: 39, alpha: 255 };
 
 /**
- * §20 stable-region masks (dynamic/live content + ~1.7% edge bleed into gutters).
+ * §20 stable-region masks (dynamic/live content + ~1.8% edge bleed into gutters).
  * Documented: internal/my-shift-v2/visual-stable-mask-regions.md
  */
 export const MY_SHIFT_STABLE_MASK_SPECS = [
-  { name: "header_meta", w: 1, h: 0.107, top: 0, left: 0 },
-  { name: "kpi_values", w: 1, h: 0.132, top: 0.0935, left: 0 },
-  { name: "row_shift_glance_team", w: 1, h: 0.152, top: 0.2395, left: 0 },
-  { name: "care_lists", w: 1, h: 0.142, top: 0.3965, left: 0 },
-  { name: "alerts_quick_activity", w: 1, h: 0.142, top: 0.5395, left: 0 },
-  { name: "shift_entry_bulk", w: 1, h: 0.302, top: 0.6965, left: 0 }
+  { name: "header_meta", w: 1, h: 0.108, top: 0, left: 0 },
+  { name: "kpi_values", w: 1, h: 0.133, top: 0.093, left: 0 },
+  { name: "row_shift_glance_team", w: 1, h: 0.153, top: 0.239, left: 0 },
+  { name: "care_lists", w: 1, h: 0.143, top: 0.396, left: 0 },
+  { name: "alerts_quick_activity", w: 1, h: 0.143, top: 0.539, left: 0 },
+  { name: "shift_entry_bulk", w: 1, h: 0.303, top: 0.696, left: 0 }
 ];
 
 async function paint(w, h) {

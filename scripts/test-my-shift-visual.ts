@@ -26,12 +26,12 @@ const MAX_MISMATCH = Number(process.env.MY_SHIFT_VISUAL_MAX_MISMATCH ?? "0.02");
 
 const MASK_BG = { r: 4, g: 20, b: 39, alpha: 255 } as const;
 const STABLE_MASK_SPECS = [
-  { w: 1, h: 0.107, top: 0, left: 0 },
-  { w: 1, h: 0.132, top: 0.0935, left: 0 },
-  { w: 1, h: 0.152, top: 0.2395, left: 0 },
-  { w: 1, h: 0.142, top: 0.3965, left: 0 },
-  { w: 1, h: 0.142, top: 0.5395, left: 0 },
-  { w: 1, h: 0.302, top: 0.6965, left: 0 }
+  { w: 1, h: 0.108, top: 0, left: 0 },
+  { w: 1, h: 0.133, top: 0.093, left: 0 },
+  { w: 1, h: 0.153, top: 0.239, left: 0 },
+  { w: 1, h: 0.143, top: 0.396, left: 0 },
+  { w: 1, h: 0.143, top: 0.539, left: 0 },
+  { w: 1, h: 0.303, top: 0.696, left: 0 }
 ];
 
 async function maskStableRegions(image: Buffer, width: number, height: number) {
