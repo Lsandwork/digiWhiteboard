@@ -19,6 +19,8 @@ Attach the four auth secret **names** to **this** branch Preview (not only #453)
 
 Until `probe-admin-login-readiness.mjs` exits **0**, do not run CDP My Shift acceptance on the preview host.
 
+After `GINGR_API_KEY` is attached, push any commit on the PR branch so Workers Builds uploads a Worker version that binds the secret (dashboard-only secret edits do not retarget an already-live preview hostname).
+
 ## PR #453 branch Preview (Team Engagement LMS)
 
 | Field | Value |
