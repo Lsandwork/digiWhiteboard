@@ -1,3 +1,5 @@
+import "server-only";
+
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { getTtlCache, setTtlCache, withTimeoutFallback, withTimeoutResult } from "@/lib/server-ttl-cache";
 import {
@@ -12,6 +14,8 @@ import {
   OPS_SNAPSHOT_CACHE_KEY,
   OPS_SNAPSHOT_LAST_GOOD_KEY,
   OPS_SNAPSHOT_LAST_GOOD_TTL_MS,
+  OPS_LIVE_FLOOR_ENRICH_TIMEOUT_MS,
+  OPS_FEEDING_REPORT_LOAD_TIMEOUT_MS,
   OPS_SNAPSHOT_POSITIVE_TTL_MS,
   OPS_SNAPSHOT_TIMEOUT_MS
 } from "@/lib/ops-command-center/constants";
@@ -57,116 +61,26 @@ import {
   type MyShiftFacilityFeed
 } from "@/lib/ops-command-center/my-shift-facility-feed";
 import { loadLiveFloor, type LiveFloor } from "@/lib/ops-command-center/live-floor";
+import { enrichOnSiteCareFields } from "@/lib/ops-command-center/my-shift-floor-enrich";
+import { probeMyShiftGingrFeedingCapability } from "@/lib/ops-command-center/my-shift-feeding-gingr";
+import {
+  loadMyShiftGingrFeedingReportForFloor,
+  type MyShiftGingrFeedingReportSnapshot
+} from "@/lib/ops-command-center/my-shift-feeding-report-load";
+import { loadTlDigiBoardForMyShift } from "@/lib/ops-command-center/my-shift-tl-board";
+import { buildMyShiftCarePanels, type MyShiftCarePanels } from "@/lib/ops-command-center/my-shift-care";
+import {
+  myShiftQuickActionsForUser,
+  type MyShiftQuickAction
+} from "@/lib/ops-command-center/my-shift-quick-actions";
 import { type TeamMemberCard } from "@/lib/ops-command-center/command-dashboard";
 import { loadTeamOnShiftCards } from "@/lib/ops-command-center/team-on-shift";
 import { pacificTodayKey } from "@/lib/user-interactions/pacific";
 import type { CrossoverMessage, StaffDirectoryMember } from "@/lib/staff/admin-ops";
+import type { NeedsAttentionItem, OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
+import { emptyOpsCommandCenterSnapshot, myShiftSnapshotLooksIncomplete } from "@/lib/ops-command-center/snapshot-empty";
 
-export type NeedsAttentionItem = {
-  id: string;
-  kind: OpsWorkItem["kind"];
-  severity: "critical" | "high" | "attention" | "informational";
-  title: string;
-  detail: string | null;
-  hrefTab: string | null;
-  dogName?: string | null;
-  actions: Array<"clear" | "hide" | "archive" | "in_progress" | "resolved" | "delete">;
-};
-
-export type OpsCommandCenterSnapshot = {
-  greetingName: string;
-  roleKey: string;
-  roleLabel: string;
-  generatedAt: string;
-  shiftSummary: {
-    dogsCheckingOut: number;
-    dogsArriving: number;
-    openWork: number;
-    criticalAlerts: number;
-    ownerFollowUps: number;
-    dogsOnFloor: number;
-    /** @deprecated use dogsCheckingOut */
-    tasksDue: number;
-    /** @deprecated use dogsOnFloor */
-    dogsOnsite: number;
-  };
-  liveCounts: Record<string, number>;
-  boardCounts: {
-    checkingIn: number;
-    checkingOut: number;
-    onsiteEstimate: number;
-  };
-  boardLanes: {
-    arriving: BoardLaneDog[];
-    leaving: BoardLaneDog[];
-  };
-  needsAttention: NeedsAttentionItem[];
-  /** Completable Command Center tasks assigned to the current user. */
-  myTasks: OpsTask[];
-  /** Unified open work queue (tasks + follow-ups + issues + payment alerts). */
-  openWork: OpsWorkItem[];
-  /** Ops notifications + payment alerts for the Alerts feed. */
-  alertFeed: OpsWorkItem[];
-  notifications: OpsNotification[];
-  recentEvents: OpsEvent[];
-  gingrHealth: {
-    status: "healthy" | "degraded" | "offline" | "unknown";
-    label: string;
-    detail: string | null;
-  };
-  /** Staff ops / payment-alert feed health — never treat a failed load as an empty quiet shift. */
-  staffOpsHealth: {
-    status: "ok" | "degraded" | "error";
-    detail: string | null;
-  };
-  /** True when this payload is last-good or a timeout fallback. */
-  stale?: boolean;
-  /** First paint / in-flight snapshot — hide failure banners until a real probe finishes. */
-  pending?: boolean;
-  tools: Array<{ tab: string; label: string }>;
-  /** Staff-directory department for My Shift entry + peer handoff (not RBAC role). */
-  homeDepartment: string | null;
-  /** Today's Team Log notes from every department (Pacific day; clears after midnight). */
-  departmentHandoff: {
-    department: string | null;
-    previousName: string | null;
-    shiftNotes: TeamLeadShiftNote[];
-    assignOptions: string[];
-  };
-  /** Team Lead dashboard My Shift: previous TL Team Log notes + assigned Open Log / Active Issues. */
-  teamLeadView?: {
-    enabled: boolean;
-    previousLeadName: string | null;
-    shiftNotes: TeamLeadShiftNote[];
-  };
-  /** Coordinator dashboard My Shift: previous Front Desk Team Log notes. */
-  coordinatorView?: {
-    enabled: boolean;
-    previousName: string | null;
-    shiftNotes: TeamLeadShiftNote[];
-  };
-  /** Groomer dashboard My Shift: Gingr additional services + assigned Open Log / Active Issues. */
-  groomerView?: {
-    enabled: boolean;
-    serviceDate: string | null;
-    additionalServices: GingrAdditionalService[];
-  };
-  /** Live Gingr floor rollups for My Shift KPI cards. */
-  facilityPulse: {
-    dogsToday: number;
-    boardingStays: number;
-    taxiRuns: number;
-    classesToday: number;
-    groomingAppts: number;
-  };
-  /** Staff who successfully logged in today (Pacific business date). */
-  teamOnShift: TeamMemberCard[];
-  teamOnShiftBusinessDate?: string;
-  viewerShiftLogin?: {
-    businessDate: string;
-    firstLoginAt: string | null;
-  };
-};
+export type { NeedsAttentionItem, OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
 
 /** Account-type labels must never appear in "Good evening, …" — use the person's name. */
 const ROLE_GREETING_BLOCKLIST = new Set(
@@ -361,57 +275,21 @@ function staffFeedFromSnapshot(snapshot: OpsCommandCenterSnapshot): StaffFeedSna
   };
 }
 
-export function emptyOpsCommandCenterSnapshot(input: {
-  email?: string | null;
-  displayName?: string | null;
-  roleKey: string;
-  roleLabel: string;
-}): OpsCommandCenterSnapshot {
-  return {
-    greetingName: greetingNameFromEmail(input.email, input.displayName),
-    roleKey: input.roleKey,
-    roleLabel: input.roleLabel,
-    generatedAt: new Date().toISOString(),
-    shiftSummary: {
-      dogsCheckingOut: 0,
-      dogsArriving: 0,
-      openWork: 0,
-      criticalAlerts: 0,
-      ownerFollowUps: 0,
-      dogsOnFloor: 0,
-      tasksDue: 0,
-      dogsOnsite: 0
-    },
-    liveCounts: {},
-    boardCounts: { checkingIn: 0, checkingOut: 0, onsiteEstimate: 0 },
-    boardLanes: { arriving: [], leaving: [] },
-    needsAttention: [],
-    myTasks: [],
-    openWork: [],
-    alertFeed: [],
-    notifications: [],
-    recentEvents: [],
-    gingrHealth: {
-      status: "healthy",
-      label: "Gingr ● Checking…",
-      detail: ""
-    },
-    staffOpsHealth: {
-      status: "ok",
-      detail: null
-    },
-    tools: toolsForRole(input.roleKey),
-    homeDepartment: null,
-    departmentHandoff: { department: null, previousName: null, shiftNotes: [], assignOptions: [] },
-    facilityPulse: { dogsToday: 0, boardingStays: 0, taxiRuns: 0, classesToday: 0, groomingAppts: 0 },
-    teamOnShift: [],
-    teamOnShiftBusinessDate: pacificTodayKey(),
-    viewerShiftLogin: { businessDate: pacificTodayKey(), firstLoginAt: null },
-    stale: false,
-    pending: true
-  };
+async function countBodyChecksSubmittedToday(
+  supabase: ReturnType<typeof getServiceSupabase>,
+  businessDate: string
+): Promise<number | null> {
+  const { pacificDayBounds } = await import("@/lib/body-checks/dates");
+  const bounds = pacificDayBounds(businessDate);
+  if (!bounds) return null;
+  const { count, error } = await supabase
+    .from("body_check_reports")
+    .select("id", { count: "exact", head: true })
+    .gte("inspected_at", bounds.start)
+    .lte("inspected_at", bounds.end);
+  if (error) return null;
+  return count ?? 0;
 }
-
 
 function facilityPulseFromSources(
   floor: LiveFloor | null,
@@ -425,6 +303,7 @@ function facilityPulseFromSources(
       floor.onSiteByCategory.training +
       [...floor.arrivalsExpected, ...floor.lateArrivals].filter((dog) => dog.category === "training").length;
     return {
+      dogsOnSite: floor.onSite.length,
       dogsToday: floor.onSite.length + floor.leftToday + floor.arrivalsExpected.length + floor.lateArrivals.length,
       boardingStays: floor.onSiteByCategory.boarding,
       taxiRuns: taxiOnSite,
@@ -433,6 +312,7 @@ function facilityPulseFromSources(
     };
   }
   return {
+    dogsOnSite: dogsOnFloor,
     dogsToday: dogsOnFloor,
     boardingStays: liveCounts.overnight || 0,
     taxiRuns: liveCounts.transportation || 0,
@@ -443,9 +323,25 @@ function facilityPulseFromSources(
 
 function shouldCacheOpsSnapshot(snapshot: OpsCommandCenterSnapshot) {
   if (snapshot.pending || snapshot.stale) return false;
+  if (myShiftSnapshotLooksIncomplete(snapshot)) return false;
   if (snapshot.staffOpsHealth.status === "error") return false;
   if (snapshot.gingrHealth.status === "unknown") return false;
   return true;
+}
+
+async function enrichLiveFloorOnSite(
+  supabase: ReturnType<typeof getServiceSupabase>,
+  liveFloor: LiveFloor | null
+): Promise<LiveFloor | null> {
+  if (!liveFloor || liveFloor.error) return liveFloor;
+  const onSite = liveFloor.onSite ?? [];
+  if (onSite.length === 0) return liveFloor;
+  const enrichedOnSite = await withTimeoutFallback(
+    enrichOnSiteCareFields(supabase, onSite),
+    OPS_LIVE_FLOOR_ENRICH_TIMEOUT_MS,
+    onSite
+  );
+  return { ...liveFloor, onSite: enrichedOnSite };
 }
 
 export async function buildOpsCommandCenterSnapshot(input: {
@@ -526,7 +422,8 @@ export async function buildOpsCommandCenterSnapshot(input: {
     boardLanes,
     additionalServicesFeed,
     cachedFacilityFeed,
-    liveFloor
+    liveFloor,
+    tlBoardSnapshot
   ] = await Promise.all([
     timedCount(HUNG_TABLES.liveTransitionDogs, () =>
       hungSupabase
@@ -594,8 +491,16 @@ export async function buildOpsCommandCenterSnapshot(input: {
           { date: "", services: [], birthdays: [], syncedAt: null } as MyShiftFacilityFeed
         )
       : Promise.resolve({ date: "", services: [], birthdays: [], syncedAt: null } as MyShiftFacilityFeed),
-    withTimeoutFallback(loadLiveFloor(), OPS_SNAPSHOT_TIMEOUT_MS, null as LiveFloor | null)
+    withTimeoutFallback(loadLiveFloor(), OPS_SNAPSHOT_TIMEOUT_MS, null as LiveFloor | null),
+    withTimeoutFallback(loadTlDigiBoardForMyShift(supabase).catch(() => null), OPS_SNAPSHOT_TIMEOUT_MS, null)
   ]);
+
+  const businessDate = pacificTodayKey();
+  const bodyChecksSubmittedToday = await withTimeoutFallback(
+    countBodyChecksSubmittedToday(supabase, businessDate),
+    OPS_SNAPSHOT_TIMEOUT_MS,
+    null
+  );
 
   const checkingInCount = checkingIn.timedOut
     ? lastGood?.shiftSummary.dogsArriving ?? 0
@@ -636,6 +541,48 @@ export async function buildOpsCommandCenterSnapshot(input: {
     (statusCounts.ready_for_pickup || 0);
 
   const dogsOnFloor = Math.max(dogsOnFloorFromOps, checkingInCount + checkingOutCount);
+
+  const probeSample = liveFloor?.onSite?.[0];
+  const emptyFeedingReportSnapshot = (): MyShiftGingrFeedingReportSnapshot => ({
+    syncedAt: new Date().toISOString(),
+    businessDate,
+    rowsByReservationId: {},
+    rowsByAnimalId: {},
+    source: null,
+    loadedReservations: 0,
+    error: null
+  });
+  const enrichAndTeamPromise = Promise.all([
+    enrichLiveFloorOnSite(hungSupabase, liveFloor),
+    withTimeoutFallback(
+      loadTeamOnShiftCards(supabase, staffFeed.staffDirectory || [], {
+        viewerAdminUserId: input.adminUserId
+      }),
+      OPS_SNAPSHOT_TIMEOUT_MS,
+      {
+        businessDate,
+        team: [] as TeamMemberCard[],
+        viewer: { businessDate, firstLoginAt: null }
+      }
+    ),
+    probeSample && !liveFloor?.error
+      ? withTimeoutFallback(
+          probeMyShiftGingrFeedingCapability({
+            reservationId: probeSample.reservationId,
+            animalId: probeSample.animalId
+          }),
+          OPS_LIVE_FLOOR_ENRICH_TIMEOUT_MS,
+          null
+        )
+      : Promise.resolve(null),
+    liveFloor?.onSite?.length && !liveFloor.error
+      ? withTimeoutFallback(
+          loadMyShiftGingrFeedingReportForFloor(liveFloor.onSite, businessDate),
+          OPS_FEEDING_REPORT_LOAD_TIMEOUT_MS,
+          emptyFeedingReportSnapshot()
+        )
+      : Promise.resolve(null)
+  ]);
 
   const taskWork = allOpenTasks.map(taskToWorkItem);
   const myTaskWork = (input.adminUserId ? myTasks : allOpenTasks).map(taskToWorkItem);
@@ -801,17 +748,7 @@ export async function buildOpsCommandCenterSnapshot(input: {
     }
   }
 
-  const teamShift = await withTimeoutFallback(
-    loadTeamOnShiftCards(supabase, staffFeed.staffDirectory || [], {
-      viewerAdminUserId: input.adminUserId
-    }),
-    OPS_SNAPSHOT_TIMEOUT_MS,
-    {
-      businessDate: pacificTodayKey(),
-      team: [] as TeamMemberCard[],
-      viewer: { businessDate: pacificTodayKey(), firstLoginAt: null }
-    }
-  );
+  const [resolvedLiveFloor, teamShift, feedingGingrCapability, feedingReport] = await enrichAndTeamPromise;
 
   return {
     greetingName: greetingNameFromEmail(input.email, input.displayName),
@@ -880,14 +817,25 @@ export async function buildOpsCommandCenterSnapshot(input: {
       additionalServices: additionalServicesFeed.services
     },
     facilityPulse: facilityPulseFromSources(
-      liveFloor,
+      resolvedLiveFloor,
       statusCounts,
       dogsOnFloor,
       groomerDashboard ? additionalServicesFeed.services.length : 0
     ),
     teamOnShift: teamShift.team,
     teamOnShiftBusinessDate: teamShift.businessDate,
-    viewerShiftLogin: teamShift.viewer
+    viewerShiftLogin: teamShift.viewer,
+    liveFloor: resolvedLiveFloor,
+    carePanels: buildMyShiftCarePanels({
+      tlBoard: tlBoardSnapshot,
+      liveFloor: resolvedLiveFloor,
+      bodyChecksSubmittedToday,
+      checkIns: checkingInCount,
+      checkOuts: checkingOutCount,
+      feedingGingrCapability,
+      feedingReport
+    }),
+    quickActions: myShiftQuickActionsForUser(input.access, input.roleKey)
   };
 }
 
@@ -898,10 +846,11 @@ export async function loadOpsCommandCenterSnapshot(input: {
   roleKey: string;
   roleLabel: string;
   access?: UserAccess | null;
+  forceRefresh?: boolean;
 }): Promise<OpsCommandCenterSnapshot> {
   const warmKey = `${OPS_SNAPSHOT_CACHE_KEY}:${input.adminUserId || input.email || "anon"}:${input.roleKey}`;
   const warm = getTtlCache<OpsCommandCenterSnapshot>(warmKey);
-  if (warm && !warm.pending && !warm.stale) {
+  if (!input.forceRefresh && warm && !warm.pending && !warm.stale) {
     return warm;
   }
 
@@ -938,7 +887,7 @@ export async function loadOpsCommandCenterSnapshot(input: {
 
   return {
     ...emptyOpsCommandCenterSnapshot(input),
-    pending: false,
+    pending: true,
     stale: true,
     gingrHealth: {
       status: "degraded",

@@ -1,4 +1,9 @@
+import { extractPhotoUrl } from "@/lib/board-utils";
 import { createGingrClient, normalizeGingrReservationList } from "@/lib/integrations/gingr/client";
+import {
+  parseGingrReservationFeedingProfile,
+  type GingrReservationFeedingProfile
+} from "@/lib/ops-command-center/gingr-reservation-feeding";
 
 export type FloorCategory = "boarding" | "daycare" | "training" | "grooming" | "outing" | "other";
 
@@ -16,6 +21,11 @@ export type FloorDog = {
   allergies: string | null;
   medicines: string | null;
   hasNotes: boolean;
+  photoUrl: string | null;
+  dietaryNotes: string | null;
+  feedingInstructions: string | null;
+  feedingProfile: GingrReservationFeedingProfile | null;
+  careNotes: string | null;
 };
 
 export type FloorPickup = FloorDog & { minutesLate: number; overstay: boolean };
@@ -58,8 +68,70 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function text(value: unknown): string | null {
   if (value == null) return null;
+  if (typeof value === "object") return null;
   const out = String(value).trim();
   return out ? out : null;
+}
+
+/** Gingr sometimes nests notes as objects; never surface `[object Object]`. */
+export function plainNoteText(value: unknown, depth = 0): string | null {
+  if (value == null || depth > 4) return null;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return text(value);
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const nested = plainNoteText(item, depth + 1);
+      if (nested) return nested;
+    }
+    return null;
+  }
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of [
+      "text",
+      "notes",
+      "value",
+      "html",
+      "content",
+      "feeding",
+      "feeding_notes",
+      "feeding_instructions",
+      "animal_notes",
+      "reservation_notes"
+    ]) {
+      const nested = plainNoteText(record[key], depth + 1);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+export function deepFeedingInstructions(record: Record<string, unknown>): string | null {
+  let found: string | null = null;
+  const walk = (value: unknown, path: string, depth: number) => {
+    if (found || depth > 5 || value == null) return;
+    if (typeof value === "string" || typeof value === "number") {
+      if (!/feed|meal|diet|kibble|cup|scoops?/i.test(path)) return;
+      if (/breed|feedback|newsfeed/i.test(path)) return;
+      const cleaned = cleanWarning(value);
+      if (cleaned) found = cleaned;
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, path, depth + 1);
+      return;
+    }
+    if (typeof value === "object") {
+      for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+        const next = path ? `${path}.${key}` : key;
+        if (/email|phone|password|secret|api_key|owner|address|balance|stripe/i.test(key)) continue;
+        walk(child, next, depth + 1);
+      }
+    }
+  };
+  walk(record, "", 0);
+  return found;
 }
 
 export function pacificDate(at = new Date()): string {
@@ -73,7 +145,7 @@ export function addDays(isoDate: string, days: number): string {
 
 /** Gingr stores allergy and medicine fields as HTML, and most dogs say "none" or "n/a". */
 export function cleanWarning(value: unknown): string | null {
-  const raw = text(value);
+  const raw = plainNoteText(value) ?? text(value);
   if (!raw) return null;
   const plain = raw
     .replace(/<br\s*\/?>/gi, " ")
@@ -86,6 +158,15 @@ export function cleanWarning(value: unknown): string | null {
     .trim();
   if (!plain || EMPTY_WARNING.test(plain.replace(/[.!]+$/, ""))) return null;
   return plain.slice(0, 240);
+}
+
+function firstCleanWarning(source: Record<string, unknown> | null, keys: string[]): string | null {
+  if (!source) return null;
+  for (const key of keys) {
+    const cleaned = cleanWarning(source[key]);
+    if (cleaned) return cleaned;
+  }
+  return null;
 }
 
 export function floorCategory(serviceType: string | null): FloorCategory {
@@ -126,6 +207,16 @@ export function mapFloorDog(row: unknown): FloorDog | null {
   if (!animalId || !dogName || !reservationId) return null;
   const serviceType = text(type?.type ?? type?.name) ?? "Reservation";
   const ownerName = [text(owner?.first_name), text(owner?.last_name)].filter(Boolean).join(" ") || null;
+  const feedingProfile = parseGingrReservationFeedingProfile(record);
+  const feedingInstructions =
+    feedingProfile?.feedingInstructions ??
+    firstCleanWarning(warnings, ["feeding", "feeding_instructions", "feeding_notes", "meals", "meal_plan"]) ??
+    cleanWarning(notes?.feeding_notes) ??
+    cleanWarning(notes?.feeding) ??
+    cleanWarning(animal?.feeding_notes) ??
+    cleanWarning(animal?.feeding) ??
+    cleanWarning(record.feeding_notes) ??
+    deepFeedingInstructions(record);
   return {
     reservationId,
     animalId,
@@ -139,7 +230,15 @@ export function mapFloorDog(row: unknown): FloorDog | null {
     checkedInAt: text(record.check_in_date),
     allergies: cleanWarning(warnings?.allergies),
     medicines: cleanWarning(warnings?.medicines),
-    hasNotes: Boolean(text(notes?.reservation_notes) || text(notes?.animal_notes))
+    hasNotes: Boolean(text(notes?.reservation_notes) || text(notes?.animal_notes)),
+    photoUrl: extractPhotoUrl(animal ?? {}, record),
+    dietaryNotes: firstCleanWarning(warnings, ["diet", "dietary", "food", "diet_restrictions"]),
+    feedingInstructions,
+    feedingProfile,
+    careNotes:
+      cleanWarning(notes?.animal_notes) ??
+      cleanWarning(notes?.reservation_notes) ??
+      plainNoteText(record.notes)
   };
 }
 

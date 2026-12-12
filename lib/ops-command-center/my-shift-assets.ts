@@ -31,11 +31,16 @@ export const MY_SHIFT_ASSETS = {
     userTile: `${PACK}/04-icons/shift-user-tile-icon-transparent.png`
   },
   quick: {
-    addDog: `${PACK}/04-icons/quick-action-add-dog-transparent.png`,
-    bookService: `${PACK}/04-icons/quick-action-book-service-transparent.png`,
-    taxi: `${PACK}/04-icons/quick-action-schedule-taxi-transparent.png`,
-    addClass: `${PACK}/04-icons/quick-action-add-class-transparent.png`,
     teamLog: `${PACK}/04-icons/quick-action-open-team-log-transparent.png`
+  },
+  quickV2: {
+    logCare: "/assets/ruffops/my-shift/v2/icons/log-care.png",
+    bodyChecks: "/assets/ruffops/my-shift/v2/icons/body-checks.png",
+    assignTask: "/assets/ruffops/my-shift/v2/icons/assign-task.png",
+    yardRotation: "/assets/ruffops/my-shift/v2/icons/yard-rotation.png",
+    postNotice: "/assets/ruffops/my-shift/v2/icons/post-notice.png",
+    reportIncident: "/assets/ruffops/my-shift/v2/icons/report-incident.png",
+    endOfShift: "/assets/ruffops/my-shift/v2/icons/end-of-shift.png"
   },
   portraits: {
     sarah: `${PACK}/03-avatars/team-sarah.png`,

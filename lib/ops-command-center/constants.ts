@@ -7,6 +7,17 @@ export const OPS_SNAPSHOT_TIMEOUT_MS = 6_000;
  */
 export const OPS_SNAPSHOT_BUILD_TIMEOUT_MS = 7_000;
 
+/**
+ * Outer budget when My Shift awaits TL medication Gingr sync (~45s pull).
+ * Keep under ops-command-center route maxDuration and the My Shift client fetch abort.
+ */
+export const OPS_SNAPSHOT_BUILD_WITH_TL_AWAIT_MS = 58_000;
+
+/** Best-effort feeding enrichment — must stay inside the outer snapshot build budget. */
+export const OPS_LIVE_FLOOR_ENRICH_TIMEOUT_MS = 2_500;
+/** Bounded read of Gingr Feeding Report (parallel to floor enrich; does not block med sync). */
+export const OPS_FEEDING_REPORT_LOAD_TIMEOUT_MS = 6_000;
+
 /** Keep a last-good My Shift payload across cold starts on the same instance. */
 export const OPS_SNAPSHOT_LAST_GOOD_TTL_MS = 180_000;
 

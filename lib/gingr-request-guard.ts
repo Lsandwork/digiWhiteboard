@@ -3,7 +3,9 @@ export type GingrEndpoint =
   | "reservation_types"
   | "animal_photo"
   | "medication_info"
-  | "medication_report_history";
+  | "medication_report_history"
+  | "feeding_report"
+  | "feeding_report_history";
 
 type CachedBackOfHouseRecord = {
   animal_id?: string | number;
@@ -57,7 +59,12 @@ export function canCallGingrEndpoint(endpoint: GingrEndpoint, now = Date.now()) 
   }
 
   // Per-animal medication pulls during TL Digi Board sync — light spacing only.
-  if (endpoint === "medication_info" || endpoint === "medication_report_history") {
+  if (
+    endpoint === "medication_info" ||
+    endpoint === "medication_report_history" ||
+    endpoint === "feeding_report" ||
+    endpoint === "feeding_report_history"
+  ) {
     return now - lastEndpointCall >= 100;
   }
 
@@ -70,7 +77,13 @@ export function canCallGingrEndpoint(endpoint: GingrEndpoint, now = Date.now()) 
 
 export function markGingrEndpointCalled(endpoint: GingrEndpoint, now = Date.now()) {
   lastCallByEndpoint.set(endpoint, now);
-  if (endpoint !== "animal_photo" && endpoint !== "medication_info" && endpoint !== "medication_report_history") {
+  if (
+    endpoint !== "animal_photo" &&
+    endpoint !== "medication_info" &&
+    endpoint !== "medication_report_history" &&
+    endpoint !== "feeding_report" &&
+    endpoint !== "feeding_report_history"
+  ) {
     lastGlobalCallAt = now;
   }
 }

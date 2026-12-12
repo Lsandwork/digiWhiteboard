@@ -6,7 +6,7 @@ import {
   LIVE_DATA_SLOW_MESSAGE,
   LIVE_DATA_UNAVAILABLE_MESSAGE
 } from "../lib/safe-url";
-import { emptyOpsCommandCenterSnapshot } from "../lib/ops-command-center/snapshot";
+import { emptyOpsCommandCenterSnapshot } from "../lib/ops-command-center/snapshot-empty";
 import { OPS_SNAPSHOT_BUILD_TIMEOUT_MS, OPS_SNAPSHOT_TIMEOUT_MS } from "../lib/ops-command-center/constants";
 import { readResponseJson } from "../lib/http/read-response-json";
 import { withTimeoutFallback } from "../lib/server-ttl-cache";

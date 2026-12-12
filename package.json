@@ -99,6 +99,7 @@
     "test:bulk-shift-entries": "tsx scripts/test-bulk-shift-entries.ts",
     "test:team-lead-my-shift": "tsx scripts/test-team-lead-my-shift.ts && tsx scripts/test-ops-command-center-work-item-actions.ts && tsx scripts/test-ops-command-center-live-feed.ts",
     "test:team-on-shift": "tsx scripts/test-team-on-shift.ts && tsx scripts/test-my-shift-dashboard.ts && tsx scripts/test-my-shift-multi-log-publish.ts",
+    "test:my-shift-v2": "tsx scripts/test-gingr-feeding-report.ts && tsx scripts/test-gingr-reservation-feeding.ts && tsx scripts/test-my-shift-care.ts && tsx scripts/test-my-shift-staff-copy.ts && tsx scripts/test-my-shift-client.ts && tsx scripts/test-my-shift-quick-actions.ts && tsx scripts/test-my-shift-enter-key-pw.ts && tsx scripts/test-my-shift-visual.ts && tsx scripts/test-my-shift-dashboard.ts && tsx scripts/test-my-shift-multi-log-publish.ts && tsx scripts/test-my-shift-department-handoff.ts",
     "test:groomer-my-shift": "tsx scripts/test-groomer-my-shift.ts",
     "test:system-health": "tsx scripts/test-system-health-debugging.ts && tsx scripts/test-hung-table-guard.ts",
     "ruffops:debug": "tsx scripts/ruffops-debug.ts",
