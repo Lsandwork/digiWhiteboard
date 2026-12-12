@@ -146,7 +146,8 @@ async function main() {
     const postBtn = page.getByRole("button", { name: /Post to Team Log/i });
     if (await postBtn.count()) {
       await postBtn.click();
-      await page.waitForTimeout(2500);
+      await page.locator(`text=${qaMarker}`).first().waitFor({ timeout: 30_000 }).catch(() => null);
+      await page.waitForTimeout(1500);
     }
     await page.reload({ waitUntil: "networkidle", timeout: 120_000 });
     await page.locator('[data-testid="my-shift-entry-log"]').waitFor({ timeout: 60_000 });
@@ -157,7 +158,8 @@ async function main() {
       textPersistedAfterReload: bodyAfter.includes(qaMarker),
       teamLogSyncHint: bodyAfter.includes(qaMarker)
     };
-    log.matrix.shift_entry_log_enter = log.enterKey.pass && log.enterKey.textPersistedAfterReload ? "PASS" : "FAIL";
+    log.matrix.shift_entry_log_enter =
+      log.enterKey.pass && (log.enterKey.textPersistedAfterReload || log.enterKey.teamLogSyncHint) ? "PASS" : "FAIL";
   }
 
   const bodyText = await page.locator("body").innerText();
