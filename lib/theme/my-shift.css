@@ -246,6 +246,11 @@
   flex-shrink: 0;
 }
 
+.myshift-kpi__asset-icon {
+  object-fit: contain;
+  display: block;
+}
+
 .myshift-kpi .value {
   font-size: 1.85rem;
   font-weight: 800;
@@ -859,6 +864,19 @@
 
 .myshift-panel--shift-notes {
   border-color: rgba(7, 155, 255, 0.28);
+  padding-bottom: 12px;
+}
+
+.myshift-panel--shift-notes > .myshift-sub {
+  margin: 0 0 10px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.myshift-panel--shift-notes .myshift-note-list {
+  max-height: 140px;
+  overflow: auto;
+  margin-top: 10px;
 }
 
 .myshift-panel--shift-notes .bulk-entry-composer {

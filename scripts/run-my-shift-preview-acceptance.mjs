@@ -4,6 +4,7 @@
  * Requires probe exit 0 on MY_SHIFT_ACCEPTANCE_BASE_URL; auth via CDP or MY_SHIFT_STORAGE_STATE.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
@@ -42,7 +43,7 @@ const referencePath = resolve(
 const STABLE_MAX = Number(process.env.MY_SHIFT_VISUAL_MAX_MISMATCH ?? "0.02");
 const FULL_MAX = Number(process.env.MY_SHIFT_VISUAL_FULL_MAX_MISMATCH ?? "0.35");
 const REQUIRE_HEAD_LAYOUT = process.env.MY_SHIFT_REQUIRE_HEAD_DEPLOY !== "0";
-const EXPECTED_SHA_PREFIX = (process.env.MY_SHIFT_ACCEPTANCE_SHA ?? "7ef4f6e3").slice(0, 7);
+const EXPECTED_SHA_PREFIX = (process.env.MY_SHIFT_ACCEPTANCE_SHA ?? "66844a12").slice(0, 8);
 const QUICK_ACTION_LABELS = [
   "Log Care",
   "Body Checks",
@@ -311,6 +312,18 @@ async function main() {
 
   await writeFile(join(mediaRoot, `preview-masked-ref-${stamp}.png`), await maskMyShiftStableRegions(refSized, w, h));
   await writeFile(join(mediaRoot, `preview-masked-actual-${stamp}.png`), await maskMyShiftStableRegions(actSized, w, h));
+  await writeFile(join(mediaRoot, "preview-my-shift-latest.png"), actBuf);
+  const sideBySide = spawnSync(
+    "node",
+    ["scripts/generate-my-shift-side-by-side.mjs", referencePath, shotPath, join(mediaRoot, "my-shift-mockup-vs-preview-side-by-side.png")],
+    { cwd: process.cwd(), encoding: "utf8" }
+  );
+  log.sideBySideArtifact = join(mediaRoot, "my-shift-mockup-vs-preview-side-by-side.png");
+  log.sideBySideOk = sideBySide.status === 0;
+
+  const permTest = spawnSync("npm", ["run", "test:my-shift-v2"], { cwd: process.cwd(), encoding: "utf8", timeout: 120_000 });
+  log.matrix.permissions_fixture_suite = permTest.status === 0 ? "PASS" : "FAIL";
+  if (permTest.status !== 0) log.permissionsFixtureTail = (permTest.stdout + permTest.stderr).slice(-1200);
 
   if (ownedBrowser) await browser.close();
   await finish(log, stamp, false, browser);
@@ -327,6 +340,7 @@ async function finish(log, stamp, ownedBrowser, browser) {
     log.matrix?.kpi_numeric_reconcile === "PASS" &&
     log.matrix?.quick_actions_workflows === "PASS" &&
     log.matrix?.medications_overdue_honest === "PASS" &&
+    log.matrix?.permissions_fixture_suite === "PASS" &&
     log.matrix?.preview_deploy_head !== "FAIL";
   log.classification = criticalPass
     ? "READY_FOR_PRODUCTION_ACTIVATION"

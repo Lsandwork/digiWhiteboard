@@ -157,50 +157,8 @@ function activeIssuesForImportantAlerts(data: OpsCommandCenterSnapshot): MyShift
 }
 
 function KpiGlyph({ name }: { name: "dogs" | "boarding" | "taxi" | "classes" | "grooming" }) {
-  const common = { width: 26, height: 26, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true as const };
-  if (name === "dogs") {
-    return (
-      <svg {...common}>
-        <path
-          d="M7.2 10.2c1.1 0 1.9-.9 1.9-1.9S8.3 6.4 7.2 6.4 5.3 7.3 5.3 8.3s.8 1.9 1.9 1.9zm9.6 0c1.1 0 1.9-.9 1.9-1.9s-.8-1.9-1.9-1.9-1.9.9-1.9 1.9.8 1.9 1.9 1.9zM5.6 6.1c.8 0 1.4-.6 1.4-1.4S6.4 3.3 5.6 3.3 4.2 3.9 4.2 4.7s.6 1.4 1.4 1.4zm12.8 0c.8 0 1.4-.6 1.4-1.4s-.6-1.4-1.4-1.4-1.4.6-1.4 1.4.6 1.4 1.4 1.4zM12 9.2c-3.4 0-6.2 2.5-6.2 6.1 0 2.6 2.1 4.7 6.2 4.7s6.2-2.1 6.2-4.7c0-3.6-2.8-6.1-6.2-6.1z"
-          fill="currentColor"
-        />
-      </svg>
-    );
-  }
-  if (name === "boarding") {
-    return (
-      <svg {...common}>
-        <path d="M4 18.5h16M5.5 18.5V11l6.5-4 6.5 4v7.5" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-        <path d="M9 18.5v-4h6v4" stroke="currentColor" strokeWidth="1.8" />
-      </svg>
-    );
-  }
-  if (name === "taxi") {
-    return (
-      <svg {...common}>
-        <path d="M5 16h14l1.2-4.4A2 2 0 0 0 18.3 9H5.7a2 2 0 0 0-1.9 2.6L5 16z" stroke="currentColor" strokeWidth="1.8" />
-        <path d="M8 9l1.2-3h5.6L16 9M7.2 16v2.4M16.8 16v2.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-        <circle cx="8" cy="12.6" r="0.9" fill="currentColor" />
-        <circle cx="16" cy="12.6" r="0.9" fill="currentColor" />
-      </svg>
-    );
-  }
-  if (name === "classes") {
-    return (
-      <svg {...common}>
-        <path d="M3.5 10 12 6l8.5 4L12 14 3.5 10z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-        <path d="M7 12v4.2c0 .7 2.2 2.3 5 2.3s5-1.6 5-2.3V12" stroke="currentColor" strokeWidth="1.8" />
-        <path d="M20.5 10.2V16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg {...common}>
-      <path d="M8 4.5c1.4 0 2.2 1.5 2.2 1.5H14S14.8 4.5 16.2 4.5 19 6.4 19 8.2c0 2.4-2 4.3-4.4 4.3H9.4C7 12.5 5 10.6 5 8.2 5 6.4 6.6 4.5 8 4.5z" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M8.2 12.6 7 19.5M15.8 12.6 17 19.5M10.2 12.6l-.6 6.9M13.8 12.6l.6 6.9" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
-  );
+  const src = MY_SHIFT_ASSETS.kpi[name];
+  return <img src={src} alt="" width={26} height={26} className="myshift-kpi__asset-icon" />;
 }
 
 export function MyShiftDashboard({

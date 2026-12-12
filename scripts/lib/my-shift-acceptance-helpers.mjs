@@ -64,11 +64,17 @@ export function reconcileKpis(ui, facilityPulse, liveFloor) {
   }
   let liveFloorNote = null;
   if (liveFloor?.onSite) {
+    const onSite = liveFloor.onSite.length;
     liveFloorNote = {
-      onSite: liveFloor.onSite.length,
+      onSite,
       boarding: liveFloor.onSiteByCategory?.boarding,
-      grooming: liveFloor.onSiteByCategory?.grooming
+      grooming: liveFloor.onSiteByCategory?.grooming,
+      training: liveFloor.onSiteByCategory?.training,
+      dogsTodayPulse: facilityPulse?.dogsToday,
+      dogsTodayMatchesOnSiteWhenFloorActive:
+        onSite > 0 ? facilityPulse?.dogsToday === onSite + (liveFloor.leftToday ?? 0) + (liveFloor.arrivalsExpected?.length ?? 0) + (liveFloor.lateArrivals?.length ?? 0) : null
     };
+    if (liveFloorNote.dogsTodayMatchesOnSiteWhenFloorActive === false) pass = false;
   }
   return { pass, rows, liveFloorNote };
 }
