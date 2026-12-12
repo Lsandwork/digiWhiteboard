@@ -15,7 +15,9 @@ Runtime inventory (booleans only): `GET /api/admin/login/readiness` on the Previ
 | Example deployment host | `https://f938fdb1-digiwhiteboard.lsand-work.workers.dev` (`e657b938`; rotates per Workers Builds deploy — use PR #454 Cloudflare comment) |
 | Dashboard deep link | [digiwhiteboard → this Preview](https://dash.cloudflare.com/?to=/92fb0913f0524559152da6b3817bfd5f/workers/services/view/digiwhiteboard/production/previews/cursor-my-shift-v2-05d4) |
 
-Attach the four auth secret **names** to **this** branch Preview (not only #453). Until `probe-admin-login-readiness.mjs` exits **0**, do not run CDP My Shift acceptance on the preview host.
+Attach the four auth secret **names** to **this** branch Preview (not only #453). After adding secrets, **push any commit** on the PR branch (or redeploy from dashboard) so the uploaded Worker version binds them — dashboard secrets alone do not update an already-deployed preview host until the next version upload.
+
+Until `probe-admin-login-readiness.mjs` exits **0**, do not run CDP My Shift acceptance on the preview host.
 
 ## PR #453 branch Preview (Team Engagement LMS)
 
