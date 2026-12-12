@@ -841,7 +841,28 @@
 }
 
 .myshift-actions--v2 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.myshift-actions--v2 .myshift-action {
+  min-height: 96px;
+  border-radius: 16px;
+  border-color: rgba(7, 155, 255, 0.55);
+  background: linear-gradient(180deg, rgba(10, 35, 71, 0.95), rgba(6, 26, 54, 0.98));
+}
+
+.myshift-actions--v2 .myshift-action img {
+  width: 32px;
+  height: 32px;
+}
+
+.myshift-panel--shift-notes {
+  border-color: rgba(7, 155, 255, 0.28);
+}
+
+.myshift-panel--shift-notes .bulk-entry-composer {
+  border-radius: 14px;
 }
 
 .myshift-action__sub {

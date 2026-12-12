@@ -9,8 +9,9 @@ import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
 import { chromium } from "playwright";
+import { diffMismatchRatio, maskMyShiftStableRegions, MY_SHIFT_VIEWPORT } from "./lib/my-shift-visual-mask.mjs";
 
-const VIEWPORT = { width: 1585, height: 992 };
+const VIEWPORT = MY_SHIFT_VIEWPORT;
 const cdp = process.env.MY_SHIFT_CDP_URL ?? process.env.TRAINING_LMS_CDP_URL ?? "http://127.0.0.1:9222";
 const base =
   process.env.MY_SHIFT_ACCEPTANCE_BASE_URL ??
@@ -38,37 +39,6 @@ await mkdir(mediaRootResolved, { recursive: true });
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const log = { cdp, base, stamp, steps: [] };
 
-async function diffRatio(a, b) {
-  const left = await sharp(a).resize(VIEWPORT.width, VIEWPORT.height, { fit: "fill" }).raw().ensureAlpha().toBuffer({ resolveWithObject: true });
-  const right = await sharp(b).resize(left.info.width, left.info.height, { fit: "fill" }).raw().ensureAlpha().toBuffer({ resolveWithObject: true });
-  let diff = 0;
-  const pixels = left.info.width * left.info.height;
-  for (let i = 0; i < left.data.length; i += 4) {
-    const dr = Math.abs(left.data[i] - right.data[i]);
-    const dg = Math.abs(left.data[i + 1] - right.data[i + 1]);
-    const db = Math.abs(left.data[i + 2] - right.data[i + 2]);
-    if (dr + dg + db > 60) diff += 1;
-  }
-  return diff / pixels;
-}
-
-async function maskStableRegions(image, width, height) {
-  const overlays = [];
-  const paint = async (w, h, top, left) => ({
-    input: await sharp({
-      create: { width: w, height: h, channels: 4, background: { r: 4, g: 20, b: 39, alpha: 255 } }
-    })
-      .png()
-      .toBuffer(),
-    top,
-    left
-  });
-  overlays.push(await paint(Math.round(width * 0.84), Math.round(height * 0.09), Math.round(height * 0.14), Math.round(width * 0.15)));
-  overlays.push(await paint(Math.round(width * 0.84), Math.round(height * 0.1), Math.round(height * 0.24), Math.round(width * 0.15)));
-  overlays.push(await paint(Math.round(width * 0.84), Math.round(height * 0.24), Math.round(height * 0.4), Math.round(width * 0.15)));
-  overlays.push(await paint(Math.round(width * 0.25), Math.round(height * 0.12), Math.round(height * 0.03), 0));
-  return sharp(image).composite(overlays).png().toBuffer();
-}
 
 const host = new URL(base).hostname;
 let browser;
@@ -135,13 +105,17 @@ if (await loginForm.count()) {
   const refSized = await sharp(refBuf).resize(w, h, { fit: "fill" }).png().toBuffer();
   const actSized = await sharp(actBuf).resize(w, h, { fit: "fill" }).png().toBuffer();
   log.visual = {
-    full: await diffRatio(refSized, actSized),
-    stable: await diffRatio(await maskStableRegions(refSized, w, h), await maskStableRegions(actSized, w, h))
+    full: await diffMismatchRatio(refSized, actSized, VIEWPORT),
+    stable: await diffMismatchRatio(
+      await maskMyShiftStableRegions(refSized, w, h),
+      await maskMyShiftStableRegions(actSized, w, h),
+      VIEWPORT
+    )
   };
   log.visual.passStable = log.visual.stable <= STABLE_MAX;
   log.visual.passFull = log.visual.full <= FULL_MAX;
-  await writeFile(join(mediaRootResolved, `live-cdp-masked-ref-${stamp}.png`), await maskStableRegions(refSized, w, h));
-  await writeFile(join(mediaRootResolved, `live-cdp-masked-actual-${stamp}.png`), await maskStableRegions(actSized, w, h));
+  await writeFile(join(mediaRootResolved, `live-cdp-masked-ref-${stamp}.png`), await maskMyShiftStableRegions(refSized, w, h));
+  await writeFile(join(mediaRootResolved, `live-cdp-masked-actual-${stamp}.png`), await maskMyShiftStableRegions(actSized, w, h));
 }
 
 const metricsPath = join(mediaRootResolved, `live-cdp-log-${stamp}.json`);

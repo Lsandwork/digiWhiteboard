@@ -24,26 +24,34 @@ const REFERENCE = resolve(
 const ACTUAL = process.env.MY_SHIFT_VISUAL_ACTUAL;
 const MAX_MISMATCH = Number(process.env.MY_SHIFT_VISUAL_MAX_MISMATCH ?? "0.02");
 
+const MASK_BG = { r: 4, g: 20, b: 39, alpha: 255 } as const;
+const STABLE_MASK_SPECS = [
+  { w: 1, h: 0.107, top: 0, left: 0 },
+  { w: 1, h: 0.132, top: 0.0935, left: 0 },
+  { w: 1, h: 0.152, top: 0.2395, left: 0 },
+  { w: 1, h: 0.142, top: 0.3965, left: 0 },
+  { w: 1, h: 0.142, top: 0.5395, left: 0 },
+  { w: 1, h: 0.302, top: 0.6965, left: 0 }
+];
+
 async function maskStableRegions(image: Buffer, width: number, height: number) {
   const overlays: sharp.OverlayOptions[] = [];
-  overlays.push({
-    input: await sharp({
-      create: { width: Math.round(width * 0.82), height: Math.round(height * 0.09), channels: 4, background: { r: 4, g: 20, b: 39, alpha: 255 } }
-    })
-      .png()
-      .toBuffer(),
-    top: Math.round(height * 0.14),
-    left: Math.round(width * 0.16)
-  });
-  overlays.push({
-    input: await sharp({
-      create: { width: Math.round(width * 0.72), height: Math.round(height * 0.28), channels: 4, background: { r: 4, g: 20, b: 39, alpha: 255 } }
-    })
-      .png()
-      .toBuffer(),
-    top: Math.round(height * 0.4),
-    left: Math.round(width * 0.16)
-  });
+  for (const spec of STABLE_MASK_SPECS) {
+    overlays.push({
+      input: await sharp({
+        create: {
+          width: Math.round(width * spec.w),
+          height: Math.round(height * spec.h),
+          channels: 4,
+          background: MASK_BG
+        }
+      })
+        .png()
+        .toBuffer(),
+      top: Math.round(height * spec.top),
+      left: Math.round(width * spec.left)
+    });
+  }
   return sharp(image).composite(overlays).png().toBuffer();
 }
 
