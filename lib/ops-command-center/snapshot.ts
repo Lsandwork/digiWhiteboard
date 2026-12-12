@@ -59,6 +59,7 @@ import {
   type MyShiftFacilityFeed
 } from "@/lib/ops-command-center/my-shift-facility-feed";
 import { loadLiveFloor, type LiveFloor } from "@/lib/ops-command-center/live-floor";
+import { enrichOnSiteCareFields } from "@/lib/ops-command-center/my-shift-floor-enrich";
 import { buildMyShiftCarePanels, type MyShiftCarePanels } from "@/lib/ops-command-center/my-shift-care";
 import {
   myShiftQuickActionsForUser,
@@ -521,6 +522,16 @@ export async function buildOpsCommandCenterSnapshot(input: {
 
   const dogsOnFloor = Math.max(dogsOnFloorFromOps, checkingInCount + checkingOutCount);
 
+  let resolvedLiveFloor = liveFloor;
+  if (liveFloor && !liveFloor.error && liveFloor.onSite.length > 0) {
+    const enrichedOnSite = await withTimeoutFallback(
+      enrichOnSiteCareFields(hungSupabase, liveFloor.onSite),
+      12_000,
+      liveFloor.onSite
+    );
+    resolvedLiveFloor = { ...liveFloor, onSite: enrichedOnSite };
+  }
+
   const taskWork = allOpenTasks.map(taskToWorkItem);
   const myTaskWork = (input.adminUserId ? myTasks : allOpenTasks).map(taskToWorkItem);
   const notifWork = notifications.filter((n) => !n.resolvedAt).map(notificationToWorkItem);
@@ -764,7 +775,7 @@ export async function buildOpsCommandCenterSnapshot(input: {
       additionalServices: additionalServicesFeed.services
     },
     facilityPulse: facilityPulseFromSources(
-      liveFloor,
+      resolvedLiveFloor,
       statusCounts,
       dogsOnFloor,
       groomerDashboard ? additionalServicesFeed.services.length : 0
@@ -772,10 +783,10 @@ export async function buildOpsCommandCenterSnapshot(input: {
     teamOnShift: teamShift.team,
     teamOnShiftBusinessDate: teamShift.businessDate,
     viewerShiftLogin: teamShift.viewer,
-    liveFloor,
+    liveFloor: resolvedLiveFloor,
     carePanels: buildMyShiftCarePanels({
       tlBoard: tlBoardSnapshot,
-      liveFloor,
+      liveFloor: resolvedLiveFloor,
       bodyChecksSubmittedToday,
       checkIns: checkingInCount,
       checkOuts: checkingOutCount

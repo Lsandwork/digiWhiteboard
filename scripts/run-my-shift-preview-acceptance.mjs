@@ -217,7 +217,9 @@ async function main() {
   log.matrix.feedings_authoritative =
     /feedings today/i.test(care) &&
     (feedingRows > 0 ||
-      /no feeding instructions|free-text feeding|unavailable|gingr_api_key|not configured/i.test(care))
+      /no feeding instructions|free-text feeding|from gingr reservation|unavailable|gingr_api_key|not configured/i.test(
+        care
+      ))
       ? "PASS"
       : /not synced into ruffops yet/i.test(care)
         ? "FAIL"
@@ -380,13 +382,18 @@ async function main() {
 }
 
 async function finish(log, stamp, ownedBrowser, browser) {
+  const functionalPass =
+    log.matrix?.gingr_floor_live === "PASS" &&
+    log.matrix?.allergies_real_rows === "PASS" &&
+    log.matrix?.feedings_real_rows === "PASS" &&
+    log.matrix?.feedings_authoritative === "PASS";
   const criticalPass =
     log.authenticated &&
+    functionalPass &&
     log.enterKey?.pass === true &&
     log.enterKey?.textPersistedAfterReload === true &&
     log.visual?.passStable === true &&
     log.matrix?.gingr_homepage_shortcuts_removed === "PASS" &&
-    (log.matrix?.feedings_authoritative === "PASS" || log.matrix?.feedings_authoritative === "PARTIAL") &&
     log.matrix?.kpi_numeric_reconcile === "PASS" &&
     log.matrix?.quick_actions_workflows === "PASS" &&
     log.matrix?.medications_overdue_honest === "PASS" &&
@@ -394,15 +401,18 @@ async function finish(log, stamp, ownedBrowser, browser) {
     log.matrix?.preview_deploy_head !== "FAIL";
   const roleBlocked =
     log.roleMatrix?.blocked?.length > 0 && log.matrix?.role_matrix_multi_session !== "PASS";
+  const feedingsBlocked = log.matrix?.feedings_real_rows === "BLOCKED_GINGR_CAPABILITY";
   log.classification = criticalPass
     ? roleBlocked
       ? "BLOCKED_OWNER_ACTION_REQUIRED"
       : "READY_FOR_PRODUCTION_ACTIVATION"
-    : log.probePass === false
-      ? "BLOCKED"
-      : log.matrix?.preview_deploy_head === "FAIL"
-        ? "BLOCKED_PREVIEW_NOT_HEAD"
-        : "FAIL";
+    : feedingsBlocked
+      ? "BLOCKED_OWNER_ACTION_REQUIRED"
+      : log.probePass === false
+        ? "BLOCKED"
+        : log.matrix?.preview_deploy_head === "FAIL"
+          ? "BLOCKED_PREVIEW_NOT_HEAD"
+          : "FAIL";
   log.expectedShaPrefix = EXPECTED_SHA_PREFIX;
   const out = join(mediaRoot, `preview-acceptance-log-${stamp}.json`);
   await writeFile(out, `${JSON.stringify(log, null, 2)}\n`);
