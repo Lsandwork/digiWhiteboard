@@ -9,10 +9,23 @@
 - Reservation records include **free-text** feeding fields on warnings / notes (for example `warnings.feeding`, `notes.feeding_notes`, and normalized live-board `feeding_notes` when present).
 - **Team Lead digi board** medication sync is separate (`lib/tl-digi-board/*`); there is **no** parallel structured “meal schedule” module in TL snapshot today.
 
-## What Gingr does not expose in this integration
+## Feeding Report (employee SoR — reports.gingrapp.com)
 
-- No first-class **per-meal timetable** (AM/PM slots with authoritative “due / administered” states) is consumed from Gingr APIs in digiWhiteboard.
-- My Shift therefore shows **on-file feeding instructions** per on-site dog when text exists on the reservation snapshot, labeled **“On file”** — not fabricated schedule rows or counts.
+Owner-confirmed columns: **Animal, Type, Units, Amount, Schedule, Instructions, AM, Lunch, PM, Night, Owner Providing Food.**
+
+Read-only consumer (PR #454):
+
+| Module | Role |
+| --- | --- |
+| `lib/ops-command-center/gingr-feeding-report.ts` | `GET /api/v1/get_feeding_report` (day) + `get_feeding_report_history` (per reservation); parses grid columns |
+| `lib/ops-command-center/my-shift-feeding-report-load.ts` | Loads rows for on-site dogs during ops snapshot (6s budget, parallel with floor enrich) |
+| `lib/ops-command-center/my-shift-care.ts` | **Feedings Today** rows: report first, then reservation/`get_feeding_info` profile, then free-text |
+
+**Honesty:** AM/Lunch/PM/Night are **scheduled periods** (cell text = portion/notes), never mapped to “fed” or completion. `statusLabel` stays `null` for report rows. No writeback.
+
+## Fallback when report API is empty
+
+- Reservation / `get_feeding_info` profile and free-text feeding instructions still surface when the Feeding Report endpoints return no parseable rows.
 
 ## UI honesty rules
 
@@ -51,7 +64,7 @@ Authenticated acceptance snapshot with **`liveFloor.error: null`**, **`onSite: 3
 
 **Missing integration:** no read-only consumer for a Gingr **per-meal feeding schedule** or **feeding administration** API (unlike medications via TL board + `get_medication_report_history` in `lib/tl-digi-board/gingr-medication-report.ts`).
 
-**Status:** still **`BLOCKED_GINGR_CAPABILITY`** until owner Try Live Gingr walkthrough — do not mark feedings complete in acceptance reports.
+**Status:** **`PARTIAL`** — code path targets Feeding Report APIs; acceptance requires Preview/prod probe showing parseable rows (`carePanels.feedings.rows` sourced from `feedingReport.source`). If endpoints stay HTTP 404/empty, UI remains handoff + reservation fallbacks — do not claim schedule parity without API evidence.
 
 ## Owner Try Live Gingr walkthrough (read-only checklist)
 

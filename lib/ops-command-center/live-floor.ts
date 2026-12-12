@@ -1,5 +1,9 @@
 import { extractPhotoUrl } from "@/lib/board-utils";
 import { createGingrClient, normalizeGingrReservationList } from "@/lib/integrations/gingr/client";
+import {
+  parseGingrReservationFeedingProfile,
+  type GingrReservationFeedingProfile
+} from "@/lib/ops-command-center/gingr-reservation-feeding";
 
 export type FloorCategory = "boarding" | "daycare" | "training" | "grooming" | "outing" | "other";
 
@@ -20,6 +24,7 @@ export type FloorDog = {
   photoUrl: string | null;
   dietaryNotes: string | null;
   feedingInstructions: string | null;
+  feedingProfile: GingrReservationFeedingProfile | null;
   careNotes: string | null;
 };
 
@@ -69,7 +74,7 @@ function text(value: unknown): string | null {
 }
 
 /** Gingr sometimes nests notes as objects; never surface `[object Object]`. */
-function plainNoteText(value: unknown, depth = 0): string | null {
+export function plainNoteText(value: unknown, depth = 0): string | null {
   if (value == null || depth > 4) return null;
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return text(value);
@@ -202,6 +207,16 @@ export function mapFloorDog(row: unknown): FloorDog | null {
   if (!animalId || !dogName || !reservationId) return null;
   const serviceType = text(type?.type ?? type?.name) ?? "Reservation";
   const ownerName = [text(owner?.first_name), text(owner?.last_name)].filter(Boolean).join(" ") || null;
+  const feedingProfile = parseGingrReservationFeedingProfile(record);
+  const feedingInstructions =
+    feedingProfile?.feedingInstructions ??
+    firstCleanWarning(warnings, ["feeding", "feeding_instructions", "feeding_notes", "meals", "meal_plan"]) ??
+    cleanWarning(notes?.feeding_notes) ??
+    cleanWarning(notes?.feeding) ??
+    cleanWarning(animal?.feeding_notes) ??
+    cleanWarning(animal?.feeding) ??
+    cleanWarning(record.feeding_notes) ??
+    deepFeedingInstructions(record);
   return {
     reservationId,
     animalId,
@@ -218,14 +233,8 @@ export function mapFloorDog(row: unknown): FloorDog | null {
     hasNotes: Boolean(text(notes?.reservation_notes) || text(notes?.animal_notes)),
     photoUrl: extractPhotoUrl(animal ?? {}, record),
     dietaryNotes: firstCleanWarning(warnings, ["diet", "dietary", "food", "diet_restrictions"]),
-    feedingInstructions:
-      firstCleanWarning(warnings, ["feeding", "feeding_instructions", "feeding_notes", "meals", "meal_plan"]) ??
-      cleanWarning(notes?.feeding_notes) ??
-      cleanWarning(notes?.feeding) ??
-      cleanWarning(animal?.feeding_notes) ??
-      cleanWarning(animal?.feeding) ??
-      cleanWarning(record.feeding_notes) ??
-      deepFeedingInstructions(record),
+    feedingInstructions,
+    feedingProfile,
     careNotes:
       cleanWarning(notes?.animal_notes) ??
       cleanWarning(notes?.reservation_notes) ??

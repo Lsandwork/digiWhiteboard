@@ -1,6 +1,21 @@
 import type { TlBoardMedicationRow, TlDigiBoardSnapshot } from "@/lib/tl-digi-board/types";
 import { currentMedicationPeriodAt, periodLabel } from "@/lib/tl-digi-board/medication-windows";
+import {
+  formatGingrFeedingReportDetail,
+  formatGingrFeedingReportMealLabel,
+  rowHasScheduledFeeding,
+  type GingrFeedingReportRow
+} from "@/lib/ops-command-center/gingr-feeding-report";
+import {
+  formatFeedingDetailLine,
+  formatFeedingScheduleLabel
+} from "@/lib/ops-command-center/gingr-reservation-feeding";
 import type { LiveFloor } from "@/lib/ops-command-center/live-floor";
+import {
+  resolveFeedingReportRowForDog,
+  type MyShiftGingrFeedingReportSnapshot
+} from "@/lib/ops-command-center/my-shift-feeding-report-load";
+import { gingrEmployeeFeedingReportUrl } from "@/lib/ruffops-checklist/gingr-links";
 import type { MyShiftGingrFeedingCapability } from "@/lib/ops-command-center/my-shift-feeding-gingr";
 
 export type MyShiftCareSource = "ok" | "stale" | "error" | "unavailable";
@@ -271,23 +286,71 @@ function buildAllergyRows(floor: LiveFloor | null): MyShiftAllergyRow[] {
   return rows;
 }
 
-function buildFeedingRows(floor: LiveFloor | null): MyShiftFeedingRow[] {
-  if (!floor?.onSite?.length || floor.error) return [];
-  const rows: MyShiftFeedingRow[] = [];
-  for (const dog of floor.onSite) {
-    const instructions = resolveDogFeedingText(dog);
-    if (!instructions) continue;
-    rows.push({
-      id: `${dog.reservationId}:feeding`,
+function mapReportRowToMyShift(
+  dog: LiveFloor["onSite"][number],
+  report: GingrFeedingReportRow,
+  syncedAt: string | null
+): MyShiftFeedingRow {
+  return {
+    id: `${dog.reservationId}:feeding-report`,
+    dogName: dog.dogName,
+    animalId: dog.animalId,
+    photoUrl: dog.photoUrl,
+    mealLabel: formatGingrFeedingReportMealLabel(report),
+    foodQtyInstructions: formatGingrFeedingReportDetail(report),
+    statusLabel: null,
+    category: dog.category,
+    lastSyncedAt: syncedAt
+  };
+}
+
+function mapProfileOrTextRow(
+  dog: LiveFloor["onSite"][number],
+  syncedAt: string | null
+): MyShiftFeedingRow | null {
+  if (dog.feedingProfile && (dog.feedingProfile.feedingInstructions || dog.feedingProfile.feedingSchedule)) {
+    return {
+      id: `${dog.reservationId}:feeding-profile`,
       dogName: dog.dogName,
       animalId: dog.animalId,
       photoUrl: dog.photoUrl,
-      mealLabel: feedingMealLabel(instructions),
-      foodQtyInstructions: instructions,
-      statusLabel: "From Gingr reservation",
+      mealLabel: formatFeedingScheduleLabel(dog.feedingProfile),
+      foodQtyInstructions: formatFeedingDetailLine(dog.feedingProfile),
+      statusLabel: null,
       category: dog.category,
-      lastSyncedAt: floor.syncedAt
-    });
+      lastSyncedAt: syncedAt
+    };
+  }
+  const instructions = resolveDogFeedingText(dog);
+  if (!instructions) return null;
+  return {
+    id: `${dog.reservationId}:feeding`,
+    dogName: dog.dogName,
+    animalId: dog.animalId,
+    photoUrl: dog.photoUrl,
+    mealLabel: feedingMealLabel(instructions),
+    foodQtyInstructions: instructions,
+    statusLabel: null,
+    category: dog.category,
+    lastSyncedAt: syncedAt
+  };
+}
+
+function buildFeedingRows(
+  floor: LiveFloor | null,
+  feedingReport: MyShiftGingrFeedingReportSnapshot | null | undefined
+): MyShiftFeedingRow[] {
+  if (!floor?.onSite?.length || floor.error) return [];
+  const rows: MyShiftFeedingRow[] = [];
+  const syncedAt = feedingReport?.syncedAt ?? floor.syncedAt;
+  for (const dog of floor.onSite) {
+    const report = resolveFeedingReportRowForDog(dog, feedingReport);
+    if (report && (rowHasScheduledFeeding(report) || report.instructions || report.amount)) {
+      rows.push(mapReportRowToMyShift(dog, report, syncedAt));
+    } else {
+      const fallback = mapProfileOrTextRow(dog, floor.syncedAt);
+      if (fallback) rows.push(fallback);
+    }
     if (rows.length >= 12) break;
   }
   return rows;
@@ -296,7 +359,7 @@ function buildFeedingRows(floor: LiveFloor | null): MyShiftFeedingRow[] {
 function formatGingrCapabilityGap(capability: MyShiftGingrFeedingCapability | null | undefined): string | null {
   if (!capability?.endpoints?.length) return null;
   const parts = capability.endpoints.map((e) => `${e.name} → HTTP ${e.httpStatus ?? "n/a"}`);
-  return `No machine-readable feeding schedule in Partner API probes (${parts.join("; ")}). Staff record meals in Gingr Feeding Report UI — not exposed like get_medication_report_history.`;
+  return `No parseable Feeding Report rows from Partner API probes (${parts.join("; ")}). Use Gingr Feeding Report (reports.gingrapp.com) for authoritative schedules.`;
 }
 
 export function buildMyShiftCarePanels(input: {
@@ -307,6 +370,7 @@ export function buildMyShiftCarePanels(input: {
   checkIns?: number | null;
   checkOuts?: number | null;
   feedingGingrCapability?: MyShiftGingrFeedingCapability | null;
+  feedingReport?: MyShiftGingrFeedingReportSnapshot | null;
   now?: Date;
 }): MyShiftCarePanels {
   const now = input.now ?? new Date();
@@ -381,7 +445,7 @@ export function buildMyShiftCarePanels(input: {
   const allergySource = floorCareSource(floor);
   const feedingSource = floorCareSource(floor);
   const allergyRows = buildAllergyRows(floor);
-  const feedingRows = buildFeedingRows(floor);
+  const feedingRows = buildFeedingRows(floor, input.feedingReport);
 
   const allergyMessage = floorSyncMessage(floor, "Allergy");
   const capabilityGap = formatGingrCapabilityGap(input.feedingGingrCapability);
@@ -392,14 +456,13 @@ export function buildMyShiftCarePanels(input: {
         "No feeding instructions on file for dogs currently checked in. Record meals in Gingr Feeding Report when instructions are not on the reservation."
       : null);
 
-  const handoffDog = floor?.onSite?.[0];
   const feedingHandoff: MyShiftFeedingHandoff | null =
     feedingSource === "ok" && !feedingRows.length
       ? {
-          label: "Look up feeding in Gingr",
-          href: handoffDog ? `/gingr?animalId=${encodeURIComponent(handoffDog.animalId)}` : "/gingr",
+          label: "Open Gingr Feeding Report",
+          href: gingrEmployeeFeedingReportUrl(),
           detail:
-            "My Shift does not replace Gingr Feeding Report. Open the dog in Gingr for authoritative meal logging."
+            "My Shift shows read-only schedules when the Feeding Report API returns data. Meal logging stays in Gingr Feeding Report — not written back from Fitdog."
         }
       : null;
 

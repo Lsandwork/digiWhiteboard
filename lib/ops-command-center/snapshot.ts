@@ -15,6 +15,7 @@ import {
   OPS_SNAPSHOT_LAST_GOOD_KEY,
   OPS_SNAPSHOT_LAST_GOOD_TTL_MS,
   OPS_LIVE_FLOOR_ENRICH_TIMEOUT_MS,
+  OPS_FEEDING_REPORT_LOAD_TIMEOUT_MS,
   OPS_SNAPSHOT_POSITIVE_TTL_MS,
   OPS_SNAPSHOT_TIMEOUT_MS
 } from "@/lib/ops-command-center/constants";
@@ -62,6 +63,10 @@ import {
 import { loadLiveFloor, type LiveFloor } from "@/lib/ops-command-center/live-floor";
 import { enrichOnSiteCareFields } from "@/lib/ops-command-center/my-shift-floor-enrich";
 import { probeMyShiftGingrFeedingCapability } from "@/lib/ops-command-center/my-shift-feeding-gingr";
+import {
+  loadMyShiftGingrFeedingReportForFloor,
+  type MyShiftGingrFeedingReportSnapshot
+} from "@/lib/ops-command-center/my-shift-feeding-report-load";
 import { loadTlDigiBoardForMyShift } from "@/lib/ops-command-center/my-shift-tl-board";
 import { buildMyShiftCarePanels, type MyShiftCarePanels } from "@/lib/ops-command-center/my-shift-care";
 import {
@@ -538,6 +543,15 @@ export async function buildOpsCommandCenterSnapshot(input: {
   const dogsOnFloor = Math.max(dogsOnFloorFromOps, checkingInCount + checkingOutCount);
 
   const probeSample = liveFloor?.onSite?.[0];
+  const emptyFeedingReportSnapshot = (): MyShiftGingrFeedingReportSnapshot => ({
+    syncedAt: new Date().toISOString(),
+    businessDate,
+    rowsByReservationId: {},
+    rowsByAnimalId: {},
+    source: null,
+    loadedReservations: 0,
+    error: null
+  });
   const enrichAndTeamPromise = Promise.all([
     enrichLiveFloorOnSite(hungSupabase, liveFloor),
     withTimeoutFallback(
@@ -546,9 +560,9 @@ export async function buildOpsCommandCenterSnapshot(input: {
       }),
       OPS_SNAPSHOT_TIMEOUT_MS,
       {
-        businessDate: pacificTodayKey(),
+        businessDate,
         team: [] as TeamMemberCard[],
-        viewer: { businessDate: pacificTodayKey(), firstLoginAt: null }
+        viewer: { businessDate, firstLoginAt: null }
       }
     ),
     probeSample && !liveFloor?.error
@@ -559,6 +573,13 @@ export async function buildOpsCommandCenterSnapshot(input: {
           }),
           OPS_LIVE_FLOOR_ENRICH_TIMEOUT_MS,
           null
+        )
+      : Promise.resolve(null),
+    liveFloor?.onSite?.length && !liveFloor.error
+      ? withTimeoutFallback(
+          loadMyShiftGingrFeedingReportForFloor(liveFloor.onSite, businessDate),
+          OPS_FEEDING_REPORT_LOAD_TIMEOUT_MS,
+          emptyFeedingReportSnapshot()
         )
       : Promise.resolve(null)
   ]);
@@ -727,7 +748,7 @@ export async function buildOpsCommandCenterSnapshot(input: {
     }
   }
 
-  const [resolvedLiveFloor, teamShift, feedingGingrCapability] = await enrichAndTeamPromise;
+  const [resolvedLiveFloor, teamShift, feedingGingrCapability, feedingReport] = await enrichAndTeamPromise;
 
   return {
     greetingName: greetingNameFromEmail(input.email, input.displayName),
@@ -811,7 +832,8 @@ export async function buildOpsCommandCenterSnapshot(input: {
       bodyChecksSubmittedToday,
       checkIns: checkingInCount,
       checkOuts: checkingOutCount,
-      feedingGingrCapability
+      feedingGingrCapability,
+      feedingReport
     }),
     quickActions: myShiftQuickActionsForUser(input.access, input.roleKey)
   };

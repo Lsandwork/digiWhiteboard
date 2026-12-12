@@ -1,6 +1,9 @@
 import "server-only";
 
-import { createGingrClient } from "@/lib/integrations/gingr/client";
+import { createGingrClient, unwrapGingrData } from "@/lib/integrations/gingr/client";
+import { countGingrFeedingReportLikeRows } from "@/lib/ops-command-center/gingr-feeding-report";
+import { parseGingrFeedingInfoPayload } from "@/lib/ops-command-center/gingr-reservation-feeding";
+import type { GingrReservationFeedingProfile } from "@/lib/ops-command-center/gingr-reservation-feeding";
 import { getTtlCache, setTtlCache } from "@/lib/server-ttl-cache";
 
 const PROBE_CACHE_KEY = "my-shift:gingr-feeding-endpoint-probe";
@@ -33,6 +36,8 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function countMealLikeRows(payload: unknown): number {
+  const reportRows = countGingrFeedingReportLikeRows(payload);
+  if (reportRows > 0) return reportRows;
   const root = asRecord(payload);
   if (!root) return 0;
   const data = root.data ?? root.feedings ?? root.meals ?? root.history;
@@ -134,4 +139,43 @@ export async function probeMyShiftGingrFeedingCapability(input: {
   };
   setTtlCache(PROBE_CACHE_KEY, capability, PROBE_TTL_MS);
   return capability;
+}
+
+const FEEDING_INFO_CACHE_MS = 15 * 60 * 1000;
+
+/** GET /api/v1/get_feeding_info?key=&animal_id= — read-only animal feeding profile. */
+export async function fetchGingrFeedingInfoForAnimal(
+  animalId: string
+): Promise<GingrReservationFeedingProfile | null> {
+  const id = animalId.trim();
+  if (!id) return null;
+  const cacheKey = `my-shift:gingr-feeding-info:${id}`;
+  const cached = getTtlCache<GingrReservationFeedingProfile>(cacheKey);
+  if (cached) return cached;
+
+  const client = createGingrClient();
+  if (!client.config.apiKey) return null;
+
+  const url = new URL(`${client.config.baseUrl}/api/v1/get_feeding_info`);
+  url.searchParams.set("key", client.config.apiKey);
+  url.searchParams.set("animal_id", id);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const response = await fetch(url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: controller.signal
+    });
+    if (!response.ok) return null;
+    const payload = unwrapGingrData(await response.json().catch(() => null));
+    const profile = parseGingrFeedingInfoPayload(payload);
+    if (profile) setTtlCache(cacheKey, profile, FEEDING_INFO_CACHE_MS);
+    return profile;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
