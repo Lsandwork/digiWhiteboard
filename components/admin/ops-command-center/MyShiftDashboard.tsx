@@ -7,6 +7,7 @@ import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot
 import type { OpsWorkItem } from "@/lib/ops-command-center/adapters/staff-ops-feed";
 import type { WorkItemAction } from "@/lib/ops-command-center/work-item-actions";
 import { MY_SHIFT_ASSETS, myShiftPortraitForName } from "@/lib/ops-command-center/my-shift-assets";
+import { tlDogPhotoCandidates } from "@/lib/tl-digi-board/animal-photos";
 import type { MyShiftQuickActionId } from "@/lib/ops-command-center/my-shift-quick-actions";
 import { toCrossoverBulkPayload } from "@/lib/staff/bulk-shift-log";
 import type { ShiftLogType } from "@/lib/staff/front-desk-log";
@@ -117,6 +118,25 @@ function severityMark(severity: string) {
   return "1";
 }
 
+function careSyncFootnote(lastSyncAt: string | null | undefined, source: string) {
+  if (!lastSyncAt) return null;
+  const stale = source === "stale" || source === "error";
+  return `Last sync ${relativeFrom(lastSyncAt)}${stale ? " (stale)" : ""}`;
+}
+
+function careDogPhoto(animalId: string, photoUrl: string | null) {
+  const candidates = tlDogPhotoCandidates(animalId, photoUrl);
+  return candidates[0] ?? null;
+}
+
+function CareDogThumb({ photo, name }: { photo: string | null; name: string }) {
+  return (
+    <div className="myshift-care-thumb" aria-hidden>
+      {photo ? <img src={photo} alt="" /> : initials(name)}
+    </div>
+  );
+}
+
 function priorityRank(priority: string) {
   if (priority === "critical") return 0;
   if (priority === "high") return 1;
@@ -128,23 +148,78 @@ type MyShiftAlertRow = {
   id: string;
   severity: string;
   title: string;
+  summary: string | null;
   detail: string | null;
+  fullText: string | null;
+  occurredAt: string | null;
   hrefTab: string | null;
   dogName?: string | null;
 };
 
+function alertPriorityLabel(severity: string) {
+  if (severity === "critical") return "Critical";
+  if (severity === "high") return "High";
+  if (severity === "attention") return "Attention";
+  return "Info";
+}
+
+function alertSummaryLine(title: string, detail: string | null, dogName?: string | null) {
+  const base = detail?.trim() || title;
+  const withDog = dogName && !base.toLowerCase().includes(dogName.toLowerCase()) ? `${dogName}: ${base}` : base;
+  if (withDog.length <= 96) return withDog;
+  return `${withDog.slice(0, 93).trimEnd()}…`;
+}
+
 function activeIssuesForImportantAlerts(data: OpsCommandCenterSnapshot): MyShiftAlertRow[] {
-  const fromNeeds = (data.needsAttention || []).filter((item) => item.kind === "active_issue");
-  const fromWork = (data.openWork || [])
-    .filter((item) => item.kind === "active_issue")
-    .map((item) => ({
+  const mapAlert = (item: {
+    id: string;
+    severity: string;
+    title: string;
+    detail: string | null;
+    hrefTab: string | null;
+    dogName?: string | null;
+    dueAt?: string | null;
+  }): MyShiftAlertRow => {
+    const fullText = [item.title, item.detail].filter(Boolean).join("\n\n");
+    return {
       id: item.id,
-      severity: item.priority,
+      severity: item.severity,
       title: item.title,
+      summary: alertSummaryLine(item.title, item.detail, item.dogName),
       detail: item.detail,
+      fullText: fullText || null,
+      occurredAt: item.dueAt ?? null,
       hrefTab: item.hrefTab || "active_issues",
       dogName: item.dogName ?? null
-    }));
+    };
+  };
+
+  const fromNeeds = (data.needsAttention || [])
+    .filter((item) => item.kind === "active_issue")
+    .map((item) =>
+      mapAlert({
+        id: item.id,
+        severity: item.severity,
+        title: item.title,
+        detail: item.detail,
+        hrefTab: item.hrefTab,
+        dogName: item.dogName
+      })
+    );
+
+  const fromWork = (data.openWork || [])
+    .filter((item) => item.kind === "active_issue")
+    .map((item) =>
+      mapAlert({
+        id: item.id,
+        severity: item.priority,
+        title: item.title,
+        detail: item.detail,
+        hrefTab: item.hrefTab || "active_issues",
+        dogName: item.dogName ?? null,
+        dueAt: item.dueAt
+      })
+    );
   const seen = new Set<string>();
   return [...fromNeeds, ...fromWork]
     .filter((item) => {
@@ -542,15 +617,17 @@ export function MyShiftDashboard({
                 <li key={row.id}>
                   <div className="myshift-care-list__main">
                     <strong>{row.dogName}</strong>
-                    <span>{row.medicationName}</span>
-                  </div>
-                  {row.dueLabel ? (
-                    <span
-                      className={`myshift-pill ${row.status === "overdue" || row.status === "due_now" ? "myshift-pill--danger" : ""}`}
-                    >
-                      {row.dueLabel}
+                    <span>
+                      {row.medicationName}
+                      {row.dueLabel ? ` · ${row.dueLabel}` : ""}
                     </span>
-                  ) : null}
+                    {row.detail ? <span className="myshift-sub">{row.detail}</span> : null}
+                  </div>
+                  <span
+                    className={`myshift-pill ${row.status === "overdue" || row.status === "due_now" ? "myshift-pill--danger" : ""}`}
+                  >
+                    {row.statusBadge}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -561,6 +638,9 @@ export function MyShiftDashboard({
                 : "Medication schedule unavailable."}
             </p>
           )}
+          {careSyncFootnote(care.medications.sync.lastSyncAt, care.medications.source) ? (
+            <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.medications.sync.lastSyncAt, care.medications.source)}</p>
+          ) : null}
         </section>
 
         <section className="myshift-panel myshift-panel--care">
@@ -572,20 +652,35 @@ export function MyShiftDashboard({
           </div>
           {care.allergies.message ? <p className="myshift-care-note">{care.allergies.message}</p> : null}
           {care.allergies.rows.length ? (
-            <ul className="myshift-care-list">
-              {care.allergies.rows.map((row) => (
-                <li key={row.id}>
-                  <div className="myshift-care-list__main">
-                    <strong>{row.dogName}</strong>
-                    <span className="myshift-tag">{row.trigger}</span>
-                  </div>
-                  {row.category ? <span className="myshift-sub">{row.category}</span> : null}
-                </li>
-              ))}
+            <ul className="myshift-care-list myshift-care-list--rich">
+              {care.allergies.rows.map((row) => {
+                const photo = careDogPhoto(row.animalId, row.photoUrl);
+                return (
+                  <li key={row.id}>
+                    <div className="myshift-care-dog">
+                      <CareDogThumb photo={photo} name={row.dogName} />
+                      <div className="myshift-care-list__main">
+                        <strong>
+                          <a href={`/gingr?animalId=${encodeURIComponent(row.animalId)}`}>{row.dogName}</a>
+                        </strong>
+                        <span className="myshift-tag">{row.documentedAllergy}</span>
+                        {row.dietary ? <span className="myshift-sub">Dietary: {row.dietary}</span> : null}
+                        {row.careNotes ? <span className="myshift-sub">Care: {row.careNotes}</span> : null}
+                        {row.category ? <span className="myshift-sub">{row.category}</span> : null}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
+          ) : care.allergies.source === "ok" ? (
+            <p className="myshift-empty">No documented allergies on file for dogs currently on site.</p>
           ) : (
-            <p className="myshift-empty">No on-site allergy notes in Gingr right now.</p>
+            <p className="myshift-empty">Allergy data unavailable until Gingr floor sync succeeds.</p>
           )}
+          {careSyncFootnote(care.allergies.sync.lastSyncAt, care.allergies.source) ? (
+            <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.allergies.sync.lastSyncAt, care.allergies.source)}</p>
+          ) : null}
         </section>
 
         <section className="myshift-panel myshift-panel--care">
@@ -595,7 +690,38 @@ export function MyShiftDashboard({
               Feedings Today
             </h3>
           </div>
-          <p className="myshift-care-note">{care.feedings.message}</p>
+          {care.feedings.message && !care.feedings.rows.length ? (
+            <p className="myshift-care-note">{care.feedings.message}</p>
+          ) : null}
+          {care.feedings.rows.length ? (
+            <ul className="myshift-care-list myshift-care-list--rich">
+              {care.feedings.rows.map((row) => {
+                const photo = careDogPhoto(row.animalId, row.photoUrl);
+                return (
+                  <li key={row.id}>
+                    <div className="myshift-care-dog">
+                      <CareDogThumb photo={photo} name={row.dogName} />
+                      <div className="myshift-care-list__main">
+                        <strong>
+                          <a href={`/gingr?animalId=${encodeURIComponent(row.animalId)}`}>{row.dogName}</a>
+                        </strong>
+                        <span>{row.mealLabel}</span>
+                        <span className="myshift-sub">{row.foodQtyInstructions}</span>
+                        {row.statusLabel ? <span className="myshift-pill">{row.statusLabel}</span> : null}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : care.feedings.source === "ok" ? (
+            <p className="myshift-empty">
+              No feeding instructions on Gingr reservations for dogs currently on site.
+            </p>
+          ) : null}
+          {careSyncFootnote(care.feedings.sync.lastSyncAt, care.feedings.source) ? (
+            <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.feedings.sync.lastSyncAt, care.feedings.source)}</p>
+          ) : null}
         </section>
       </div>
 
@@ -612,18 +738,25 @@ export function MyShiftDashboard({
           </div>
           {alerts.length ? (
             alerts.map((alert) => (
-              <button
-                key={alert.id}
-                type="button"
-                className="myshift-alert"
-                onClick={() => alert.hrefTab && go(alert.hrefTab)}
-              >
-                <span className={`myshift-sev ${severityClass(alert.severity)}`}>{severityMark(alert.severity)}</span>
-                <span>
-                  <strong>{alert.title}</strong>
-                  {alert.detail ? <div className="myshift-sub">{alert.detail}</div> : null}
-                </span>
-              </button>
+              <details key={alert.id} className="myshift-alert-details">
+                <summary className="myshift-alert">
+                  <span className={`myshift-sev ${severityClass(alert.severity)}`}>{severityMark(alert.severity)}</span>
+                  <span className="myshift-alert__body">
+                    <strong>{alert.title}</strong>
+                    <span className="myshift-alert__meta">
+                      {alertPriorityLabel(alert.severity)}
+                      {alert.occurredAt ? ` · ${relativeFrom(alert.occurredAt)}` : ""}
+                    </span>
+                    {alert.summary ? <span className="myshift-sub">{alert.summary}</span> : null}
+                  </span>
+                </summary>
+                {alert.fullText ? <p className="myshift-alert__full">{alert.fullText}</p> : null}
+                {alert.hrefTab ? (
+                  <button type="button" className="myshift-link myshift-alert__open" onClick={() => go(alert.hrefTab!)}>
+                    Open issue →
+                  </button>
+                ) : null}
+              </details>
             ))
           ) : (
             <p className="myshift-empty">No active issues right now.</p>

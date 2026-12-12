@@ -1,3 +1,4 @@
+import { extractPhotoUrl } from "@/lib/board-utils";
 import { createGingrClient, normalizeGingrReservationList } from "@/lib/integrations/gingr/client";
 
 export type FloorCategory = "boarding" | "daycare" | "training" | "grooming" | "outing" | "other";
@@ -16,6 +17,10 @@ export type FloorDog = {
   allergies: string | null;
   medicines: string | null;
   hasNotes: boolean;
+  photoUrl: string | null;
+  dietaryNotes: string | null;
+  feedingInstructions: string | null;
+  careNotes: string | null;
 };
 
 export type FloorPickup = FloorDog & { minutesLate: number; overstay: boolean };
@@ -88,6 +93,15 @@ export function cleanWarning(value: unknown): string | null {
   return plain.slice(0, 240);
 }
 
+function firstCleanWarning(source: Record<string, unknown> | null, keys: string[]): string | null {
+  if (!source) return null;
+  for (const key of keys) {
+    const cleaned = cleanWarning(source[key]);
+    if (cleaned) return cleaned;
+  }
+  return null;
+}
+
 export function floorCategory(serviceType: string | null): FloorCategory {
   const t = (serviceType || "").toLowerCase();
   if (/overnight|board|suite|den/.test(t)) return "boarding";
@@ -139,7 +153,17 @@ export function mapFloorDog(row: unknown): FloorDog | null {
     checkedInAt: text(record.check_in_date),
     allergies: cleanWarning(warnings?.allergies),
     medicines: cleanWarning(warnings?.medicines),
-    hasNotes: Boolean(text(notes?.reservation_notes) || text(notes?.animal_notes))
+    hasNotes: Boolean(text(notes?.reservation_notes) || text(notes?.animal_notes)),
+    photoUrl: extractPhotoUrl(animal ?? {}, record),
+    dietaryNotes: firstCleanWarning(warnings, ["diet", "dietary", "food", "diet_restrictions"]),
+    feedingInstructions:
+      firstCleanWarning(warnings, ["feeding", "feeding_instructions", "feeding_notes"]) ??
+      cleanWarning(notes?.feeding_notes) ??
+      cleanWarning(record.feeding_notes),
+    careNotes:
+      cleanWarning(notes?.animal_notes) ??
+      cleanWarning(notes?.reservation_notes) ??
+      cleanWarning(record.notes)
   };
 }
 

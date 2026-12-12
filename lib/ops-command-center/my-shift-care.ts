@@ -4,26 +4,53 @@ import type { LiveFloor } from "@/lib/ops-command-center/live-floor";
 
 export type MyShiftCareSource = "ok" | "stale" | "error" | "unavailable";
 
+export type MyShiftCareSyncSlice = {
+  source: MyShiftCareSource;
+  lastSyncAt: string | null;
+  message: string | null;
+};
+
+export type MyShiftMedicationStatusBadge = "Upcoming" | "Due now" | "Overdue" | "Administered";
+
 export type MyShiftMedicationRow = {
   id: string;
   dogName: string;
   medicationName: string;
   detail: string | null;
   dueLabel: string | null;
+  statusBadge: MyShiftMedicationStatusBadge;
   status: "due_now" | "scheduled" | "overdue" | "administered";
 };
 
 export type MyShiftAllergyRow = {
   id: string;
   dogName: string;
-  trigger: string;
+  animalId: string;
+  photoUrl: string | null;
+  documentedAllergy: string;
+  dietary: string | null;
+  careNotes: string | null;
+  lastSyncedAt: string | null;
   category: string | null;
+};
+
+export type MyShiftFeedingRow = {
+  id: string;
+  dogName: string;
+  animalId: string;
+  photoUrl: string | null;
+  mealLabel: string;
+  foodQtyInstructions: string;
+  statusLabel: string | null;
+  category: string;
+  lastSyncedAt: string | null;
 };
 
 export type MyShiftFeedingsPanel = {
   source: MyShiftCareSource;
   message: string | null;
   totalDue: number | null;
+  rows: MyShiftFeedingRow[];
 };
 
 export type MyShiftCarePanels = {
@@ -32,14 +59,16 @@ export type MyShiftCarePanels = {
     message: string | null;
     total: number;
     rows: MyShiftMedicationRow[];
+    sync: MyShiftCareSyncSlice;
   };
   allergies: {
     source: MyShiftCareSource;
     message: string | null;
     total: number;
     rows: MyShiftAllergyRow[];
+    sync: MyShiftCareSyncSlice;
   };
-  feedings: MyShiftFeedingsPanel;
+  feedings: MyShiftFeedingsPanel & { sync: MyShiftCareSyncSlice };
   atAGlance: {
     checkIns: number | null;
     checkOuts: number | null;
@@ -50,50 +79,162 @@ export type MyShiftCarePanels = {
   };
 };
 
-function medicationDueLabel(row: TlBoardMedicationRow, now: Date): string | null {
-  if (row.displayStatus === "overdue") return "Due now";
+const GINGR_CONFIG_ERROR = /gingr_api_key|not configured on this environment/i;
+const GINGR_RATE_LIMIT = /rate limit/i;
+
+export function isGingrFloorConfigError(message: string | null | undefined): boolean {
+  return Boolean(message && GINGR_CONFIG_ERROR.test(message));
+}
+
+function medicationTimeLabel(row: TlBoardMedicationRow, now: Date): string | null {
   if (row.displayStatus === "administered") return null;
   const period = currentMedicationPeriodAt(now);
-  if (row.scheduleKind === "other_special") return row.medicationName;
-  if (row.scheduleKind === period && period) return periodLabel(period);
   if (row.scheduleKind === "am" || row.scheduleKind === "mid_day" || row.scheduleKind === "pm") {
     return periodLabel(row.scheduleKind);
   }
-  return row.gingrScheduleLabel || row.medicationName;
+  if (row.scheduleKind === "other_special") {
+    return row.gingrScheduleLabel || null;
+  }
+  if (row.scheduleKind === period && period) return periodLabel(period);
+  return row.gingrScheduleLabel || null;
+}
+
+function medicationStatusBadge(row: TlBoardMedicationRow): MyShiftMedicationStatusBadge {
+  if (row.displayStatus === "administered") return "Administered";
+  if (row.displayStatus === "overdue") return "Overdue";
+  if (
+    row.displayStatus === "needs_medication" ||
+    row.displayStatus === "prepared" ||
+    row.displayStatus === "partially_administered" ||
+    row.displayStatus === "refused"
+  ) {
+    return "Due now";
+  }
+  return "Upcoming";
 }
 
 function mapMedicationRow(row: TlBoardMedicationRow, now: Date): MyShiftMedicationRow {
+  const statusBadge = medicationStatusBadge(row);
   const status =
-    row.displayStatus === "overdue"
+    statusBadge === "Overdue"
       ? "overdue"
-      : row.displayStatus === "administered"
+      : statusBadge === "Administered"
         ? "administered"
-        : row.displayStatus === "needs_medication" || row.displayStatus === "prepared"
+        : statusBadge === "Due now"
           ? "due_now"
           : "scheduled";
   return {
-    id: row.gingrMedicationId,
+    id: `${row.gingrMedicationId}:${row.scheduleKind}`,
     dogName: row.dogName,
     medicationName: row.medicationName,
-    detail: row.instructions ?? null,
-    dueLabel: medicationDueLabel(row, now),
+    detail: row.instructions ?? row.dosage ?? null,
+    dueLabel: medicationTimeLabel(row, now),
+    statusBadge,
     status
   };
 }
 
+function dedupeMedicationRows(rows: TlBoardMedicationRow[]): TlBoardMedicationRow[] {
+  const rank = (row: TlBoardMedicationRow) => {
+    if (row.displayStatus === "overdue") return 4;
+    if (row.displayStatus === "needs_medication" || row.displayStatus === "prepared") return 3;
+    if (row.displayStatus === "partially_administered" || row.displayStatus === "refused") return 2;
+    if (row.displayStatus === "administered") return 0;
+    return 1;
+  };
+  const byKey = new Map<string, TlBoardMedicationRow>();
+  for (const row of rows) {
+    const key = `${row.gingrMedicationId}:${row.scheduleKind}`;
+    const existing = byKey.get(key);
+    if (!existing || rank(row) > rank(existing)) byKey.set(key, row);
+  }
+  return [...byKey.values()];
+}
+
 function allergyCategory(allergy: string): string | null {
   const lower = allergy.toLowerCase();
-  if (/chicken|beef|grain|dairy|protein|food/.test(lower)) return "Food";
+  if (/chicken|beef|grain|dairy|protein|food|oat/i.test(lower)) return "Food";
   if (/pollen|grass|environment|dust/.test(lower)) return "Environmental";
   return "Sensitivity";
 }
 
-function splitAllergyTokens(value: string): string[] {
-  return value
-    .split(/[,;/]|(?:\s+and\s+)/i)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .slice(0, 3);
+function floorCareSource(floor: LiveFloor | null): MyShiftCareSource {
+  if (!floor) return "unavailable";
+  if (floor.error) return "error";
+  if (floor.stale) return "stale";
+  return "ok";
+}
+
+function floorSyncMessage(floor: LiveFloor | null, label: string): string | null {
+  if (!floor) {
+    return `${label} unavailable. Gingr floor sync has not loaded.`;
+  }
+  if (floor.error) {
+    if (isGingrFloorConfigError(floor.error)) {
+      return "Gingr floor sync is not configured on this environment (GINGR_API_KEY). Allergy and feeding panels cannot load live reservation data.";
+    }
+    if (GINGR_RATE_LIMIT.test(floor.error)) {
+      return `${floor.error} ${label} will refresh on the next successful sync.`;
+    }
+    return floor.error;
+  }
+  if (floor.stale) {
+    return `${label} list may be out of date. Last Gingr floor sync is stale.`;
+  }
+  return null;
+}
+
+function feedingMealLabel(instructions: string): string {
+  const lower = instructions.toLowerCase();
+  if (/\b(am|breakfast|morning)\b/.test(lower)) return "Morning feeding";
+  if (/\b(noon|mid-?day|lunch)\b/.test(lower)) return "Mid-day feeding";
+  if (/\b(pm|dinner|evening|night)\b/.test(lower)) return "Evening feeding";
+  return "Feeding instructions";
+}
+
+function buildAllergyRows(floor: LiveFloor | null): MyShiftAllergyRow[] {
+  if (!floor?.onSite?.length || floor.error) return [];
+  const rows: MyShiftAllergyRow[] = [];
+  for (const dog of floor.onSite) {
+    if (!dog.allergies && !dog.dietaryNotes) continue;
+    const documented = dog.allergies ?? dog.dietaryNotes;
+    if (!documented) continue;
+    rows.push({
+      id: `${dog.reservationId}:allergy`,
+      dogName: dog.dogName,
+      animalId: dog.animalId,
+      photoUrl: dog.photoUrl,
+      documentedAllergy: documented,
+      dietary: dog.dietaryNotes && dog.dietaryNotes !== documented ? dog.dietaryNotes : null,
+      careNotes: dog.careNotes,
+      lastSyncedAt: floor.syncedAt,
+      category: allergyCategory(documented)
+    });
+    if (rows.length >= 12) break;
+  }
+  return rows;
+}
+
+function buildFeedingRows(floor: LiveFloor | null): MyShiftFeedingRow[] {
+  if (!floor?.onSite?.length || floor.error) return [];
+  const rows: MyShiftFeedingRow[] = [];
+  for (const dog of floor.onSite) {
+    const instructions = dog.feedingInstructions;
+    if (!instructions) continue;
+    rows.push({
+      id: `${dog.reservationId}:feeding`,
+      dogName: dog.dogName,
+      animalId: dog.animalId,
+      photoUrl: dog.photoUrl,
+      mealLabel: feedingMealLabel(instructions),
+      foodQtyInstructions: instructions,
+      statusLabel: "On file",
+      category: dog.category,
+      lastSyncedAt: floor.syncedAt
+    });
+    if (rows.length >= 12) break;
+  }
+  return rows;
 }
 
 export function buildMyShiftCarePanels(input: {
@@ -130,38 +271,36 @@ export function buildMyShiftCarePanels(input: {
           ? "Medication schedule unavailable. Team Lead board snapshot has not loaded yet."
           : null;
 
-  const medicationRows = input.tlBoard
-    ? [...(input.tlBoard.overdue ?? []), ...(input.tlBoard.current ?? [])]
-        .filter((row) => row.displayStatus !== "administered")
-        .slice(0, 8)
-        .map((row) => mapMedicationRow(row, now))
+  const rawMedRows = input.tlBoard
+    ? dedupeMedicationRows([...(input.tlBoard.overdue ?? []), ...(input.tlBoard.current ?? [])])
     : [];
+  const activeMedRows = rawMedRows.filter((row) => row.displayStatus !== "administered");
+  const medicationRows = activeMedRows
+    .sort((a, b) => {
+      const order = (r: TlBoardMedicationRow) =>
+        r.displayStatus === "overdue" ? 0 : r.displayStatus === "needs_medication" ? 1 : 2;
+      return order(a) - order(b);
+    })
+    .slice(0, 8)
+    .map((row) => mapMedicationRow(row, now));
+
+  const medTotal = input.tlBoard?.summary?.remaining ?? activeMedRows.length;
 
   const floor = input.liveFloor;
-  const floorStale = floor?.stale || floor?.error;
-  const allergySource: MyShiftCareSource = !floor
-    ? "unavailable"
-    : floor.error
-      ? "error"
-      : floorStale
-        ? "stale"
-        : "ok";
+  const allergySource = floorCareSource(floor);
+  const feedingSource = floorCareSource(floor);
+  const allergyRows = buildAllergyRows(floor);
+  const feedingRows = buildFeedingRows(floor);
 
-  const allergyRows: MyShiftAllergyRow[] = [];
-  if (floor?.onSite?.length) {
-    for (const dog of floor.onSite) {
-      if (!dog.allergies) continue;
-      const tokens = splitAllergyTokens(dog.allergies);
-      const trigger = tokens[0] ?? dog.allergies;
-      allergyRows.push({
-        id: `${dog.reservationId}:allergy`,
-        dogName: dog.dogName,
-        trigger,
-        category: allergyCategory(trigger)
-      });
-      if (allergyRows.length >= 8) break;
-    }
-  }
+  const allergyMessage = floorSyncMessage(floor, "Allergy");
+  const feedingMessage =
+    floorSyncMessage(floor, "Feeding") ??
+    (feedingSource === "ok" && !feedingRows.length
+      ? "No feeding instructions on Gingr reservations for dogs currently on site. Gingr exposes free-text feeding notes only — not an authoritative per-meal schedule API in this integration."
+      : null);
+
+  const medSyncAt = meta?.lastSuccessfulSyncAt ?? input.tlBoard?.generatedAt ?? null;
+  const floorSyncAt = floor?.syncedAt ?? null;
 
   const dogsOnSite = floor?.onSite.length ?? null;
   const medsDue = input.tlBoard?.summary?.remaining ?? input.tlBoard?.summary?.due ?? null;
@@ -170,26 +309,35 @@ export function buildMyShiftCarePanels(input: {
     medications: {
       source: medSource,
       message: medMessage,
-      total: input.tlBoard?.summary?.due ?? medicationRows.length,
-      rows: medicationRows
+      total: medTotal,
+      rows: medicationRows,
+      sync: {
+        source: medSource,
+        lastSyncAt: medSyncAt,
+        message: medMessage
+      }
     },
     allergies: {
       source: allergySource,
-      message: !floor
-        ? "On-site allergy data unavailable. Gingr floor sync has not loaded."
-        : floor.error
-          ? floor.error
-          : floorStale
-            ? "Allergy list may be out of date. Showing last Gingr floor snapshot."
-            : null,
+      message: allergyMessage,
       total: allergyRows.length,
-      rows: allergyRows
+      rows: allergyRows,
+      sync: {
+        source: allergySource,
+        lastSyncAt: floorSyncAt,
+        message: allergyMessage
+      }
     },
     feedings: {
-      source: "unavailable",
-      message:
-        "Scheduled feedings are not synced into RuffOps yet. Use Gingr animal feeding notes and Team Log for handoffs.",
-      totalDue: null
+      source: feedingSource,
+      message: feedingMessage,
+      totalDue: feedingRows.length || null,
+      rows: feedingRows,
+      sync: {
+        source: feedingSource,
+        lastSyncAt: floorSyncAt,
+        message: feedingMessage
+      }
     },
     atAGlance: {
       checkIns: input.checkIns ?? floor?.arrivedToday ?? null,
@@ -197,7 +345,7 @@ export function buildMyShiftCarePanels(input: {
         input.checkOuts ??
         (floor ? floor.pickupsRemaining.length + floor.overduePickups.length + floor.leftToday : null),
       medicationsDue: medsDue,
-      feedingsDue: null,
+      feedingsDue: feedingRows.length || null,
       bodyChecksSubmitted: input.bodyChecksSubmittedToday ?? null,
       dogsOnSite
     }

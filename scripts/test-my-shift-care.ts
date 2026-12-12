@@ -23,7 +23,11 @@ const floor: LiveFloor = {
       checkedInAt: "2026-12-11T08:00:00.000Z",
       allergies: "Chicken, grain",
       medicines: null,
-      hasNotes: false
+      hasNotes: false,
+      photoUrl: null,
+      dietaryNotes: "Grain-free kibble",
+      feedingInstructions: "1 cup AM",
+      careNotes: "Sensitive stomach"
     }
   ],
   onSiteByCategory: { boarding: 0, daycare: 1, training: 0, grooming: 0, outing: 0, other: 0 },
@@ -102,9 +106,18 @@ const panels = buildMyShiftCarePanels({
 });
 
 assert.equal(panels.medications.rows.length, 1);
+assert.equal(panels.medications.rows[0]?.statusBadge, "Due now");
 assert.equal(panels.allergies.rows[0]?.dogName, "Daisy");
-assert.match(panels.feedings.message ?? "", /not synced/i);
+assert.equal(panels.allergies.rows[0]?.documentedAllergy, "Chicken, grain");
+assert.equal(panels.feedings.rows.length, 1);
+assert.equal(panels.feedings.rows[0]?.foodQtyInstructions, "1 cup AM");
 assert.equal(panels.atAGlance.checkIns, 3);
+
+const blockedFloor = { ...floor, error: "GINGR_API_KEY is not configured on this environment." };
+const blocked = buildMyShiftCarePanels({ tlBoard, liveFloor: blockedFloor });
+assert.equal(blocked.allergies.rows.length, 0);
+assert.match(blocked.allergies.message ?? "", /GINGR_API_KEY/i);
+assert.equal(blocked.feedings.rows.length, 0);
 assert.equal(panels.atAGlance.bodyChecksSubmitted, 4);
 
 console.log("test-my-shift-care: ok");

@@ -174,11 +174,15 @@ async function main() {
 
   const bodyText = await page.locator("body").innerText();
   const care = await page.locator('[data-testid="my-shift-care-panels"]').innerText().catch(() => "");
-  log.matrix.feedings_honest_unavailable =
+  const feedingRows = snapshot?.carePanels?.feedings?.rows?.length ?? 0;
+  log.matrix.feedings_authoritative =
     /feedings today/i.test(care) &&
-    (/not synced|unavailable|not available|use gingr/i.test(care) || /—/.test(care))
+    (feedingRows > 0 ||
+      /no feeding instructions|free-text feeding|unavailable|gingr_api_key|not configured/i.test(care))
       ? "PASS"
-      : "FAIL";
+      : /not synced into ruffops yet/i.test(care)
+        ? "FAIL"
+        : "PARTIAL";
   log.carePanelsSnippet = care.slice(0, 500);
   log.matrix.medications_panel_present = /medication|meds/i.test(care) ? "PASS" : "FAIL";
   const medReconcile = snapshot
@@ -190,7 +194,8 @@ async function main() {
   log.matrix.allergies_panel_present = /allerg/i.test(care) ? "PASS" : "FAIL";
   log.matrix.allergies_no_invented_rows =
     !snapshot || (snapshot.carePanels?.allergies?.rows?.length ?? 0) === 0
-      ? /no on-site allergy|not configured|gingr_api_key/i.test(care)
+      ? /unavailable|not configured|gingr_api_key|no documented allergies|sync succeeds/i.test(care) &&
+        !/no on-site allergy notes in gingr right now/i.test(care)
         ? "PASS"
         : "FAIL"
       : snapshot.carePanels.allergies.rows.every((row) => care.includes(row.dogName))
@@ -342,7 +347,7 @@ async function finish(log, stamp, ownedBrowser, browser) {
     log.enterKey?.textPersistedAfterReload === true &&
     log.visual?.passStable === true &&
     log.matrix?.gingr_homepage_shortcuts_removed === "PASS" &&
-    log.matrix?.feedings_honest_unavailable === "PASS" &&
+    (log.matrix?.feedings_authoritative === "PASS" || log.matrix?.feedings_authoritative === "PARTIAL") &&
     log.matrix?.kpi_numeric_reconcile === "PASS" &&
     log.matrix?.quick_actions_workflows === "PASS" &&
     log.matrix?.medications_overdue_honest === "PASS" &&

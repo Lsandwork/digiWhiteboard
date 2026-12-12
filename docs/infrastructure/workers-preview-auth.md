@@ -37,6 +37,7 @@ The `*.workers.dev` hostname **changes per deployment**; always use the Preview 
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Admin login lookup + LMS server routes |
 | `ADMIN_SESSION_SECRET` | Sign `fitdog_admin_session` cookie |
+| `GINGR_API_KEY` | Live Gingr floor sync for My Shift care panels (allergies, feeding notes, on-site counts) |
 
 Optional: `ADMIN_PASSWORD_HASH` or `ADMIN_PASSWORD` (Super Admin env alias only).
 
