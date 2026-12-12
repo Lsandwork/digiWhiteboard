@@ -7,7 +7,10 @@ import { useToast } from "@/components/admin/ui/ToastProvider";
 import { startVisibilityAwareInterval } from "@/lib/visibility-poll";
 import { readResponseJson } from "@/lib/http/read-response-json";
 import { humanizeUnknownError } from "@/lib/safe-url";
-import { emptyOpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-empty";
+import {
+  emptyOpsCommandCenterSnapshot,
+  myShiftSnapshotLooksIncomplete
+} from "@/lib/ops-command-center/snapshot-empty";
 import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
 import type { OpsWorkItem } from "@/lib/ops-command-center/adapters/staff-ops-feed";
 import type { OpsDog } from "@/lib/ops-command-center/types";
@@ -104,10 +107,24 @@ export function OpsCommandCenterPanel({
       });
       const body = await readResponseJson<OpsCommandCenterSnapshot & { error?: string }>(res);
       if (body.greetingName || body.shiftSummary) {
+        if (
+          myShiftSnapshotLooksIncomplete(body) &&
+          dataRef.current &&
+          !myShiftSnapshotLooksIncomplete(dataRef.current)
+        ) {
+          setData((current) =>
+            current ? { ...current, stale: true, pending: false } : current
+          );
+          setPollMs(15_000);
+          return;
+        }
         dataRef.current = body;
-        writePanelCache(cacheKey, body);
+        if (!myShiftSnapshotLooksIncomplete(body)) {
+          writePanelCache(cacheKey, body);
+        }
         setData(body);
-        setPollMs(body.stale ? 90_000 : 60_000);
+        setPollMs(body.pending ? 15_000 : body.stale ? 90_000 : 60_000);
+        setLoading(Boolean(body.pending));
         return;
       }
       if (!res.ok) {
@@ -122,7 +139,7 @@ export function OpsCommandCenterPanel({
       setPollMs((current) => Math.min(Math.max(current, 30_000) * 2, 120_000));
     } finally {
       window.clearTimeout(timeout);
-      setLoading(false);
+      if (!dataRef.current?.pending) setLoading(false);
     }
   }, [cacheKey]);
 

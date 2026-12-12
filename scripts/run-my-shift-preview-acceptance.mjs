@@ -183,7 +183,8 @@ async function main() {
     const onSiteFeedingNotes =
       snapshot.liveFloor?.onSite?.filter((dog) => dog.feedingInstructions)?.length ?? 0;
     log.feedingInstructionsOnSite = onSiteFeedingNotes;
-    log.matrix.gingr_floor_live = snapshot.liveFloor?.error ? "FAIL" : "PASS";
+    log.matrix.gingr_floor_live =
+      snapshot.liveFloor?.error ? "FAIL" : snapshot.liveFloor?.onSite ? "PASS" : "FAIL";
     log.matrix.allergies_real_rows =
       snapshot.carePanels?.allergies?.source === "ok" && (snapshot.carePanels?.allergies?.rows?.length ?? 0) > 0
         ? "PASS"

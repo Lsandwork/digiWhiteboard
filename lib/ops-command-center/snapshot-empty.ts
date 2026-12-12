@@ -1,6 +1,18 @@
 import { buildMyShiftCarePanels } from "@/lib/ops-command-center/my-shift-care";
 import { myShiftQuickActionsForUser } from "@/lib/ops-command-center/my-shift-quick-actions";
 import type { OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
+
+/** True when the payload is the timeout/empty fallback — not trustworthy live ops counts. */
+export function myShiftSnapshotLooksIncomplete(snapshot: OpsCommandCenterSnapshot): boolean {
+  if (snapshot.pending) return true;
+  if (!snapshot.stale) return false;
+  const pulse = snapshot.facilityPulse;
+  const zeroPulse =
+    (pulse?.dogsToday ?? 0) === 0 &&
+    (pulse?.boardingStays ?? 0) === 0 &&
+    (pulse?.taxiRuns ?? 0) === 0;
+  return snapshot.liveFloor == null && zeroPulse && snapshot.carePanels?.allergies?.source === "unavailable";
+}
 import { pacificTodayKey } from "@/lib/user-interactions/pacific";
 
 const ROLE_GREETING_BLOCKLIST = new Set(

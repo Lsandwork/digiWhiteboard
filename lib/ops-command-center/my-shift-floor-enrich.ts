@@ -89,12 +89,12 @@ async function enrichFromLiveTransition(
 async function enrichFromGingrAnimals(dogs: FloorDog[]): Promise<FloorDog[]> {
   const client = createGingrClient();
   if (!client.config.apiKey) return dogs;
-  const targets = dogs.filter((dog) => !dog.feedingInstructions);
+  const targets = dogs.filter((dog) => !dog.feedingInstructions).slice(0, 8);
   if (!targets.length) return dogs;
 
   const byAnimalId = new Map(dogs.map((dog) => [dog.animalId, { ...dog }]));
   let cursor = 0;
-  const workers = Array.from({ length: Math.min(4, targets.length) }, async () => {
+  const workers = Array.from({ length: Math.min(3, targets.length) }, async () => {
     while (cursor < targets.length) {
       const index = cursor++;
       const dog = targets[index];

@@ -14,6 +14,7 @@ import {
   OPS_SNAPSHOT_CACHE_KEY,
   OPS_SNAPSHOT_LAST_GOOD_KEY,
   OPS_SNAPSHOT_LAST_GOOD_TTL_MS,
+  OPS_LIVE_FLOOR_ENRICH_TIMEOUT_MS,
   OPS_SNAPSHOT_POSITIVE_TTL_MS,
   OPS_SNAPSHOT_TIMEOUT_MS
 } from "@/lib/ops-command-center/constants";
@@ -70,7 +71,7 @@ import { loadTeamOnShiftCards } from "@/lib/ops-command-center/team-on-shift";
 import { pacificTodayKey } from "@/lib/user-interactions/pacific";
 import type { CrossoverMessage, StaffDirectoryMember } from "@/lib/staff/admin-ops";
 import type { NeedsAttentionItem, OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
-import { emptyOpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-empty";
+import { emptyOpsCommandCenterSnapshot, myShiftSnapshotLooksIncomplete } from "@/lib/ops-command-center/snapshot-empty";
 
 export type { NeedsAttentionItem, OpsCommandCenterSnapshot } from "@/lib/ops-command-center/snapshot-types";
 
@@ -313,9 +314,25 @@ function facilityPulseFromSources(
 
 function shouldCacheOpsSnapshot(snapshot: OpsCommandCenterSnapshot) {
   if (snapshot.pending || snapshot.stale) return false;
+  if (myShiftSnapshotLooksIncomplete(snapshot)) return false;
   if (snapshot.staffOpsHealth.status === "error") return false;
   if (snapshot.gingrHealth.status === "unknown") return false;
   return true;
+}
+
+async function enrichLiveFloorOnSite(
+  supabase: ReturnType<typeof getServiceSupabase>,
+  liveFloor: LiveFloor | null
+): Promise<LiveFloor | null> {
+  if (!liveFloor || liveFloor.error) return liveFloor;
+  const onSite = liveFloor.onSite ?? [];
+  if (onSite.length === 0) return liveFloor;
+  const enrichedOnSite = await withTimeoutFallback(
+    enrichOnSiteCareFields(supabase, onSite),
+    OPS_LIVE_FLOOR_ENRICH_TIMEOUT_MS,
+    onSite
+  );
+  return { ...liveFloor, onSite: enrichedOnSite };
 }
 
 export async function buildOpsCommandCenterSnapshot(input: {
@@ -522,15 +539,20 @@ export async function buildOpsCommandCenterSnapshot(input: {
 
   const dogsOnFloor = Math.max(dogsOnFloorFromOps, checkingInCount + checkingOutCount);
 
-  let resolvedLiveFloor = liveFloor;
-  if (liveFloor && !liveFloor.error && liveFloor.onSite.length > 0) {
-    const enrichedOnSite = await withTimeoutFallback(
-      enrichOnSiteCareFields(hungSupabase, liveFloor.onSite),
-      12_000,
-      liveFloor.onSite
-    );
-    resolvedLiveFloor = { ...liveFloor, onSite: enrichedOnSite };
-  }
+  const enrichAndTeamPromise = Promise.all([
+    enrichLiveFloorOnSite(hungSupabase, liveFloor),
+    withTimeoutFallback(
+      loadTeamOnShiftCards(supabase, staffFeed.staffDirectory || [], {
+        viewerAdminUserId: input.adminUserId
+      }),
+      OPS_SNAPSHOT_TIMEOUT_MS,
+      {
+        businessDate: pacificTodayKey(),
+        team: [] as TeamMemberCard[],
+        viewer: { businessDate: pacificTodayKey(), firstLoginAt: null }
+      }
+    )
+  ]);
 
   const taskWork = allOpenTasks.map(taskToWorkItem);
   const myTaskWork = (input.adminUserId ? myTasks : allOpenTasks).map(taskToWorkItem);
@@ -696,17 +718,7 @@ export async function buildOpsCommandCenterSnapshot(input: {
     }
   }
 
-  const teamShift = await withTimeoutFallback(
-    loadTeamOnShiftCards(supabase, staffFeed.staffDirectory || [], {
-      viewerAdminUserId: input.adminUserId
-    }),
-    OPS_SNAPSHOT_TIMEOUT_MS,
-    {
-      businessDate: pacificTodayKey(),
-      team: [] as TeamMemberCard[],
-      viewer: { businessDate: pacificTodayKey(), firstLoginAt: null }
-    }
-  );
+  const [resolvedLiveFloor, teamShift] = await enrichAndTeamPromise;
 
   return {
     greetingName: greetingNameFromEmail(input.email, input.displayName),
@@ -842,7 +854,7 @@ export async function loadOpsCommandCenterSnapshot(input: {
 
   return {
     ...emptyOpsCommandCenterSnapshot(input),
-    pending: false,
+    pending: true,
     stale: true,
     gingrHealth: {
       status: "degraded",
