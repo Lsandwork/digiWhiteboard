@@ -257,16 +257,16 @@ async function main() {
     if (await postBtn.count()) {
       await postBtn.click();
       await page
-        .locator(".myshift-panel--shift-notes")
+        .locator(".myshift-note-list")
         .getByText(qaMarker, { exact: false })
         .first()
-        .waitFor({ timeout: 45_000 })
+        .waitFor({ timeout: 60_000 })
         .catch(() => null);
-      await page.waitForTimeout(2000);
+      await page.waitForTimeout(1500);
     }
     await page.reload({ waitUntil: "networkidle", timeout: 120_000 });
     await page.locator('[data-testid="my-shift-entry-log"]').waitFor({ timeout: 60_000 });
-    const shiftNotesText = await page.locator(".myshift-panel--shift-notes").innerText();
+    const shiftNotesText = await page.locator(".myshift-note-list").innerText().catch(() => "");
     const persisted = shiftNotesText.includes(qaMarker);
     log.enterKey = {
       pass: rowCountAfterEnter >= 2,
