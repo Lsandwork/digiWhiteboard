@@ -1,12 +1,16 @@
 import type { TlBoardMedicationRow, TlDigiBoardSnapshot } from "@/lib/tl-digi-board/types";
 import { currentMedicationPeriodAt, periodLabel } from "@/lib/tl-digi-board/medication-windows";
 import type { LiveFloor } from "@/lib/ops-command-center/live-floor";
+import type { MyShiftGingrFeedingCapability } from "@/lib/ops-command-center/my-shift-feeding-gingr";
 
 export type MyShiftCareSource = "ok" | "stale" | "error" | "unavailable";
 
 export type MyShiftCareSyncSlice = {
   source: MyShiftCareSource;
+  /** Last successful Gingr refresh for this panel's data source. */
   lastSyncAt: string | null;
+  /** Most recent sync attempt (may be newer than lastSyncAt when stale). */
+  lastAttemptAt: string | null;
   message: string | null;
 };
 
@@ -46,11 +50,25 @@ export type MyShiftFeedingRow = {
   lastSyncedAt: string | null;
 };
 
+export type MyShiftFeedingHandoff = {
+  label: string;
+  href: string;
+  detail: string | null;
+};
+
+export type MyShiftGingrFeedingCapabilitySummary = {
+  probedAt: string | null;
+  endpoints: Array<{ name: string; httpStatus: number | null; available: boolean }>;
+  scheduledMealsSupported: boolean;
+};
+
 export type MyShiftFeedingsPanel = {
   source: MyShiftCareSource;
   message: string | null;
   totalDue: number | null;
   rows: MyShiftFeedingRow[];
+  handoff: MyShiftFeedingHandoff | null;
+  gingrCapability: MyShiftGingrFeedingCapabilitySummary | null;
 };
 
 export type MyShiftCarePanels = {
@@ -207,6 +225,21 @@ function floorSyncMessage(floor: LiveFloor | null, label: string): string | null
   return null;
 }
 
+const FEEDING_TEXT = /feed|meal|cup|kibble|diet|breakfast|dinner|lunch|scoop|portion|oz\b|gram/i;
+
+function looksLikeFeedingText(value: string): boolean {
+  return FEEDING_TEXT.test(value);
+}
+
+function resolveDogFeedingText(dog: LiveFloor["onSite"][number]): string | null {
+  if (dog.feedingInstructions) return dog.feedingInstructions;
+  if (dog.dietaryNotes && looksLikeFeedingText(dog.dietaryNotes) && !dog.allergies) {
+    return dog.dietaryNotes;
+  }
+  if (dog.careNotes && looksLikeFeedingText(dog.careNotes)) return dog.careNotes;
+  return null;
+}
+
 function feedingMealLabel(instructions: string): string {
   const lower = instructions.toLowerCase();
   if (/\b(am|breakfast|morning)\b/.test(lower)) return "Morning feeding";
@@ -242,7 +275,7 @@ function buildFeedingRows(floor: LiveFloor | null): MyShiftFeedingRow[] {
   if (!floor?.onSite?.length || floor.error) return [];
   const rows: MyShiftFeedingRow[] = [];
   for (const dog of floor.onSite) {
-    const instructions = dog.feedingInstructions;
+    const instructions = resolveDogFeedingText(dog);
     if (!instructions) continue;
     rows.push({
       id: `${dog.reservationId}:feeding`,
@@ -260,6 +293,12 @@ function buildFeedingRows(floor: LiveFloor | null): MyShiftFeedingRow[] {
   return rows;
 }
 
+function formatGingrCapabilityGap(capability: MyShiftGingrFeedingCapability | null | undefined): string | null {
+  if (!capability?.endpoints?.length) return null;
+  const parts = capability.endpoints.map((e) => `${e.name} → HTTP ${e.httpStatus ?? "n/a"}`);
+  return `No machine-readable feeding schedule in Partner API probes (${parts.join("; ")}). Staff record meals in Gingr Feeding Report UI — not exposed like get_medication_report_history.`;
+}
+
 export function buildMyShiftCarePanels(input: {
   tlBoard: TlDigiBoardSnapshot | null;
   tlBoardLoadError?: string | null;
@@ -267,6 +306,7 @@ export function buildMyShiftCarePanels(input: {
   bodyChecksSubmittedToday?: number | null;
   checkIns?: number | null;
   checkOuts?: number | null;
+  feedingGingrCapability?: MyShiftGingrFeedingCapability | null;
   now?: Date;
 }): MyShiftCarePanels {
   const now = input.now ?? new Date();
@@ -295,12 +335,17 @@ export function buildMyShiftCarePanels(input: {
     medSource = "stale";
   }
 
+  const medAttemptAt = meta?.lastAttemptAt ?? null;
   const medMessage =
     medSource === "error"
       ? meta?.lastError || input.tlBoardLoadError || "Medication sync failed. Retry from Live Ops or TL board."
       : medSource === "stale"
         ? medAgeMs !== null && medAgeMs > MY_SHIFT_MED_STALE_AFTER_MS
-          ? `Medication list is stale — last TL board Gingr sync was ${formatPacificSyncStamp(medSyncAt)} (over 24 hours ago). Verify due counts in Live Ops before relying on badges here.`
+          ? `Medication list is stale — last TL board Gingr sync was ${formatPacificSyncStamp(medSyncAt)} (over 24 hours ago).${
+              medAttemptAt && medAttemptAt !== medSyncAt
+                ? ` Last sync attempt ${formatPacificSyncStamp(medAttemptAt)}.`
+                : ""
+            } Verify due counts in Live Ops before relying on badges here.`
           : "Medication list may be out of date. Last Gingr sync is stale."
         : medSource === "unavailable"
           ? "Medication schedule unavailable. Team Lead board snapshot has not loaded yet."
@@ -328,11 +373,32 @@ export function buildMyShiftCarePanels(input: {
   const feedingRows = buildFeedingRows(floor);
 
   const allergyMessage = floorSyncMessage(floor, "Allergy");
+  const capabilityGap = formatGingrCapabilityGap(input.feedingGingrCapability);
   const feedingMessage =
     floorSyncMessage(floor, "Feeding") ??
     (feedingSource === "ok" && !feedingRows.length
-      ? "No feeding instructions on Gingr reservations for dogs currently on site. Gingr exposes free-text feeding notes only — not an authoritative per-meal schedule API in this integration."
+      ? capabilityGap ??
+        "No feeding instructions on Gingr reservations for dogs currently on site. Gingr Partner API exposes free-text notes only when present on reservation/animal payloads — not per-meal schedules or verified completion."
       : null);
+
+  const handoffDog = floor?.onSite?.[0];
+  const feedingHandoff: MyShiftFeedingHandoff | null =
+    feedingSource === "ok" && !feedingRows.length
+      ? {
+          label: "Look up feeding in Gingr",
+          href: handoffDog ? `/gingr?animalId=${encodeURIComponent(handoffDog.animalId)}` : "/gingr",
+          detail:
+            "My Shift does not replace Gingr Feeding Report. Open the dog in Gingr for authoritative meal logging."
+        }
+      : null;
+
+  const gingrCapability: MyShiftGingrFeedingCapabilitySummary | null = input.feedingGingrCapability
+    ? {
+        probedAt: input.feedingGingrCapability.probedAt,
+        endpoints: input.feedingGingrCapability.endpoints,
+        scheduledMealsSupported: input.feedingGingrCapability.scheduledMealsSupported
+      }
+    : null;
 
   const floorSyncAt = floor?.syncedAt ?? null;
 
@@ -348,6 +414,7 @@ export function buildMyShiftCarePanels(input: {
       sync: {
         source: medSource,
         lastSyncAt: medSyncAt,
+        lastAttemptAt: medAttemptAt,
         message: medMessage
       }
     },
@@ -359,6 +426,7 @@ export function buildMyShiftCarePanels(input: {
       sync: {
         source: allergySource,
         lastSyncAt: floorSyncAt,
+        lastAttemptAt: floorSyncAt,
         message: allergyMessage
       }
     },
@@ -367,9 +435,12 @@ export function buildMyShiftCarePanels(input: {
       message: feedingMessage,
       totalDue: feedingRows.length || null,
       rows: feedingRows,
+      handoff: feedingHandoff,
+      gingrCapability,
       sync: {
         source: feedingSource,
         lastSyncAt: floorSyncAt,
+        lastAttemptAt: floorSyncAt,
         message: feedingMessage
       }
     },

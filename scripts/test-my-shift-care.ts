@@ -136,6 +136,22 @@ const blocked = buildMyShiftCarePanels({ tlBoard, liveFloor: blockedFloor });
 assert.equal(blocked.allergies.rows.length, 0);
 assert.match(blocked.allergies.message ?? "", /GINGR_API_KEY/i);
 assert.equal(blocked.feedings.rows.length, 0);
+assert.ok(panels.feedings.handoff === null);
+
+const emptyFeedOk = buildMyShiftCarePanels({
+  tlBoard,
+  liveFloor: { ...floor, onSite: floor.onSite.map((d) => ({ ...d, feedingInstructions: null, dietaryNotes: null, careNotes: null })) },
+  feedingGingrCapability: {
+    probedAt: "2026-12-12T00:00:00.000Z",
+    reservationId: "r1",
+    animalId: "a1",
+    endpoints: [{ name: "/api/v1/get_feeding_report_history", httpStatus: 404, available: false }],
+    scheduledMealsSupported: false,
+    parsedMealRows: 0
+  }
+});
+assert.ok(emptyFeedOk.feedings.handoff?.href.includes("animalId=a1"));
+assert.match(emptyFeedOk.feedings.message ?? "", /get_feeding_report_history/i);
 assert.equal(panels.atAGlance.bodyChecksSubmitted, 4);
 
 console.log("test-my-shift-care: ok");

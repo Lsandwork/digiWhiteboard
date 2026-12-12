@@ -61,6 +61,7 @@ import {
 } from "@/lib/ops-command-center/my-shift-facility-feed";
 import { loadLiveFloor, type LiveFloor } from "@/lib/ops-command-center/live-floor";
 import { enrichOnSiteCareFields } from "@/lib/ops-command-center/my-shift-floor-enrich";
+import { probeMyShiftGingrFeedingCapability } from "@/lib/ops-command-center/my-shift-feeding-gingr";
 import { buildMyShiftCarePanels, type MyShiftCarePanels } from "@/lib/ops-command-center/my-shift-care";
 import {
   myShiftQuickActionsForUser,
@@ -484,8 +485,8 @@ export async function buildOpsCommandCenterSnapshot(input: {
       : Promise.resolve({ date: "", services: [], birthdays: [], syncedAt: null } as MyShiftFacilityFeed),
     withTimeoutFallback(loadLiveFloor(), OPS_SNAPSHOT_TIMEOUT_MS, null as LiveFloor | null),
     withTimeoutFallback(
-      import("@/lib/tl-digi-board/server")
-        .then(({ loadTlDigiBoardSnapshot }) => loadTlDigiBoardSnapshot(supabase))
+      import("@/lib/ops-command-center/my-shift-tl-board")
+        .then(({ loadTlDigiBoardForMyShift }) => loadTlDigiBoardForMyShift(supabase))
         .catch(() => null),
       OPS_SNAPSHOT_TIMEOUT_MS,
       null
@@ -539,6 +540,7 @@ export async function buildOpsCommandCenterSnapshot(input: {
 
   const dogsOnFloor = Math.max(dogsOnFloorFromOps, checkingInCount + checkingOutCount);
 
+  const probeSample = liveFloor?.onSite?.[0];
   const enrichAndTeamPromise = Promise.all([
     enrichLiveFloorOnSite(hungSupabase, liveFloor),
     withTimeoutFallback(
@@ -551,7 +553,17 @@ export async function buildOpsCommandCenterSnapshot(input: {
         team: [] as TeamMemberCard[],
         viewer: { businessDate: pacificTodayKey(), firstLoginAt: null }
       }
-    )
+    ),
+    probeSample && !liveFloor?.error
+      ? withTimeoutFallback(
+          probeMyShiftGingrFeedingCapability({
+            reservationId: probeSample.reservationId,
+            animalId: probeSample.animalId
+          }),
+          OPS_LIVE_FLOOR_ENRICH_TIMEOUT_MS,
+          null
+        )
+      : Promise.resolve(null)
   ]);
 
   const taskWork = allOpenTasks.map(taskToWorkItem);
@@ -718,7 +730,7 @@ export async function buildOpsCommandCenterSnapshot(input: {
     }
   }
 
-  const [resolvedLiveFloor, teamShift] = await enrichAndTeamPromise;
+  const [resolvedLiveFloor, teamShift, feedingGingrCapability] = await enrichAndTeamPromise;
 
   return {
     greetingName: greetingNameFromEmail(input.email, input.displayName),
@@ -801,7 +813,8 @@ export async function buildOpsCommandCenterSnapshot(input: {
       liveFloor: resolvedLiveFloor,
       bodyChecksSubmittedToday,
       checkIns: checkingInCount,
-      checkOuts: checkingOutCount
+      checkOuts: checkingOutCount,
+      feedingGingrCapability
     }),
     quickActions: myShiftQuickActionsForUser(input.access, input.roleKey)
   };

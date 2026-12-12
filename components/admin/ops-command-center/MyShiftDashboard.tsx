@@ -119,15 +119,23 @@ function severityMark(severity: string) {
   return "1";
 }
 
-function careSyncFootnote(lastSyncAt: string | null | undefined, source: string) {
-  if (!lastSyncAt) return null;
-  const at = new Date(lastSyncAt).getTime();
+function careSyncFootnote(sync: { lastSyncAt: string | null; lastAttemptAt?: string | null }, source: string) {
+  const lastSyncAt = sync.lastSyncAt;
+  if (!lastSyncAt && !sync.lastAttemptAt) return null;
+  const at = lastSyncAt ? new Date(lastSyncAt).getTime() : NaN;
   const ageMs = Number.isFinite(at) ? Date.now() - at : null;
   const stale =
     source === "stale" ||
     source === "error" ||
     (ageMs !== null && ageMs > 24 * 60 * 60 * 1000);
-  return `Last sync ${relativeFrom(lastSyncAt)}${stale ? " (stale)" : ""}`;
+  const attempt =
+    sync.lastAttemptAt && sync.lastAttemptAt !== lastSyncAt
+      ? ` · last attempt ${relativeFrom(sync.lastAttemptAt)}`
+      : "";
+  if (!lastSyncAt) {
+    return `Sync attempt ${relativeFrom(sync.lastAttemptAt!)}${stale ? " (stale)" : ""}`;
+  }
+  return `Last sync ${relativeFrom(lastSyncAt)}${stale ? " (stale)" : ""}${attempt}`;
 }
 
 function careDogPhoto(animalId: string, photoUrl: string | null) {
@@ -513,7 +521,9 @@ export function MyShiftDashboard({
             </li>
             <li>
               <span>Feedings</span>
-              <strong title={care.feedings.message ?? undefined}>—</strong>
+              <strong title={care.feedings.message ?? undefined}>
+                {glance.feedingsDue != null ? glance.feedingsDue : care.feedings.rows.length ? care.feedings.rows.length : "—"}
+              </strong>
             </li>
             <li>
               <span>Body checks</span>
@@ -654,8 +664,8 @@ export function MyShiftDashboard({
                 : "Medication schedule unavailable."}
             </p>
           )}
-          {careSyncFootnote(care.medications.sync.lastSyncAt, care.medications.source) ? (
-            <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.medications.sync.lastSyncAt, care.medications.source)}</p>
+          {careSyncFootnote(care.medications.sync, care.medications.source) ? (
+            <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.medications.sync, care.medications.source)}</p>
           ) : null}
         </section>
 
@@ -694,8 +704,8 @@ export function MyShiftDashboard({
           ) : (
             <p className="myshift-empty">Allergy data unavailable until Gingr floor sync succeeds.</p>
           )}
-          {careSyncFootnote(care.allergies.sync.lastSyncAt, care.allergies.source) ? (
-            <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.allergies.sync.lastSyncAt, care.allergies.source)}</p>
+          {careSyncFootnote(care.allergies.sync, care.allergies.source) ? (
+            <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.allergies.sync, care.allergies.source)}</p>
           ) : null}
         </section>
 
@@ -708,6 +718,14 @@ export function MyShiftDashboard({
           </div>
           {care.feedings.message && !care.feedings.rows.length ? (
             <p className="myshift-care-note">{care.feedings.message}</p>
+          ) : null}
+          {care.feedings.handoff && !care.feedings.rows.length ? (
+            <p className="myshift-sub" style={{ marginBottom: 8 }}>
+              <a className="myshift-link" href={care.feedings.handoff.href}>
+                {care.feedings.handoff.label}
+              </a>
+              {care.feedings.handoff.detail ? ` — ${care.feedings.handoff.detail}` : null}
+            </p>
           ) : null}
           {care.feedings.rows.length ? (
             <ul className="myshift-care-list myshift-care-list--rich">
@@ -735,8 +753,8 @@ export function MyShiftDashboard({
               No feeding instructions on Gingr reservations for dogs currently on site.
             </p>
           ) : null}
-          {careSyncFootnote(care.feedings.sync.lastSyncAt, care.feedings.source) ? (
-            <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.feedings.sync.lastSyncAt, care.feedings.source)}</p>
+          {careSyncFootnote(care.feedings.sync, care.feedings.source) ? (
+            <p className="myshift-sub myshift-care-sync">{careSyncFootnote(care.feedings.sync, care.feedings.source)}</p>
           ) : null}
         </section>
       </div>

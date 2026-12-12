@@ -166,7 +166,9 @@ async function main() {
       medications: {
         total: snapshot.carePanels?.medications?.total ?? null,
         rows: snapshot.carePanels?.medications?.rows?.length ?? 0,
-        syncAt: snapshot.carePanels?.medications?.sync?.lastSyncAt ?? null
+        source: snapshot.carePanels?.medications?.source ?? null,
+        syncAt: snapshot.carePanels?.medications?.sync?.lastSyncAt ?? null,
+        lastAttemptAt: snapshot.carePanels?.medications?.sync?.lastAttemptAt ?? null
       },
       allergies: {
         total: snapshot.carePanels?.allergies?.total ?? null,
@@ -177,7 +179,9 @@ async function main() {
       feedings: {
         rows: snapshot.carePanels?.feedings?.rows?.length ?? 0,
         source: snapshot.carePanels?.feedings?.source ?? null,
-        syncAt: snapshot.carePanels?.feedings?.sync?.lastSyncAt ?? null
+        syncAt: snapshot.carePanels?.feedings?.sync?.lastSyncAt ?? null,
+        gingrCapability: snapshot.carePanels?.feedings?.gingrCapability ?? null,
+        handoff: snapshot.carePanels?.feedings?.handoff?.href ?? null
       }
     };
     const onSiteFeedingNotes =
@@ -218,7 +222,7 @@ async function main() {
   log.matrix.feedings_authoritative =
     /feedings today/i.test(care) &&
     (feedingRows > 0 ||
-      /no feeding instructions|free-text feeding|from gingr reservation|unavailable|gingr_api_key|not configured/i.test(
+      /no feeding instructions|free-text feeding|from gingr reservation|partner api|machine-readable|unavailable|gingr_api_key|not configured/i.test(
         care
       ))
       ? "PASS"

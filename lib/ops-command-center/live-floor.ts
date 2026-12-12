@@ -102,7 +102,7 @@ function plainNoteText(value: unknown, depth = 0): string | null {
   return null;
 }
 
-function deepFeedingInstructions(record: Record<string, unknown>): string | null {
+export function deepFeedingInstructions(record: Record<string, unknown>): string | null {
   let found: string | null = null;
   const walk = (value: unknown, path: string, depth: number) => {
     if (found || depth > 5 || value == null) return;

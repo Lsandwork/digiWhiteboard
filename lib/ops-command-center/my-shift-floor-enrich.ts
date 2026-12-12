@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createGingrClient, unwrapGingrData } from "@/lib/integrations/gingr/client";
 import type { FloorDog } from "@/lib/ops-command-center/live-floor";
-import { cleanWarning } from "@/lib/ops-command-center/live-floor";
+import { cleanWarning, deepFeedingInstructions, mapFloorDog } from "@/lib/ops-command-center/live-floor";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -31,6 +31,8 @@ function feedingFromAnimalPayload(payload: unknown): string | null {
   const data = unwrapGingrData(payload);
   const record = asRecord(data) ?? asRecord(payload);
   if (!record) return null;
+  const deep = deepFeedingInstructions(record);
+  if (deep) return deep;
   for (const key of [
     "feeding",
     "feeding_notes",
@@ -89,7 +91,7 @@ async function enrichFromLiveTransition(
 async function enrichFromGingrAnimals(dogs: FloorDog[]): Promise<FloorDog[]> {
   const client = createGingrClient();
   if (!client.config.apiKey) return dogs;
-  const targets = dogs.filter((dog) => !dog.feedingInstructions).slice(0, 8);
+  const targets = dogs.filter((dog) => !dog.feedingInstructions).slice(0, 12);
   if (!targets.length) return dogs;
 
   const byAnimalId = new Map(dogs.map((dog) => [dog.animalId, { ...dog }]));
@@ -114,6 +116,29 @@ async function enrichFromGingrAnimals(dogs: FloorDog[]): Promise<FloorDog[]> {
   return dogs.map((dog) => byAnimalId.get(dog.animalId) ?? dog);
 }
 
+async function enrichFromReservationDetail(dogs: FloorDog[]): Promise<FloorDog[]> {
+  const client = createGingrClient();
+  if (!client.config.apiKey) return dogs;
+  const targets = dogs.filter((dog) => !dog.feedingInstructions).slice(0, 3);
+  if (!targets.length) return dogs;
+
+  const byReservation = new Map(dogs.map((dog) => [dog.reservationId, { ...dog }]));
+  for (const dog of targets) {
+    try {
+      const raw = await client.getReservationById(dog.reservationId);
+      if (!raw) continue;
+      const mapped = mapFloorDog(raw);
+      if (mapped?.feedingInstructions) {
+        const row = byReservation.get(dog.reservationId);
+        if (row) row.feedingInstructions = mapped.feedingInstructions;
+      }
+    } catch {
+      // best-effort only
+    }
+  }
+  return dogs.map((dog) => byReservation.get(dog.reservationId) ?? dog);
+}
+
 /** Reuse existing Gingr + live_transition sources; no writeback. */
 export async function enrichOnSiteCareFields(
   supabase: SupabaseClient,
@@ -121,5 +146,6 @@ export async function enrichOnSiteCareFields(
 ): Promise<FloorDog[]> {
   if (!dogs.length) return dogs;
   const fromBoard = await enrichFromLiveTransition(supabase, dogs);
-  return enrichFromGingrAnimals(fromBoard);
+  const fromAnimals = await enrichFromGingrAnimals(fromBoard);
+  return enrichFromReservationDetail(fromAnimals);
 }
