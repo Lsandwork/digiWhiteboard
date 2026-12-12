@@ -13,6 +13,15 @@ import {
   diffMismatchRatio,
   maskMyShiftStableRegions
 } from "./lib/my-shift-visual-mask.mjs";
+import {
+  KPI_DEFS,
+  QUICK_ACTION_WORKFLOWS,
+  decodeSessionRole,
+  scrapeKpisFromDom,
+  reconcileKpis,
+  reconcileMedications,
+  verifyQuickActionGridHead
+} from "./lib/my-shift-acceptance-helpers.mjs";
 
 const VIEWPORT = MY_SHIFT_VIEWPORT;
 const base = process.env.MY_SHIFT_ACCEPTANCE_BASE_URL ?? process.env.WORKERS_PREVIEW_URL;
@@ -32,6 +41,8 @@ const referencePath = resolve(
 );
 const STABLE_MAX = Number(process.env.MY_SHIFT_VISUAL_MAX_MISMATCH ?? "0.02");
 const FULL_MAX = Number(process.env.MY_SHIFT_VISUAL_FULL_MAX_MISMATCH ?? "0.35");
+const REQUIRE_HEAD_LAYOUT = process.env.MY_SHIFT_REQUIRE_HEAD_DEPLOY !== "0";
+const EXPECTED_SHA_PREFIX = (process.env.MY_SHIFT_ACCEPTANCE_SHA ?? "7ef4f6e3").slice(0, 7);
 const QUICK_ACTION_LABELS = [
   "Log Care",
   "Body Checks",
@@ -128,6 +139,38 @@ async function main() {
   await page.locator('[data-testid="my-shift-entry-log"]').waitFor({ timeout: 90_000 });
   log.steps = ["my_shift_visible"];
 
+  const gridHead = await verifyQuickActionGridHead(page);
+  log.deployFingerprint = gridHead;
+  log.matrix.preview_deploy_head =
+    REQUIRE_HEAD_LAYOUT && !gridHead.pass ? "FAIL" : gridHead.pass ? "PASS" : "BLOCKED";
+
+  const cookies = await context.cookies(base);
+  const sessionCookie = cookies.find((c) => c.name === "fitdog_admin_session");
+  log.sessionRole = sessionCookie ? decodeSessionRole(sessionCookie.value) : null;
+
+  const snapRes = await page.request.get(`${base}/api/admin/ops-command-center`, { failOnStatusCode: false });
+  log.snapshotStatus = snapRes.status();
+  const snapshot = snapRes.ok() ? await snapRes.json() : null;
+  if (snapshot) {
+    log.snapshotGeneratedAt = snapshot.generatedAt ?? null;
+    log.facilityPulse = snapshot.facilityPulse ?? null;
+    log.liveFloorSummary = snapshot.liveFloor
+      ? {
+          onSite: snapshot.liveFloor.onSite?.length ?? 0,
+          byCategory: snapshot.liveFloor.onSiteByCategory ?? null
+        }
+      : null;
+  }
+
+  const uiKpis = await scrapeKpisFromDom(page);
+  log.uiKpis = uiKpis;
+  const kpiReconcile = snapshot
+    ? reconcileKpis(uiKpis, snapshot.facilityPulse, snapshot.liveFloor)
+    : { pass: false, rows: [], liveFloorNote: null };
+  log.kpiReconcile = kpiReconcile;
+  log.matrix.kpi_numeric_reconcile = kpiReconcile.pass ? "PASS" : snapshot ? "FAIL" : "BLOCKED";
+  log.matrix.kpi_labels = KPI_DEFS.every((d) => uiKpis[d.key] !== undefined) ? "PASS" : "FAIL";
+
   const qaMarker = `QA-MYSHIFT-${stamp.slice(-8)}`;
   const subject = page.locator('[data-bulk-field="subject"]').first();
   const details = page.locator('[data-bulk-field="details"]').first();
@@ -171,7 +214,21 @@ async function main() {
       : "FAIL";
   log.carePanelsSnippet = care.slice(0, 500);
   log.matrix.medications_panel_present = /medication|meds/i.test(care) ? "PASS" : "FAIL";
+  const medReconcile = snapshot
+    ? reconcileMedications(snapshot.carePanels?.medications?.rows ?? [], care)
+    : { pass: false, note: "no_snapshot" };
+  log.medicationsReconcile = medReconcile;
+  log.matrix.medications_overdue_honest =
+    medReconcile.pass || !snapshot?.carePanels?.medications?.rows?.length ? "PASS" : "FAIL";
   log.matrix.allergies_panel_present = /allerg/i.test(care) ? "PASS" : "FAIL";
+  log.matrix.allergies_no_invented_rows =
+    !snapshot || (snapshot.carePanels?.allergies?.rows?.length ?? 0) === 0
+      ? /no on-site allergy|not configured|gingr_api_key/i.test(care)
+        ? "PASS"
+        : "FAIL"
+      : snapshot.carePanels.allergies.rows.every((row) => care.includes(row.dogName))
+        ? "PASS"
+        : "FAIL";
 
   const forbiddenVisible = FORBIDDEN_QUICK.filter((label) => bodyText.includes(label));
   log.matrix.gingr_homepage_shortcuts_removed = forbiddenVisible.length === 0 ? "PASS" : "FAIL";
@@ -184,22 +241,44 @@ async function main() {
   }
   log.quickActions = actions;
   const presentCount = Object.values(actions).filter((v) => v === "present").length;
-  log.matrix.quick_actions_wired = presentCount >= 4 ? "PASS" : "FAIL";
+  log.matrix.quick_actions_wired = presentCount === 7 ? "PASS" : presentCount >= 4 ? "PARTIAL" : "FAIL";
 
-  const navChecks = {};
-  const sample = page.getByRole("button", { name: /^Body Checks/ });
-  if (await sample.count()) {
-    await sample.click();
-    await page.waitForTimeout(1200);
-    navChecks.body_checks = page.url().includes("tab=body_checks") ? "PASS" : "FAIL";
+  const workflowResults = {};
+  let workflowsPass = true;
+  for (const flow of QUICK_ACTION_WORKFLOWS) {
+    if (actions[flow.label] !== "present") {
+      workflowResults[flow.label] = "absent";
+      workflowsPass = false;
+      continue;
+    }
     await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 120_000 });
+    const btn = page.getByRole("button", { name: new RegExp(`^${flow.label}`) });
+    await btn.first().click();
+    await page.waitForTimeout(1500);
+    const url = page.url();
+    const tabOk = url.includes(`tab=${flow.tab}`);
+    const body = await page.locator("body").innerText();
+    const endOk = tabOk && flow.bodyPattern.test(body);
+    workflowResults[flow.label] = endOk ? "PASS" : tabOk ? "FAIL_END_STATE" : "FAIL_TAB";
+    if (!endOk) workflowsPass = false;
   }
-  log.quickActionNavigation = navChecks;
-  log.matrix.quick_action_navigation_sample = navChecks.body_checks ?? "BLOCKED";
+  await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 120_000 });
+  log.quickActionWorkflows = workflowResults;
+  log.matrix.quick_actions_workflows = workflowsPass ? "PASS" : "FAIL";
 
-  const kpiLabels = ["Dogs Onsite", "Overnight Stays"];
-  log.kpiLabelsPresent = kpiLabels.map((l) => ({ label: l, present: bodyText.includes(l) }));
-  log.matrix.kpi_labels = log.kpiLabelsPresent.every((k) => k.present) ? "PASS" : "FAIL";
+  const ROLE_MATRIX_BLOCKED = [
+    "overnight (no preview storage session)",
+    "groomer (no preview storage session)",
+    "daycare (no preview storage session)",
+    "team_leader (no preview storage session)",
+    "front_desk_coordinator (no preview storage session)"
+  ];
+  log.roleMatrix = {
+    tested: log.sessionRole ? [{ role: log.sessionRole, my_shift: "PASS", quickActions: presentCount }] : [],
+    blocked: ROLE_MATRIX_BLOCKED
+  };
+  log.matrix.role_matrix_multi_session =
+    log.sessionRole === "owner_admin" && presentCount === 7 ? "PARTIAL" : "BLOCKED";
 
   const shotPath = join(mediaRoot, `preview-my-shift-${stamp}.png`);
   const myShift = page.locator("section.ruffops-myshift");
@@ -244,8 +323,19 @@ async function finish(log, stamp, ownedBrowser, browser) {
     log.enterKey?.textPersistedAfterReload === true &&
     log.visual?.passStable === true &&
     log.matrix?.gingr_homepage_shortcuts_removed === "PASS" &&
-    log.matrix?.feedings_honest_unavailable === "PASS";
-  log.classification = criticalPass ? "READY" : log.probePass === false ? "BLOCKED" : "FAIL";
+    log.matrix?.feedings_honest_unavailable === "PASS" &&
+    log.matrix?.kpi_numeric_reconcile === "PASS" &&
+    log.matrix?.quick_actions_workflows === "PASS" &&
+    log.matrix?.medications_overdue_honest === "PASS" &&
+    log.matrix?.preview_deploy_head !== "FAIL";
+  log.classification = criticalPass
+    ? "READY_FOR_PRODUCTION_ACTIVATION"
+    : log.probePass === false
+      ? "BLOCKED"
+      : log.matrix?.preview_deploy_head === "FAIL"
+        ? "BLOCKED_PREVIEW_NOT_HEAD"
+        : "FAIL";
+  log.expectedShaPrefix = EXPECTED_SHA_PREFIX;
   const out = join(mediaRoot, `preview-acceptance-log-${stamp}.json`);
   await writeFile(out, `${JSON.stringify(log, null, 2)}\n`);
   log.artifact = out;
