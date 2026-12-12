@@ -228,7 +228,7 @@ function buildFeedingRows(floor: LiveFloor | null): MyShiftFeedingRow[] {
       photoUrl: dog.photoUrl,
       mealLabel: feedingMealLabel(instructions),
       foodQtyInstructions: instructions,
-      statusLabel: "On file",
+      statusLabel: "From Gingr reservation",
       category: dog.category,
       lastSyncedAt: floor.syncedAt
     });

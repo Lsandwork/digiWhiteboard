@@ -158,9 +158,48 @@ async function main() {
     log.liveFloorSummary = snapshot.liveFloor
       ? {
           onSite: snapshot.liveFloor.onSite?.length ?? 0,
-          byCategory: snapshot.liveFloor.onSiteByCategory ?? null
+          byCategory: snapshot.liveFloor.onSiteByCategory ?? null,
+          error: snapshot.liveFloor.error ? String(snapshot.liveFloor.error).slice(0, 160) : null
         }
       : null;
+    log.carePanelsApi = {
+      medications: {
+        total: snapshot.carePanels?.medications?.total ?? null,
+        rows: snapshot.carePanels?.medications?.rows?.length ?? 0,
+        syncAt: snapshot.carePanels?.medications?.sync?.lastSyncAt ?? null
+      },
+      allergies: {
+        total: snapshot.carePanels?.allergies?.total ?? null,
+        rows: snapshot.carePanels?.allergies?.rows?.length ?? 0,
+        source: snapshot.carePanels?.allergies?.source ?? null,
+        syncAt: snapshot.carePanels?.allergies?.sync?.lastSyncAt ?? null
+      },
+      feedings: {
+        rows: snapshot.carePanels?.feedings?.rows?.length ?? 0,
+        source: snapshot.carePanels?.feedings?.source ?? null,
+        syncAt: snapshot.carePanels?.feedings?.sync?.lastSyncAt ?? null
+      }
+    };
+    const onSiteFeedingNotes =
+      snapshot.liveFloor?.onSite?.filter((dog) => dog.feedingInstructions)?.length ?? 0;
+    log.feedingInstructionsOnSite = onSiteFeedingNotes;
+    log.matrix.gingr_floor_live = snapshot.liveFloor?.error ? "FAIL" : "PASS";
+    log.matrix.allergies_real_rows =
+      snapshot.carePanels?.allergies?.source === "ok" && (snapshot.carePanels?.allergies?.rows?.length ?? 0) > 0
+        ? "PASS"
+        : snapshot.liveFloor?.error
+          ? "BLOCKED"
+          : "FAIL";
+    log.matrix.feedings_real_rows =
+      (snapshot.carePanels?.feedings?.rows?.length ?? 0) > 0
+        ? "PASS"
+        : onSiteFeedingNotes > 0
+          ? "FAIL"
+          : snapshot.liveFloor?.error
+            ? "BLOCKED"
+            : (snapshot.liveFloor?.onSite?.length ?? 0) > 0
+              ? "BLOCKED_GINGR_CAPABILITY"
+              : "PARTIAL";
   }
 
   const uiKpis = await scrapeKpisFromDom(page);
