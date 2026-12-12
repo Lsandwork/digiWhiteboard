@@ -57,22 +57,22 @@ async function main() {
     process.exit(3);
   }
 
-  const kpi = page.locator(".myshift-kpi-grid strong").first();
-  await kpi.waitFor({ state: "visible", timeout: KPI_MS });
+  const kpiValue = page.locator(".myshift-kpis .myshift-kpi strong").first();
+  await kpiValue.waitFor({ state: "visible", timeout: KPI_MS });
   const elapsedMs = Date.now() - started;
   const refreshLabel = await page.getByRole("button", { name: /Refresh|Updating/ }).innerText();
-  const skeletonKpi = await page.locator(".myshift-kpi-grid .myshift-skeleton").count();
+  const firstKpiText = await page.locator(".myshift-kpis .myshift-kpi .value").first().innerText();
 
   await browser.close();
 
-  const pass = elapsedMs <= KPI_MS && skeletonKpi === 0;
+  const pass = elapsedMs <= KPI_MS && firstKpiText.trim() !== "—";
   console.log(
     JSON.stringify(
       {
         pass,
         elapsedMs,
         refreshLabel,
-        skeletonKpi,
+        firstKpiText,
         base
       },
       null,
