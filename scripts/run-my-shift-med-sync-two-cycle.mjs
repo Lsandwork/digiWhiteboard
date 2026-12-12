@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Authenticated two-sample med sync check on My Shift preview (ops-command-center API).
+ * Two My Shift ops snapshot loads — TL med sync is awaited inside the builder when stale.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -12,7 +12,7 @@ const mediaRoot = resolve(
   process.env.MY_SHIFT_VISUAL_MEDIA_ROOT ??
     "/cursor/stores/bc-cd5d9986-a421-42a0-9a6c-ade0d54a4453/media/my-shift-v2"
 );
-const GAP_MS = Number(process.env.MY_SHIFT_MED_SYNC_GAP_MS ?? "45_000");
+const GAP_MS = Number(process.env.MY_SHIFT_MED_SYNC_GAP_MS ?? "30_000");
 
 if (!base) {
   console.error("MY_SHIFT_ACCEPTANCE_BASE_URL required");
@@ -39,27 +39,41 @@ function pacificDateKey(iso) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
-async function runTlSync(page) {
-  const res = await page.request.post(`${base}/api/admin/my-shift/tl-medication-sync`, {
-    failOnStatusCode: false
+async function fetchMedSync(page, label) {
+  const started = Date.now();
+  const res = await page.request.get(`${base}/api/admin/ops-command-center`, {
+    failOnStatusCode: false,
+    timeout: 120_000
   });
-  const json = res.ok() ? await res.json() : { ok: false, status: res.status() };
-  return json;
-}
-
-async function fetchMedSync(page) {
-  const res = await page.request.get(`${base}/api/admin/ops-command-center`, { failOnStatusCode: false });
-  if (!res.ok()) return { ok: false, status: res.status() };
+  const elapsedMs = Date.now() - started;
+  if (!res.ok()) return { label, ok: false, status: res.status(), elapsedMs };
   const json = await res.json();
   const sync = json.carePanels?.medications?.sync ?? {};
   return {
+    label,
     ok: true,
+    elapsedMs,
     generatedAt: json.generatedAt ?? null,
     source: json.carePanels?.medications?.source ?? null,
     total: json.carePanels?.medications?.total ?? null,
     lastSyncAt: sync.lastSyncAt ?? null,
     lastAttemptAt: sync.lastAttemptAt ?? null,
     message: sync.message ?? null
+  };
+}
+
+async function fetchTlBoardMeta(page) {
+  const res = await page.request.get(`${base}/api/boards/tl-alerts-reminders`, {
+    failOnStatusCode: false,
+    timeout: 60_000
+  });
+  if (!res.ok()) return { ok: false, status: res.status() };
+  const json = await res.json();
+  return {
+    ok: true,
+    lastSuccessfulSyncAt: json.meta?.lastSuccessfulSyncAt ?? null,
+    remaining: json.summary?.remaining ?? null,
+    medicationCount: json.medications?.length ?? 0
   };
 }
 
@@ -72,7 +86,7 @@ async function main() {
     storage ? { storageState: storage, viewport: { width: 1400, height: 900 } } : { viewport: { width: 1400, height: 900 } }
   );
   const page = await context.newPage();
-  await page.goto(`${base}/admin?board=staff&tab=my_shift`, { waitUntil: "networkidle", timeout: 120_000 });
+  await page.goto(`${base}/admin?board=staff&tab=my_shift`, { waitUntil: "domcontentloaded", timeout: 120_000 });
   if ((await page.locator('input[type="password"]').count()) > 0) {
     await browser.close();
     console.error("BLOCKED: login required");
@@ -80,11 +94,11 @@ async function main() {
   }
 
   const todayPt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
-  const sync1 = await runTlSync(page);
-  const cycle1 = await fetchMedSync(page);
+  const cycle1 = await fetchMedSync(page, "cycle_1_ops_snapshot");
+  const tl1 = await fetchTlBoardMeta(page);
   await new Promise((r) => setTimeout(r, GAP_MS));
-  const sync2 = await runTlSync(page);
-  const cycle2 = await fetchMedSync(page);
+  const cycle2 = await fetchMedSync(page, "cycle_2_ops_snapshot");
+  const tl2 = await fetchTlBoardMeta(page);
 
   const success1 = pacificDateKey(cycle1.lastSyncAt) === todayPt;
   const success2 = pacificDateKey(cycle2.lastSyncAt) === todayPt;
@@ -97,10 +111,11 @@ async function main() {
     base,
     todayPt,
     gapMs: GAP_MS,
-    sync1,
-    sync2,
+    path: "GET /api/admin/ops-command-center (awaited TL sync in builder when stale)",
     cycle1,
     cycle2,
+    tlBoardAfterCycle1: tl1,
+    tlBoardAfterCycle2: tl2,
     lastSuccessfulSyncToday: success1 && success2,
     lastAttemptAdvanced: Boolean(attemptAdvances),
     nov24Still:
@@ -112,7 +127,7 @@ async function main() {
   await writeFile(out, `${JSON.stringify(log, null, 2)}\n`);
   console.log(JSON.stringify({ ...log, logPath: out }, null, 2));
   await browser.close();
-  if (!success2) process.exit(1);
+  if (!success2 || log.nov24Still) process.exit(1);
 }
 
 main().catch((error) => {

@@ -11,6 +11,7 @@ import {
 } from "@/lib/hung-table-guard";
 import {
   OPS_SNAPSHOT_BUILD_TIMEOUT_MS,
+  OPS_SNAPSHOT_BUILD_WITH_TL_AWAIT_MS,
   OPS_SNAPSHOT_CACHE_KEY,
   OPS_SNAPSHOT_LAST_GOOD_KEY,
   OPS_SNAPSHOT_LAST_GOOD_TTL_MS,
@@ -62,6 +63,11 @@ import {
 import { loadLiveFloor, type LiveFloor } from "@/lib/ops-command-center/live-floor";
 import { enrichOnSiteCareFields } from "@/lib/ops-command-center/my-shift-floor-enrich";
 import { probeMyShiftGingrFeedingCapability } from "@/lib/ops-command-center/my-shift-feeding-gingr";
+import {
+  ensureAwaitedTlMedicationSyncForMyShiftSnapshot,
+  pacificDateKey,
+  peekShouldAwaitTlMedicationSyncForMyShift
+} from "@/lib/ops-command-center/my-shift-tl-board";
 import { buildMyShiftCarePanels, type MyShiftCarePanels } from "@/lib/ops-command-center/my-shift-care";
 import {
   myShiftQuickActionsForUser,
@@ -347,6 +353,9 @@ export async function buildOpsCommandCenterSnapshot(input: {
   const supabase = getServiceSupabase({ timeoutMs: OPS_SNAPSHOT_TIMEOUT_MS });
   const hungSupabase = getHungTableSupabase();
   const lastGood = getTtlCache<OpsCommandCenterSnapshot>(OPS_SNAPSHOT_LAST_GOOD_KEY);
+
+  const syncSupabase = getServiceSupabase({ timeoutMs: 12_000 });
+  await ensureAwaitedTlMedicationSyncForMyShiftSnapshot(syncSupabase).catch(() => null);
 
   const timedCount = async (table: string, query: () => PromiseLike<{ count: number | null; error?: { message?: string } | null }>) => {
     if (isHungTableInCooldown(table)) {
@@ -830,16 +839,19 @@ export async function loadOpsCommandCenterSnapshot(input: {
 }): Promise<OpsCommandCenterSnapshot> {
   const warmKey = `${OPS_SNAPSHOT_CACHE_KEY}:${input.adminUserId || input.email || "anon"}:${input.roleKey}`;
   const warm = getTtlCache<OpsCommandCenterSnapshot>(warmKey);
-  if (warm && !warm.pending && !warm.stale) {
+  const todayPt = pacificDateKey(new Date());
+  const warmMedSyncAt = warm?.carePanels?.medications?.sync?.lastSyncAt ?? null;
+  const warmMedFreshToday =
+    warmMedSyncAt && pacificDateKey(new Date(warmMedSyncAt)) === todayPt;
+  if (warm && !warm.pending && !warm.stale && warmMedFreshToday) {
     return warm;
   }
 
   try {
-    const snapshot = await withTimeoutFallback(
-      buildOpsCommandCenterSnapshot(input),
-      OPS_SNAPSHOT_BUILD_TIMEOUT_MS,
-      null
-    );
+    const syncSupabase = getServiceSupabase({ timeoutMs: 8_000 });
+    const needsTlAwait = await peekShouldAwaitTlMedicationSyncForMyShift(syncSupabase).catch(() => false);
+    const buildBudgetMs = needsTlAwait ? OPS_SNAPSHOT_BUILD_WITH_TL_AWAIT_MS : OPS_SNAPSHOT_BUILD_TIMEOUT_MS;
+    const snapshot = await withTimeoutFallback(buildOpsCommandCenterSnapshot(input), buildBudgetMs, null);
     if (snapshot) {
       if (shouldCacheOpsSnapshot(snapshot)) {
         setTtlCache(warmKey, snapshot, OPS_SNAPSHOT_POSITIVE_TTL_MS);

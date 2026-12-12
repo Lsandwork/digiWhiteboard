@@ -8,8 +8,8 @@ My Shift care **medications** rows come from the same Supabase snapshot as the T
 | --- | --- |
 | `workers/scheduler` → `POST /api/internal/scheduler/dispatch` → `GET /api/cron/tl-digi-board-sync` | Production minute cadence when `CLOUDFLARE_CRONS_ENABLED=true` on **both** scheduler and app Workers, plus `CRON_SECRET`, `SCHEDULER_DISPATCH_SECRET`, `APP_DISPATCH_URL`. |
 | Public TL board `GET /api/boards/tl-alerts-reminders` | Background `getTlDigiBoardSnapshot({ forceRefresh: true })` when snapshot is delayed/stale. |
-| My Shift ops snapshot | `loadTlDigiBoardForMyShift` — fast Supabase read + schedules background refresh (6s ops budget). |
-| `POST /api/admin/my-shift/tl-medication-sync` | Authenticated **await** of full TL sync (cron-equivalent, up to 60s) when scheduler / `after()` cannot finish on Workers. |
+| My Shift ops snapshot | `ensureAwaitedTlMedicationSyncForMyShiftSnapshot` runs **before** parallel probes when TL snapshot is stale (not same PT day or >1h old); then `loadTlDigiBoardForMyShift` reads Supabase. Client fetch abort 65s on My Shift tab; route `maxDuration` 60. |
+| `POST /api/admin/my-shift/tl-medication-sync` | Explicit authenticated await (same Gingr path as builder). |
 
 Cron route skips Gingr calls outside cast TV hours (overnight standby). That does **not** explain multi-day stale snapshots; a disabled scheduler or missing `TL_GINGR_KEY` / `GINGR_API_KEY` does.
 

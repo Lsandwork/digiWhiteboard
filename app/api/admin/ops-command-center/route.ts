@@ -35,7 +35,7 @@ import {
 } from "@/lib/ops-command-center/overnight-handoff";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 async function requireOpsAccess(request: Request) {
   if (!isAdminRequest(request)) return { error: unauthorizedAdminResponse() };

@@ -2,53 +2,48 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { rehydrateTlBoardSnapshot, tlBoardSnapshotNeedsBackgroundSync } from "@/lib/tl-digi-board/board-state";
-import { TL_BOARD_PUBLIC_BACKGROUND_SYNC_COOLDOWN_MS, TL_GINGR_SYNC_BUDGET_MS } from "@/lib/tl-digi-board/constants";
+import { TL_GINGR_MEDICATION_SYNC_INTERVAL_MS, TL_GINGR_SYNC_BUDGET_MS } from "@/lib/tl-digi-board/constants";
 import { isTlGingrKeyConfigured } from "@/lib/tl-digi-board/gingr-auth";
-import { logTlGingrSyncEvent } from "@/lib/tl-digi-board/observability";
 import type { TlDigiBoardSnapshot } from "@/lib/tl-digi-board/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
-let lastMyShiftBackgroundSyncAt = 0;
-
-/** Stale threshold referenced in My Shift care messaging (see `my-shift-care.ts`). */
+/** When TL snapshot is older than this, ops snapshot build awaits Gingr (not fire-and-forget). */
 export const MY_SHIFT_TL_INLINE_REFRESH_AFTER_MS = 60 * 60 * 1000;
 
-function scheduleMyShiftTlBackgroundSync(): void {
-  const nowMs = Date.now();
-  if (nowMs - lastMyShiftBackgroundSyncAt < TL_BOARD_PUBLIC_BACKGROUND_SYNC_COOLDOWN_MS) return;
-  lastMyShiftBackgroundSyncAt = nowMs;
-  void (async () => {
-    try {
-      const client = getServiceSupabase({ timeoutMs: 20_000 });
-      const { getTlDigiBoardSnapshot } = await import("@/lib/tl-digi-board/server");
-      await getTlDigiBoardSnapshot(client, { forceRefresh: true });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "My Shift TL background sync failed";
-      logTlGingrSyncEvent("GINGR_SYNC_FAILURE", { error: message, source: "my_shift_snapshot" });
-    }
-  })();
+let inFlightAwaitSync: Promise<TlMedicationSyncResult> | null = null;
+let lastAwaitedAtMs = 0;
+
+export function pacificDateKey(date: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(date);
 }
 
-/**
- * Load Team Lead medication snapshot for My Shift care panels (fast Supabase read only).
- * Gingr refresh is scheduled separately — the ops snapshot builder has a ~6s per-probe budget
- * and cannot await the 45s TL sync. Use `POST /api/admin/my-shift/tl-medication-sync` to await.
- */
-export async function loadTlDigiBoardForMyShift(
+/** True when My Shift ops snapshot should block on a full TL Gingr sync before reading Supabase. */
+export function shouldAwaitTlMedicationSyncForMyShift(
+  cached: TlDigiBoardSnapshot | null,
+  now: Date
+): boolean {
+  if (!isTlGingrKeyConfigured()) return false;
+  if (!tlBoardSnapshotNeedsBackgroundSync(cached, now)) return false;
+  const lastOk = cached?.meta?.lastSuccessfulSyncAt;
+  if (!lastOk) return true;
+  const ageMs = now.getTime() - new Date(lastOk).getTime();
+  if (ageMs < TL_GINGR_MEDICATION_SYNC_INTERVAL_MS && lastAwaitedAtMs > 0) {
+    return false;
+  }
+  const todayPt = pacificDateKey(now);
+  const syncDayPt = pacificDateKey(new Date(lastOk));
+  if (syncDayPt !== todayPt) return true;
+  return ageMs >= MY_SHIFT_TL_INLINE_REFRESH_AFTER_MS;
+}
+
+export async function peekShouldAwaitTlMedicationSyncForMyShift(
   supabase: SupabaseClient,
-  options?: { now?: Date }
-): Promise<TlDigiBoardSnapshot | null> {
-  const now = options?.now ?? new Date();
+  now?: Date
+): Promise<boolean> {
+  const at = now ?? new Date();
   const { loadTlDigiBoardSnapshot } = await import("@/lib/tl-digi-board/server");
   const cached = await loadTlDigiBoardSnapshot(supabase).catch(() => null);
-  const rehydrated = cached ? rehydrateTlBoardSnapshot(cached, now) : null;
-
-  if (!isTlGingrKeyConfigured()) return rehydrated;
-
-  if (tlBoardSnapshotNeedsBackgroundSync(cached, now)) {
-    scheduleMyShiftTlBackgroundSync();
-  }
-  return rehydrated;
+  return shouldAwaitTlMedicationSyncForMyShift(cached, at);
 }
 
 export type TlMedicationSyncResult = {
@@ -67,19 +62,56 @@ export async function awaitTlDigiBoardMedicationSyncForMyShift(): Promise<TlMedi
   if (!isTlGingrKeyConfigured()) {
     throw new Error("TL_GINGR_KEY (or GINGR_API_KEY) is not configured on this environment.");
   }
-  const client = getServiceSupabase({ timeoutMs: TL_GINGR_SYNC_BUDGET_MS + 5_000 });
-  const { getTlDigiBoardSnapshot } = await import("@/lib/tl-digi-board/server");
-  const snapshot = await getTlDigiBoardSnapshot(client, { forceRefresh: true });
-  const meta = snapshot.meta;
-  const ok = Boolean(meta.lastSuccessfulSyncAt) && meta.medicationsHealth !== "error";
-  return {
-    ok,
-    lastSuccessfulSyncAt: meta.lastSuccessfulSyncAt,
-    lastAttemptAt: meta.lastAttemptAt,
-    gingrSyncHealth: meta.gingrSyncHealth,
-    medicationsHealth: meta.medicationsHealth,
-    lastError: meta.lastError,
-    medicationCount: snapshot.medications.length,
-    remaining: snapshot.summary.remaining
-  };
+  if (inFlightAwaitSync) return inFlightAwaitSync;
+
+  inFlightAwaitSync = (async () => {
+    const client = getServiceSupabase({ timeoutMs: TL_GINGR_SYNC_BUDGET_MS + 5_000 });
+    const { getTlDigiBoardSnapshot } = await import("@/lib/tl-digi-board/server");
+    const snapshot = await getTlDigiBoardSnapshot(client, { forceRefresh: true });
+    lastAwaitedAtMs = Date.now();
+    const meta = snapshot.meta;
+    const ok = Boolean(meta.lastSuccessfulSyncAt) && meta.medicationsHealth !== "error";
+    return {
+      ok,
+      lastSuccessfulSyncAt: meta.lastSuccessfulSyncAt,
+      lastAttemptAt: meta.lastAttemptAt,
+      gingrSyncHealth: meta.gingrSyncHealth,
+      medicationsHealth: meta.medicationsHealth,
+      lastError: meta.lastError,
+      medicationCount: snapshot.medications.length,
+      remaining: snapshot.summary.remaining
+    };
+  })().finally(() => {
+    inFlightAwaitSync = null;
+  });
+
+  return inFlightAwaitSync;
+}
+
+/**
+ * Run before ops snapshot parallel probes when TL meds are stale (e.g. still on Nov 24).
+ * Workers must await — fire-and-forget `after()` does not persist TL snapshots reliably.
+ */
+export async function ensureAwaitedTlMedicationSyncForMyShiftSnapshot(
+  supabase: SupabaseClient,
+  options?: { now?: Date }
+): Promise<TlMedicationSyncResult | null> {
+  const now = options?.now ?? new Date();
+  const { loadTlDigiBoardSnapshot } = await import("@/lib/tl-digi-board/server");
+  const cached = await loadTlDigiBoardSnapshot(supabase).catch(() => null);
+  if (!shouldAwaitTlMedicationSyncForMyShift(cached, now)) return null;
+  return awaitTlDigiBoardMedicationSyncForMyShift();
+}
+
+/**
+ * Load Team Lead medication snapshot for My Shift care panels (Supabase read after optional await above).
+ */
+export async function loadTlDigiBoardForMyShift(
+  supabase: SupabaseClient,
+  options?: { now?: Date }
+): Promise<TlDigiBoardSnapshot | null> {
+  const now = options?.now ?? new Date();
+  const { loadTlDigiBoardSnapshot } = await import("@/lib/tl-digi-board/server");
+  const cached = await loadTlDigiBoardSnapshot(supabase).catch(() => null);
+  return cached ? rehydrateTlBoardSnapshot(cached, now) : null;
 }

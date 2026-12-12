@@ -99,7 +99,8 @@ export function OpsCommandCenterPanel({
 
   const load = useCallback(async () => {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 8_000);
+    const fetchAbortMs = mode === "my_shift" ? 65_000 : 8_000;
+    const timeout = window.setTimeout(() => controller.abort(), fetchAbortMs);
     try {
       const res = await fetch("/api/admin/ops-command-center", {
         cache: "no-store",
@@ -141,7 +142,7 @@ export function OpsCommandCenterPanel({
       window.clearTimeout(timeout);
       if (!dataRef.current?.pending) setLoading(false);
     }
-  }, [cacheKey]);
+  }, [cacheKey, mode]);
 
   useEffect(() => {
     const boot = window.setTimeout(() => void load(), 0);
